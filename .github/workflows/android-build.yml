@@ -30,6 +30,7 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK_ROOT" > local.properties
           CMDLINE_BIN=""
           if [ -d "$SDK_ROOT/cmdline-tools/latest/bin" ]; then
             CMDLINE_BIN="$SDK_ROOT/cmdline-tools/latest/bin"
@@ -41,13 +42,13 @@ jobs:
             yes | "$CMDLINE_BIN/sdkmanager" --licenses > /dev/null || true
             "$CMDLINE_BIN/sdkmanager" "platform-tools" "platforms;android-36" "platforms;android-37.0" || \
             "$CMDLINE_BIN/sdkmanager" "platform-tools" "platforms;android-36" || true
-          else
-            echo "Warning: sdkmanager not found in $SDK_ROOT"
           fi
           ls -la "$SDK_ROOT/platforms" || true
 
-      - name: Set up Gradle
+      - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Prepare debug keystore
         run: |
@@ -67,14 +68,22 @@ jobs:
             echo "Generated fallback debug.keystore on runner"
           fi
 
-      - name: Verify environment & grant gradlew permission
+      - name: Verify environment
         run: |
-          chmod +x gradlew
           java -version
-          ls -la app/google-services.json || echo "google-services.json missing"
+          gradle --version | head -n 5
+          ls -la
+          ls -la app/google-services.json || echo "Note: app/google-services.json not in repo (passthrough enabled)"
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
+        run: |
+          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x gradlew
+            ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
+          else
+            echo "Gradle wrapper not found in repo; using pre-installed Gradle 9.3.1"
+            gradle :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
+          fi
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
