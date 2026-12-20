@@ -1,0 +1,6 @@
+{
+  "name": "Jarvis AI",
+  "description": "A cinematic native Android personal AI assistant powered by Gemini, voice interaction, Vision, Room memory, smart notifications, and device control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

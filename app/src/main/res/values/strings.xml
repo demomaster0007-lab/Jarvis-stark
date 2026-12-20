@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Jarvis AI</string>
+    <string name="notification_listener_label">Jarvis AI Notification Shield</string>
+    <string name="assistant_channel_name">Jarvis Assistant Core</string>
+    <string name="assistant_channel_desc">Persistent status when hands-free wake-word mode is enabled.</string>
+    <string name="reminder_channel_name">Jarvis Reminders &amp; Briefings</string>
+    <string name="reminder_channel_desc">Scheduled reminders, alarms, and daily intelligence briefings.</string>
+    <string name="assistant_service_title">Jarvis AI Standby</string>
+    <string name="assistant_service_text">Microphone standby active. Tap to open core or pause anytime.</string>
+    <string name="action_stop_service">Pause</string>
+</resources>

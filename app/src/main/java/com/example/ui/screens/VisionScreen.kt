@@ -1,0 +1,424 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Build
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.components.HudGlassCard
+import com.example.ui.components.StatusPill
+import com.example.ui.theme.JarvisArcWhite
+import com.example.ui.theme.JarvisBorderBright
+import com.example.ui.theme.JarvisBorderSubtle
+import com.example.ui.theme.JarvisCoral
+import com.example.ui.theme.JarvisCyan
+import com.example.ui.theme.JarvisEmerald
+import com.example.ui.theme.JarvisGlass
+import com.example.ui.theme.JarvisGlassStrong
+import com.example.ui.theme.JarvisIce
+import com.example.ui.theme.JarvisTextMuted
+import com.example.ui.theme.JarvisTextPrimary
+import com.example.ui.theme.JarvisTextSecondary
+import com.example.ui.theme.JarvisVoid
+import com.example.viewmodel.JarvisViewModel
+
+@Composable
+fun VisionScreen(viewModel: JarvisViewModel) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+    val visionState by viewModel.visionState.collectAsStateWithLifecycle()
+
+    var selectedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var prompt by remember { mutableStateOf("Identify key objects, read any visible text, and summarize clearly.") }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+
+    val cameraPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { viewModel.refreshTelemetry() }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, _, _ ->
+                        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+                }
+                selectedBitmap = bmp
+                viewModel.analyzeBitmap(bmp, prompt)
+            }.onFailure {
+                viewModel.showBanner("Unable to load selected image.")
+            }
+        }
+    }
+
+    val previewView = remember { PreviewView(context) }
+
+    DisposableEffect(telemetry.hasCameraPermission, selectedBitmap) {
+        var provider: ProcessCameraProvider? = null
+        if (telemetry.hasCameraPermission && selectedBitmap == null) {
+            val future = ProcessCameraProvider.getInstance(context)
+            future.addListener({
+                runCatching {
+                    provider = future.get()
+                    val preview = Preview.Builder().build().also {
+                        it.surfaceProvider = previewView.surfaceProvider
+                    }
+                    val capture = ImageCapture.Builder()
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                        .build()
+                    imageCapture = capture
+                    provider?.unbindAll()
+                    provider?.bindToLifecycle(
+                        lifecycleOwner,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        preview,
+                        capture
+                    )
+                }
+            }, ContextCompat.getMainExecutor(context))
+        }
+        onDispose {
+            runCatching { provider?.unbindAll() }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text("AI VISION", style = MaterialTheme.typography.headlineLarge, color = JarvisArcWhite)
+                Text("CameraX & Gemini Visual Intelligence", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
+            }
+            StatusPill(
+                label = if (visionState.isAnalyzing) "SCANNING" else "READY",
+                color = if (visionState.isAnalyzing) JarvisEmerald else JarvisCyan
+            )
+        }
+
+        // CameraX live viewfinder OR picked image preview
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(270.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(JarvisGlass)
+        ) {
+            when {
+                selectedBitmap != null -> {
+                    Image(
+                        bitmap = selectedBitmap!!.asImageBitmap(),
+                        contentDescription = "Selected visual target",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+                telemetry.hasCameraPermission -> {
+                    AndroidView(
+                        factory = { previewView },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                else -> {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center).padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Default.CameraAlt, null, tint = JarvisCyan, modifier = Modifier.size(40.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Text("Camera permission needed for live optical scan.", color = JarvisTextSecondary, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clickable { cameraPermLauncher.launch(Manifest.permission.CAMERA) }
+                                .testTag("grant_camera_btn"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = JarvisCyan.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, JarvisBorderBright)
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+                                Text("ENABLE CAMERA", style = MaterialTheme.typography.labelLarge, color = JarvisArcWhite)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Holographic HUD targeting reticle overlay
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val pad = 18.dp.toPx()
+                val arm = 24.dp.toPx()
+                val stroke = 2.5.dp.toPx()
+                val c = JarvisCyan.copy(alpha = 0.8f)
+                // Corners
+                drawLine(c, Offset(pad, pad), Offset(pad + arm, pad), stroke)
+                drawLine(c, Offset(pad, pad), Offset(pad, pad + arm), stroke)
+                drawLine(c, Offset(size.width - pad, pad), Offset(size.width - pad - arm, pad), stroke)
+                drawLine(c, Offset(size.width - pad, pad), Offset(size.width - pad, pad + arm), stroke)
+                drawLine(c, Offset(pad, size.height - pad), Offset(pad + arm, size.height - pad), stroke)
+                drawLine(c, Offset(pad, size.height - pad), Offset(pad, size.height - pad - arm), stroke)
+                drawLine(c, Offset(size.width - pad, size.height - pad), Offset(size.width - pad - arm, size.height - pad), stroke)
+                drawLine(c, Offset(size.width - pad, size.height - pad), Offset(size.width - pad, size.height - pad - arm), stroke)
+                // Center optical ring
+                drawCircle(
+                    color = JarvisCyan.copy(alpha = 0.32f),
+                    radius = 28.dp.toPx(),
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    style = Stroke(1.5.dp.toPx())
+                )
+            }
+        }
+
+        // Action buttons
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clickable {
+                        if (selectedBitmap != null) {
+                            selectedBitmap = null
+                            viewModel.clearVisionResult()
+                        } else if (telemetry.hasCameraPermission) {
+                            imageCapture?.takePicture(
+                                ContextCompat.getMainExecutor(context),
+                                object : ImageCapture.OnImageCapturedCallback() {
+                                    override fun onCaptureSuccess(image: ImageProxy) {
+                                        val bmp = imageProxyToBitmap(image)
+                                        image.close()
+                                        if (bmp != null) {
+                                            selectedBitmap = bmp
+                                            viewModel.analyzeBitmap(bmp, prompt)
+                                        }
+                                    }
+
+                                    override fun onError(exception: ImageCaptureException) {
+                                        viewModel.showBanner("Capture error: ${exception.localizedMessage}")
+                                    }
+                                }
+                            )
+                        } else {
+                            cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    }
+                    .testTag("vision_capture_btn"),
+                shape = RoundedCornerShape(10.dp),
+                color = JarvisCyan.copy(alpha = 0.2f),
+                border = BorderStroke(1.dp, JarvisBorderBright)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Default.CameraAlt, null, tint = JarvisArcWhite, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (selectedBitmap != null) "LIVE CAMERA" else "SCAN FRAME",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = JarvisArcWhite
+                    )
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clickable {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                    .testTag("vision_picker_btn"),
+                shape = RoundedCornerShape(10.dp),
+                color = JarvisGlassStrong,
+                border = BorderStroke(1.dp, JarvisBorderSubtle)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Default.PhotoLibrary, null, tint = JarvisIce, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("PICK IMAGE", style = MaterialTheme.typography.labelLarge, color = JarvisIce)
+                }
+            }
+        }
+
+        // Preset vision modes
+        val presets = listOf(
+            "OCR Text" to "Extract all visible text verbatim from this image.",
+            "Identify" to "Identify objects, devices, or scenes in this image clearly.",
+            "Document" to "Summarize this document or screenshot and list key action items.",
+            "QR / Code" to "Read any QR codes, labels, barcodes, or technical identifiers visible."
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            presets.forEach { (label, presetPrompt) ->
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = JarvisGlass,
+                    border = BorderStroke(1.dp, JarvisBorderSubtle),
+                    modifier = Modifier
+                        .height(38.dp)
+                        .clickable {
+                            prompt = presetPrompt
+                            selectedBitmap?.let { viewModel.analyzeBitmap(it, presetPrompt) }
+                        }
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = JarvisIce)
+                    }
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = prompt,
+            onValueChange = { prompt = it },
+            label = { Text("Vision Query", color = JarvisTextSecondary) },
+            modifier = Modifier.fillMaxWidth().testTag("vision_prompt_input"),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = JarvisCyan,
+                unfocusedBorderColor = JarvisBorderSubtle,
+                focusedTextColor = JarvisArcWhite,
+                unfocusedTextColor = JarvisTextPrimary,
+                focusedContainerColor = JarvisGlassStrong,
+                unfocusedContainerColor = JarvisGlass
+            ),
+            trailingIcon = {
+                if (selectedBitmap != null) {
+                    Surface(
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .height(36.dp)
+                            .clickable { viewModel.analyzeBitmap(selectedBitmap!!, prompt) },
+                        shape = RoundedCornerShape(8.dp),
+                        color = JarvisCyan
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                            Text("ASK", style = MaterialTheme.typography.labelSmall, color = JarvisVoid)
+                        }
+                    }
+                }
+            }
+        )
+
+        // Vision analysis output
+        HudGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("VISUAL ANALYSIS", style = MaterialTheme.typography.labelLarge, color = JarvisCyan)
+                if (visionState.isAnalyzing) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = JarvisCyan, strokeWidth = 2.dp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = when {
+                    visionState.errorMessage != null -> "Error: ${visionState.errorMessage}"
+                    visionState.analysisText.isNotBlank() -> visionState.analysisText
+                    visionState.isAnalyzing -> "Scanning visual data via Gemini Vision..."
+                    else -> "Capture a camera frame or choose a photo/screenshot to analyze objects, documents, and OCR text."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (visionState.errorMessage != null) JarvisCoral else JarvisTextPrimary
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+    }
+}
+
+private fun imageProxyToBitmap(image: ImageProxy): Bitmap? {
+    return runCatching {
+        val buffer = image.planes[0].buffer
+        val bytes = ByteArray(buffer.remaining())
+        buffer.get(bytes)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }.getOrNull()
+}

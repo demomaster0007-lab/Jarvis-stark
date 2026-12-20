@@ -1,0 +1,131 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoMode
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.HomeWork
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.ui.theme.JarvisAmber
+import com.example.ui.theme.JarvisArcWhite
+import com.example.ui.theme.JarvisBorderSubtle
+import com.example.ui.theme.JarvisCyan
+import com.example.ui.theme.JarvisEmerald
+import com.example.ui.theme.JarvisGlass
+import com.example.ui.theme.JarvisIce
+import com.example.ui.theme.JarvisTextMuted
+import com.example.ui.theme.JarvisTextSecondary
+
+data class DeckDestination(
+    val route: String,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val accent: Color
+)
+
+@Composable
+fun CommandDeckScreen(onNavigate: (String) -> Unit) {
+    val modules = listOf(
+        DeckDestination("device_control", "Device Control", "Torch, volume, brightness, call & SMS", Icons.Default.Tune, JarvisCyan),
+        DeckDestination("app_launcher", "App Launcher", "Installed apps, quick search & settings", Icons.Default.Apps, JarvisIce),
+        DeckDestination("memory_center", "Memory Center", "Long-term memory, notes & history", Icons.Default.Memory, JarvisEmerald),
+        DeckDestination("assistant_tools", "Assistant Tools", "Weather, news, currency, calc & timer", Icons.Default.Build, JarvisCyan),
+        DeckDestination("notifications", "Notifications", "Listener shield, OTP guard & summaries", Icons.Default.NotificationsActive, JarvisAmber),
+        DeckDestination("smart_home", "Smart Home", "Lights, plugs & Home Assistant link", Icons.Default.HomeWork, JarvisIce),
+        DeckDestination("automations", "Automations", "Charging, briefings & scheduled rules", Icons.Default.AutoMode, JarvisEmerald),
+        DeckDestination("privacy", "Privacy Center", "Permissions, mic shield & data wipe", Icons.Default.Security, JarvisAmber),
+        DeckDestination("settings", "AI Settings", "Voice, wake word, model & HUD FX", Icons.Default.Settings, JarvisCyan)
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Text("COMMAND DECK", style = MaterialTheme.typography.headlineLarge, color = JarvisArcWhite)
+        Text("Modular subsystems and native Android controls", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
+        Spacer(Modifier.height(14.dp))
+
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 152.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 16.dp)
+        ) {
+            items(modules, key = { it.route }) { item ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(126.dp)
+                        .clickable { onNavigate(item.route) }
+                        .testTag("deck_${item.route}"),
+                    shape = RoundedCornerShape(14.dp),
+                    color = JarvisGlass,
+                    border = BorderStroke(1.dp, item.accent.copy(alpha = 0.35f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Icon(
+                                item.icon,
+                                contentDescription = item.title,
+                                tint = item.accent,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = item.title.uppercase(),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = JarvisArcWhite,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = item.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = JarvisTextSecondary,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

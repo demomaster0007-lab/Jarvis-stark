@@ -1,0 +1,360 @@
+package com.example.engine
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.location.LocationManager
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.atan2
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+data class DeviceTelemetry(
+    val batteryPercent: Int = -1,
+    val isCharging: Boolean = false,
+    val chargingSource: String = "Unknown",
+    val batteryTempC: Float = 0f,
+    val batteryVoltageMv: Int = 0,
+    val batteryHealth: String = "Good",
+    val deviceModel: String = "${Build.MANUFACTURER} ${Build.MODEL}",
+    val androidVersion: String = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+    val storageTotalGb: Double = 0.0,
+    val storageAvailableGb: Double = 0.0,
+    val ramTotalGb: Double = 0.0,
+    val ramAvailableGb: Double = 0.0,
+    val isOnline: Boolean = false,
+    val networkType: String = "Offline",
+    val wifiEnabled: Boolean = false,
+    val bluetoothEnabled: Boolean = false,
+    val hasFlashlight: Boolean = false,
+    val flashlightOn: Boolean = false,
+    val mediaVolume: Int = 0,
+    val mediaVolumeMax: Int = 15,
+    val ringVolume: Int = 0,
+    val ringVolumeMax: Int = 7,
+    val alarmVolume: Int = 0,
+    val alarmVolumeMax: Int = 7,
+    val screenBrightness: Int = 128,
+    val canWriteSettings: Boolean = false,
+    val hasMicPermission: Boolean = false,
+    val hasCameraPermission: Boolean = false,
+    val hasNotificationPermission: Boolean = false,
+    val hasLocationPermission: Boolean = false,
+    val hasBluetoothPermission: Boolean = false,
+    val hasNotificationListener: Boolean = false,
+    val locationSummary: String = "Permission not granted",
+    val pitchDegrees: Int = 0,
+    val rollDegrees: Int = 0,
+    val orientationLabel: String = "Portrait"
+)
+
+class DeviceController(private val context: Context) : SensorEventListener {
+    private val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    private val accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+
+    private var flashlightCameraId: String? = null
+    private var isTorchOn: Boolean = false
+
+    private val _telemetry = MutableStateFlow(DeviceTelemetry())
+    val telemetry: StateFlow<DeviceTelemetry> = _telemetry.asStateFlow()
+
+    init {
+        flashlightCameraId = runCatching {
+            cameraManager?.cameraIdList?.firstOrNull { id ->
+                val chars = cameraManager.getCameraCharacteristics(id)
+                chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+        }.getOrNull()
+        refresh()
+    }
+
+    fun startSensors() {
+        accelerometer?.let {
+            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+        }
+    }
+
+    fun stopSensors() {
+        sensorManager?.unregisterListener(this)
+    }
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event?.sensor?.type == Sensor.TYPE_ACCELEROMETER) {
+            val x = event.values[0]
+            val y = event.values[1]
+            val z = event.values[2]
+            val pitch = Math.toDegrees(atan2(-x.toDouble(), sqrt((y * y + z * z).toDouble()))).roundToInt()
+            val roll = Math.toDegrees(atan2(y.toDouble(), z.toDouble())).roundToInt()
+            val label = when {
+                kotlin.math.abs(x) > kotlin.math.abs(y) + 2f -> "Landscape"
+                kotlin.math.abs(z) > 8.5f -> "Flat"
+                else -> "Portrait"
+            }
+            _telemetry.value = _telemetry.value.copy(
+                pitchDegrees = pitch,
+                rollDegrees = roll,
+                orientationLabel = label
+            )
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    fun refresh(): DeviceTelemetry {
+        val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val batteryPct = if (level >= 0 && scale > 0) (level * 100) / scale else -1
+        val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        val plugged = batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val source = when (plugged) {
+            BatteryManager.BATTERY_PLUGGED_AC -> "AC Power"
+            BatteryManager.BATTERY_PLUGGED_USB -> "USB"
+            BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Wireless"
+            else -> if (charging) "Charging" else "Battery"
+        }
+        val tempC = (batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
+        val voltageMv = batteryIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
+        val health = when (batteryIntent?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)) {
+            BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
+            BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheat"
+            BatteryManager.BATTERY_HEALTH_DEAD -> "Degraded"
+            BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Over Voltage"
+            BatteryManager.BATTERY_HEALTH_COLD -> "Cold"
+            else -> "Normal"
+        }
+
+        // Real storage
+        val statFs = StatFs(Environment.getDataDirectory().path)
+        val totalStorageGb = (statFs.blockCountLong * statFs.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)
+        val availStorageGb = (statFs.availableBlocksLong * statFs.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)
+
+        // Real RAM
+        val memInfo = ActivityManager.MemoryInfo()
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        activityManager?.getMemoryInfo(memInfo)
+        val totalRamGb = memInfo.totalMem / (1024.0 * 1024.0 * 1024.0)
+        val availRamGb = memInfo.availMem / (1024.0 * 1024.0 * 1024.0)
+
+        // Real network & Wi-Fi
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val activeNet = cm?.activeNetwork
+        val caps = if (activeNet != null) cm.getNetworkCapabilities(activeNet) else null
+        val isOnline = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        val netType = when {
+            caps == null -> "Offline"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Cellular"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "Connected"
+        }
+        val wifiMgr = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val wifiEnabled = runCatching { wifiMgr?.isWifiEnabled == true }.getOrDefault(false)
+
+        // Bluetooth
+        val btMgr = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val btEnabled = runCatching { btMgr?.adapter?.isEnabled == true }.getOrDefault(false)
+
+        // Volumes
+        val mediaVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+        val mediaMax = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15
+        val ringVol = audioManager?.getStreamVolume(AudioManager.STREAM_RING) ?: 0
+        val ringMax = audioManager?.getStreamMaxVolume(AudioManager.STREAM_RING) ?: 7
+        val alarmVol = audioManager?.getStreamVolume(AudioManager.STREAM_ALARM) ?: 0
+        val alarmMax = audioManager?.getStreamMaxVolume(AudioManager.STREAM_ALARM) ?: 7
+
+        // Brightness
+        val brightness = runCatching {
+            Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+        }.getOrDefault(128)
+        val canWrite = Settings.System.canWrite(context)
+
+        // Permissions
+        val hasMic = isGranted(Manifest.permission.RECORD_AUDIO)
+        val hasCam = isGranted(Manifest.permission.CAMERA)
+        val hasNotif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            isGranted(Manifest.permission.POST_NOTIFICATIONS)
+        } else true
+        val hasLoc = isGranted(Manifest.permission.ACCESS_COARSE_LOCATION)
+        val hasBt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            isGranted(Manifest.permission.BLUETOOTH_CONNECT)
+        } else true
+        val hasNotifListener = NotificationManagerCompat.getEnabledListenerPackages(context)
+            .contains(context.packageName)
+
+        val locationSummary = if (hasLoc) {
+            readLastCoarseLocation()
+        } else {
+            "Permission not granted"
+        }
+
+        val current = _telemetry.value
+        val updated = current.copy(
+            batteryPercent = batteryPct,
+            isCharging = charging,
+            chargingSource = source,
+            batteryTempC = tempC,
+            batteryVoltageMv = voltageMv,
+            batteryHealth = health,
+            storageTotalGb = totalStorageGb,
+            storageAvailableGb = availStorageGb,
+            ramTotalGb = totalRamGb,
+            ramAvailableGb = availRamGb,
+            isOnline = isOnline,
+            networkType = netType,
+            wifiEnabled = wifiEnabled,
+            bluetoothEnabled = btEnabled,
+            hasFlashlight = flashlightCameraId != null,
+            flashlightOn = isTorchOn,
+            mediaVolume = mediaVol,
+            mediaVolumeMax = mediaMax,
+            ringVolume = ringVol,
+            ringVolumeMax = ringMax,
+            alarmVolume = alarmVol,
+            alarmVolumeMax = alarmMax,
+            screenBrightness = brightness,
+            canWriteSettings = canWrite,
+            hasMicPermission = hasMic,
+            hasCameraPermission = hasCam,
+            hasNotificationPermission = hasNotif,
+            hasLocationPermission = hasLoc,
+            hasBluetoothPermission = hasBt,
+            hasNotificationListener = hasNotifListener,
+            locationSummary = locationSummary
+        )
+        _telemetry.value = updated
+        return updated
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun readLastCoarseLocation(): String {
+        return runCatching {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            val loc = lm?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                ?: lm?.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
+            if (loc != null) {
+                "%.4f, %.4f".format(loc.latitude, loc.longitude)
+            } else {
+                "No cached fix yet"
+            }
+        }.getOrElse { "Unavailable" }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun getLastCoordinates(): Pair<Double, Double>? {
+        if (!isGranted(Manifest.permission.ACCESS_COARSE_LOCATION)) return null
+        return runCatching {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            val loc = lm?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                ?: lm?.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
+            loc?.let { it.latitude to it.longitude }
+        }.getOrNull()
+    }
+
+    fun setFlashlight(enabled: Boolean): Boolean {
+        val id = flashlightCameraId ?: return false
+        return runCatching {
+            cameraManager?.setTorchMode(id, enabled)
+            isTorchOn = enabled
+            _telemetry.value = _telemetry.value.copy(flashlightOn = enabled)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun toggleFlashlight(): Boolean = setFlashlight(!isTorchOn)
+
+    fun setStreamVolume(streamType: Int, value: Int) {
+        runCatching {
+            val max = audioManager?.getStreamMaxVolume(streamType) ?: return
+            audioManager.setStreamVolume(streamType, value.coerceIn(0, max), 0)
+            refresh()
+        }
+    }
+
+    fun setScreenBrightness(value: Int): Boolean {
+        if (!Settings.System.canWrite(context)) return false
+        return runCatching {
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS,
+                value.coerceIn(10, 255)
+            )
+            _telemetry.value = _telemetry.value.copy(screenBrightness = value.coerceIn(10, 255))
+            true
+        }.getOrDefault(false)
+    }
+
+    fun vibratePulse(durationMs: Long = 140L) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vm?.defaultVibrator?.vibrate(
+                    VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                val v = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v?.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    v?.vibrate(durationMs)
+                }
+            }
+        }
+    }
+
+    fun buildTelemetrySummaryForAi(): String {
+        val t = refresh()
+        return buildString {
+            appendLine("Device: ${t.deviceModel} | ${t.androidVersion}")
+            appendLine("Battery: ${if (t.batteryPercent >= 0) "${t.batteryPercent}%" else "Unavailable"} (${if (t.isCharging) "Charging via ${t.chargingSource}" else "Discharging"}, ${t.batteryTempC}C, health ${t.batteryHealth})")
+            appendLine("Storage: %.1f GB free of %.1f GB".format(t.storageAvailableGb, t.storageTotalGb))
+            appendLine("RAM: %.1f GB free of %.1f GB".format(t.ramAvailableGb, t.ramTotalGb))
+            appendLine("Network: ${t.networkType} (online=${t.isOnline}, wifi=${t.wifiEnabled}, bluetooth=${t.bluetoothEnabled})")
+            appendLine("Flashlight: ${if (t.flashlightOn) "ON" else "OFF"} (available=${t.hasFlashlight})")
+            appendLine("Volume: Media ${t.mediaVolume}/${t.mediaVolumeMax}, Ring ${t.ringVolume}/${t.ringVolumeMax}")
+            appendLine("Location: ${t.locationSummary}")
+            appendLine("Permissions: Mic=${t.hasMicPermission}, Cam=${t.hasCameraPermission}, NotifListener=${t.hasNotificationListener}, WriteSettings=${t.canWriteSettings}")
+        }
+    }
+
+    private fun isGranted(permission: String): Boolean {
+        return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    }
+}

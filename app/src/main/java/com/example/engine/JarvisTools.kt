@@ -1,0 +1,204 @@
+package com.example.engine
+
+import kotlin.math.pow
+
+object JarvisTools {
+
+    fun evaluateExpression(raw: String): Result<Double> = runCatching {
+        val tokens = tokenize(raw.replace("×", "*").replace("÷", "/").replace(" ", ""))
+        var pos = 0
+
+        fun peek(): String? = tokens.getOrNull(pos)
+        fun consume(): String = tokens[pos++]
+
+        lateinit var parseExpr: () -> Double
+        lateinit var parseTerm: () -> Double
+        lateinit var parsePower: () -> Double
+        lateinit var parseFactor: () -> Double
+
+        parseFactor = {
+            val t = peek() ?: error("Incomplete expression")
+            when {
+                t == "+" -> {
+                    consume(); parseFactor()
+                }
+                t == "-" -> {
+                    consume(); -parseFactor()
+                }
+                t == "(" -> {
+                    consume()
+                    val v = parseExpr()
+                    if (peek() != ")") error("Missing ')'")
+                    consume()
+                    v
+                }
+                else -> {
+                    consume().toDoubleOrNull() ?: error("Invalid token: $t")
+                }
+            }
+        }
+
+        parsePower = {
+            var base = parseFactor()
+            while (peek() == "^") {
+                consume()
+                base = base.pow(parseFactor())
+            }
+            base
+        }
+
+        parseTerm = {
+            var left = parsePower()
+            while (peek() == "*" || peek() == "/" || peek() == "%") {
+                val op = consume()
+                val right = parsePower()
+                left = when (op) {
+                    "*" -> left * right
+                    "/" -> if (right == 0.0) error("Cannot divide by zero") else left / right
+                    else -> left % right
+                }
+            }
+            left
+        }
+
+        parseExpr = {
+            var left = parseTerm()
+            while (peek() == "+" || peek() == "-") {
+                val op = consume()
+                val right = parseTerm()
+                left = if (op == "+") left + right else left - right
+            }
+            left
+        }
+
+        val result = parseExpr()
+        if (pos != tokens.size) error("Unexpected token: ${peek()}")
+        result
+    }
+
+    private fun tokenize(expr: String): List<String> {
+        val out = mutableListOf<String>()
+        var i = 0
+        while (i < expr.length) {
+            val c = expr[i]
+            when {
+                c.isDigit() || c == '.' -> {
+                    val start = i
+                    while (i < expr.length && (expr[i].isDigit() || expr[i] == '.')) i++
+                    out.add(expr.substring(start, i))
+                }
+                c in "+-*/%^()" -> {
+                    out.add(c.toString())
+                    i++
+                }
+                else -> error("Unsupported symbol: $c")
+            }
+        }
+        return out
+    }
+
+    val unitCategories = mapOf(
+        "Length" to listOf("m", "km", "cm", "mi", "ft", "in"),
+        "Weight" to listOf("kg", "g", "lb", "oz"),
+        "Temperature" to listOf("C", "F", "K"),
+        "Speed" to listOf("km/h", "mph", "m/s"),
+        "Data" to listOf("B", "KB", "MB", "GB", "TB")
+    )
+
+    fun convertUnit(value: Double, from: String, to: String, category: String): Double {
+        if (from == to) return value
+        return when (category) {
+            "Length" -> {
+                val meters = when (from) {
+                    "km" -> value * 1000.0
+                    "cm" -> value / 100.0
+                    "mi" -> value * 1609.344
+                    "ft" -> value * 0.3048
+                    "in" -> value * 0.0254
+                    else -> value
+                }
+                when (to) {
+                    "km" -> meters / 1000.0
+                    "cm" -> meters * 100.0
+                    "mi" -> meters / 1609.344
+                    "ft" -> meters / 0.3048
+                    "in" -> meters / 0.0254
+                    else -> meters
+                }
+            }
+            "Weight" -> {
+                val kg = when (from) {
+                    "g" -> value / 1000.0
+                    "lb" -> value * 0.45359237
+                    "oz" -> value * 0.02834952
+                    else -> value
+                }
+                when (to) {
+                    "g" -> kg * 1000.0
+                    "lb" -> kg / 0.45359237
+                    "oz" -> kg / 0.02834952
+                    else -> kg
+                }
+            }
+            "Temperature" -> {
+                val celsius = when (from) {
+                    "F" -> (value - 32.0) * 5.0 / 9.0
+                    "K" -> value - 273.15
+                    else -> value
+                }
+                when (to) {
+                    "F" -> celsius * 9.0 / 5.0 + 32.0
+                    "K" -> celsius + 273.15
+                    else -> celsius
+                }
+            }
+            "Speed" -> {
+                val ms = when (from) {
+                    "km/h" -> value / 3.6
+                    "mph" -> value * 0.44704
+                    else -> value
+                }
+                when (to) {
+                    "km/h" -> ms * 3.6
+                    "mph" -> ms / 0.44704
+                    else -> ms
+                }
+            }
+            "Data" -> {
+                val bytes = when (from) {
+                    "KB" -> value * 1024.0
+                    "MB" -> value * 1024.0.pow(2)
+                    "GB" -> value * 1024.0.pow(3)
+                    "TB" -> value * 1024.0.pow(4)
+                    else -> value
+                }
+                when (to) {
+                    "KB" -> bytes / 1024.0
+                    "MB" -> bytes / 1024.0.pow(2)
+                    "GB" -> bytes / 1024.0.pow(3)
+                    "TB" -> bytes / 1024.0.pow(4)
+                    else -> bytes
+                }
+            }
+            else -> value
+        }
+    }
+
+    private val otpRegex = Regex(
+        pattern = "(otp|one[- ]?time|verification code|security code|passcode|pin code|cvv|2fa|password)",
+        option = RegexOption.IGNORE_CASE
+    )
+    private val digitCodeRegex = Regex("\\b\\d{4,8}\\b")
+
+    fun containsSensitiveOtp(text: String): Boolean {
+        return otpRegex.containsMatchIn(text) && digitCodeRegex.containsMatchIn(text)
+    }
+
+    fun redactSensitiveCodes(text: String): String {
+        return if (containsSensitiveOtp(text)) {
+            digitCodeRegex.replace(text, "••••••")
+        } else {
+            text
+        }
+    }
+}

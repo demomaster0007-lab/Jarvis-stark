@@ -1,0 +1,627 @@
+package com.example.ui.screens
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddComment
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.MessageEntity
+import com.example.engine.VoiceCoreState
+import com.example.ui.components.ArcCoreCanvas
+import com.example.ui.components.HudGlassCard
+import com.example.ui.components.LiveWaveformCanvas
+import com.example.ui.components.StatusPill
+import com.example.ui.theme.JarvisArcWhite
+import com.example.ui.theme.JarvisBorderBright
+import com.example.ui.theme.JarvisBorderSubtle
+import com.example.ui.theme.JarvisCoral
+import com.example.ui.theme.JarvisCyan
+import com.example.ui.theme.JarvisEmerald
+import com.example.ui.theme.JarvisGlass
+import com.example.ui.theme.JarvisGlassStrong
+import com.example.ui.theme.JarvisIce
+import com.example.ui.theme.JarvisTextMuted
+import com.example.ui.theme.JarvisTextPrimary
+import com.example.ui.theme.JarvisTextSecondary
+import com.example.ui.theme.JarvisVoid
+import com.example.viewmodel.JarvisViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun MainCoreScreen(
+    viewModel: JarvisViewModel,
+    onOpenVoice: () -> Unit,
+    onOpenVision: () -> Unit
+) {
+    val coreState by viewModel.coreState.collectAsStateWithLifecycle()
+    val rms by viewModel.rmsLevel.collectAsStateWithLifecycle()
+    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val messages by viewModel.messages.collectAsStateWithLifecycle()
+    val streamingReply by viewModel.streamingReply.collectAsStateWithLifecycle()
+    val isThinking by viewModel.isThinking.collectAsStateWithLifecycle()
+    val isListening by viewModel.isListening.collectAsStateWithLifecycle()
+    val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
+    val partialTranscript by viewModel.partialTranscript.collectAsStateWithLifecycle()
+    val aiError by viewModel.aiError.collectAsStateWithLifecycle()
+    val geminiStatus by viewModel.geminiHealthStatus.collectAsStateWithLifecycle()
+
+    var inputText by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val currentTime = remember { SimpleDateFormat("HH:mm  •  EEE, MMM d", Locale.getDefault()).format(Date()) }
+
+    val micPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.refreshTelemetry()
+        if (granted) viewModel.startVoiceInput()
+        else viewModel.showBanner("Microphone permission is required for voice commands.")
+    }
+
+    LaunchedEffect(messages.size, streamingReply) {
+        val total = messages.size + (if (streamingReply.isNotBlank()) 1 else 0)
+        if (total > 0) {
+            listState.animateScrollToItem(total - 1)
+        }
+    }
+
+    val coreLabel = when (coreState) {
+        VoiceCoreState.IDLE -> "STANDBY"
+        VoiceCoreState.LISTENING -> "LISTENING"
+        VoiceCoreState.THINKING -> "PROCESSING"
+        VoiceCoreState.SPEAKING -> "VOCALIZING"
+        VoiceCoreState.ERROR -> "ALERT"
+    }
+    val coreColor = when (coreState) {
+        VoiceCoreState.LISTENING -> JarvisEmerald
+        VoiceCoreState.THINKING -> JarvisArcWhite
+        VoiceCoreState.SPEAKING -> JarvisIce
+        VoiceCoreState.ERROR -> JarvisCoral
+        else -> JarvisCyan
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 14.dp)
+    ) {
+        // Minimal Stark top telemetry header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(
+                    text = "J.A.R.V.I.S.",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = JarvisArcWhite
+                )
+                Text(
+                    text = currentTime.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = JarvisTextMuted
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatusPill(label = coreLabel, color = coreColor)
+                IconButton(
+                    onClick = { viewModel.startNewConversation() },
+                    modifier = Modifier.testTag("new_session_button")
+                ) {
+                    Icon(Icons.Default.AddComment, contentDescription = "New conversation", tint = JarvisIce)
+                }
+            }
+        }
+
+        // Compact live hardware telemetry strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TelemetryMiniChip(
+                icon = if (telemetry.isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
+                text = if (telemetry.batteryPercent >= 0) "${telemetry.batteryPercent}%" else "--",
+                active = telemetry.isCharging || telemetry.batteryPercent > 20,
+                modifier = Modifier.weight(1f)
+            )
+            TelemetryMiniChip(
+                icon = if (telemetry.isOnline) Icons.Default.Wifi else Icons.Default.WifiOff,
+                text = telemetry.networkType,
+                active = telemetry.isOnline,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(36.dp)
+                    .clickable { viewModel.deviceController.toggleFlashlight() }
+                    .testTag("quick_torch_chip"),
+                shape = RoundedCornerShape(10.dp),
+                color = if (telemetry.flashlightOn) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
+                border = BorderStroke(1.dp, if (telemetry.flashlightOn) JarvisCyan else JarvisBorderSubtle)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (telemetry.flashlightOn) Icons.Default.FlashlightOn else Icons.Default.FlashlightOff,
+                        contentDescription = "Toggle flashlight",
+                        tint = if (telemetry.flashlightOn) JarvisArcWhite else JarvisTextSecondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (telemetry.flashlightOn) "TORCH ON" else "TORCH",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (telemetry.flashlightOn) JarvisArcWhite else JarvisTextSecondary,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        // Hero animated Arc Core
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (messages.isEmpty()) 250.dp else 168.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            ArcCoreCanvas(
+                state = coreState,
+                audioLevel = rms,
+                visualEffects = settings.visualEffects,
+                modifier = Modifier
+                    .size(if (messages.isEmpty()) 238.dp else 156.dp)
+                    .clickable {
+                        if (isSpeaking) {
+                            viewModel.stopSpeaking()
+                        } else if (isListening) {
+                            viewModel.stopVoiceInput()
+                        } else if (telemetry.hasMicPermission) {
+                            viewModel.startVoiceInput()
+                        } else {
+                            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                    .testTag("ai_core_orb")
+            )
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (isListening || isSpeaking) {
+                    LiveWaveformCanvas(
+                        audioLevel = if (isSpeaking) 0.55f else rms,
+                        isActive = true,
+                        accentColor = coreColor,
+                        modifier = Modifier
+                            .width(180.dp)
+                            .height(22.dp)
+                    )
+                }
+            }
+        }
+
+        // Live status subtitle
+        Text(
+            text = when {
+                isListening && partialTranscript.isNotBlank() -> "\"$partialTranscript\""
+                isListening -> "Listening for command..."
+                isThinking -> "Analyzing request via Gemini neural core..."
+                aiError != null -> "Error: $aiError"
+                else -> geminiStatus
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = if (aiError != null) JarvisCoral else JarvisTextSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(bottom = 8.dp)
+        )
+
+        // Conversation feed
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (messages.isEmpty() && streamingReply.isBlank()) {
+                HudGlassCard(
+                    modifier = Modifier.align(Alignment.Center).fillMaxWidth(),
+                    borderColor = JarvisBorderSubtle
+                ) {
+                    Text(
+                        text = "ALL SYSTEMS OPERATIONAL",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = JarvisArcWhite
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Good day, ${settings.preferredAddressTitle}. Speak naturally in English, Bengali (বাংলা), Hindi (हिन्दी), Banglish, or Hinglish.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = JarvisTextSecondary
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clickable { onOpenVoice() }
+                                .testTag("open_voice_console_btn"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = JarvisCyan.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, JarvisBorderBright)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Default.GraphicEq, null, tint = JarvisCyan, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("VOICE MODE", style = MaterialTheme.typography.labelLarge, color = JarvisArcWhite)
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clickable { onOpenVision() }
+                                .testTag("open_vision_btn"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = JarvisGlassStrong,
+                            border = BorderStroke(1.dp, JarvisBorderSubtle)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Text("AI VISION", style = MaterialTheme.typography.labelLarge, color = JarvisIce)
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp)
+                ) {
+                    items(messages, key = { it.id }) { msg ->
+                        MessageHudBubble(msg)
+                    }
+                    if (streamingReply.isNotBlank()) {
+                        item(key = "streaming") {
+                            MessageHudBubble(
+                                MessageEntity(
+                                    conversationId = 0,
+                                    role = "model",
+                                    content = streamingReply,
+                                    actionBadge = "STREAMING"
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        // Quick multilingual command strip
+        val suggestions = listOf(
+            "Amar phone er battery koto?",
+            "YouTube kholo",
+            "Daily briefing",
+            "Turn on flashlight",
+            "Settings kholo"
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            suggestions.forEach { chipText ->
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = JarvisGlass,
+                    border = BorderStroke(1.dp, JarvisBorderSubtle),
+                    modifier = Modifier
+                        .height(38.dp)
+                        .clickable { viewModel.sendUserMessage(chipText) }
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = chipText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = JarvisIce,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // Command input bar with Mic / Stop / Send
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = inputText,
+                onValueChange = { inputText = it },
+                placeholder = {
+                    Text(
+                        "Ask Jarvis anything...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = JarvisTextMuted
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("command_input_field"),
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = JarvisCyan,
+                    unfocusedBorderColor = JarvisBorderSubtle,
+                    focusedContainerColor = JarvisGlassStrong,
+                    unfocusedContainerColor = JarvisGlass,
+                    focusedTextColor = JarvisArcWhite,
+                    unfocusedTextColor = JarvisTextPrimary,
+                    cursorColor = JarvisCyan
+                ),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = {
+                    if (inputText.isNotBlank()) {
+                        viewModel.sendUserMessage(inputText)
+                        inputText = ""
+                    }
+                })
+            )
+
+            // Voice toggle orb
+            Surface(
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        when {
+                            isSpeaking -> viewModel.stopSpeaking()
+                            isListening -> viewModel.stopVoiceInput()
+                            telemetry.hasMicPermission -> viewModel.startVoiceInput()
+                            else -> micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                    .testTag("core_mic_button"),
+                shape = CircleShape,
+                color = when {
+                    isListening -> JarvisEmerald.copy(alpha = 0.25f)
+                    isSpeaking -> JarvisCoral.copy(alpha = 0.25f)
+                    else -> JarvisCyan.copy(alpha = 0.16f)
+                },
+                border = BorderStroke(1.5.dp, if (isListening) JarvisEmerald else if (isSpeaking) JarvisCoral else JarvisCyan)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = when {
+                            isSpeaking -> Icons.Default.Stop
+                            isListening -> Icons.Default.MicOff
+                            else -> Icons.Default.Mic
+                        },
+                        contentDescription = if (isListening) "Stop listening" else "Speak to Jarvis",
+                        tint = if (isListening) JarvisEmerald else if (isSpeaking) JarvisCoral else JarvisArcWhite,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = inputText.isNotBlank()) {
+                Surface(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            viewModel.sendUserMessage(inputText)
+                            inputText = ""
+                        }
+                        .testTag("send_command_button"),
+                    shape = CircleShape,
+                    color = JarvisCyan
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Send message",
+                            tint = JarvisVoid,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryMiniChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    active: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.height(36.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = JarvisGlass,
+        border = BorderStroke(1.dp, if (active) JarvisBorderSubtle else JarvisCoral.copy(alpha = 0.4f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (active) JarvisCyan else JarvisCoral,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = text.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = JarvisTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun MessageHudBubble(msg: MessageEntity) {
+    val isUser = msg.role == "user"
+    val isSystem = msg.role == "system"
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    when {
+                        isUser -> JarvisCyan.copy(alpha = 0.14f)
+                        isSystem -> JarvisCoral.copy(alpha = 0.14f)
+                        else -> JarvisGlassStrong
+                    }
+                )
+                .border(
+                    1.dp,
+                    when {
+                        isUser -> JarvisBorderBright.copy(alpha = 0.5f)
+                        isSystem -> JarvisCoral.copy(alpha = 0.5f)
+                        else -> JarvisBorderSubtle
+                    },
+                    RoundedCornerShape(12.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = when {
+                            isUser -> "OPERATOR"
+                            isSystem -> "CORE ALERT"
+                            else -> "J.A.R.V.I.S."
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = when {
+                            isUser -> JarvisIce
+                            isSystem -> JarvisCoral
+                            else -> JarvisCyan
+                        }
+                    )
+                    if (!msg.actionBadge.isNullOrBlank()) {
+                        Text(
+                            text = msg.actionBadge.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = JarvisEmerald,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = msg.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = JarvisTextPrimary
+                )
+            }
+        }
+    }
+}
