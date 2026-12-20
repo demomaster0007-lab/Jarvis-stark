@@ -19,14 +19,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK & Licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          CMDLINE_BIN=""
+          if [ -d "$SDK_ROOT/cmdline-tools/latest/bin" ]; then
+            CMDLINE_BIN="$SDK_ROOT/cmdline-tools/latest/bin"
+          elif [ -d "$SDK_ROOT/cmdline-tools" ]; then
+            CMDLINE_BIN="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 2 -name sdkmanager -exec dirname {} \; | head -n 1)"
+          fi
+          if [ -n "$CMDLINE_BIN" ]; then
+            echo "$CMDLINE_BIN" >> "$GITHUB_PATH"
+            yes | "$CMDLINE_BIN/sdkmanager" --licenses > /dev/null || true
+            "$CMDLINE_BIN/sdkmanager" "platform-tools" "platforms;android-36" "platforms;android-37.0" || \
+            "$CMDLINE_BIN/sdkmanager" "platform-tools" "platforms;android-36" || true
+          else
+            echo "Warning: sdkmanager not found in $SDK_ROOT"
+          fi
+          ls -la "$SDK_ROOT/platforms" || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -34,7 +52,7 @@ jobs:
       - name: Prepare debug keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
             echo "Decoded debug.keystore from debug.keystore.base64"
           elif [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
@@ -49,11 +67,14 @@ jobs:
             echo "Generated fallback debug.keystore on runner"
           fi
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Verify environment & grant gradlew permission
+        run: |
+          chmod +x gradlew
+          java -version
+          ls -la app/google-services.json || echo "google-services.json missing"
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
