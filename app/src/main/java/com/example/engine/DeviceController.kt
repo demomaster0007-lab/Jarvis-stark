@@ -301,6 +301,26 @@ class DeviceController(private val context: Context) : SensorEventListener {
         }
     }
 
+    fun adjustMediaVolume(command: String): String {
+        val am = audioManager ?: return "Audio service unavailable"
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val next = when (command.uppercase()) {
+            "UP" -> (current + (max / 5).coerceAtLeast(2)).coerceAtMost(max)
+            "DOWN" -> (current - (max / 5).coerceAtLeast(2)).coerceAtLeast(0)
+            "MUTE" -> 0
+            "MAX" -> max
+            else -> {
+                val pct = command.filter { it.isDigit() }.toIntOrNull()
+                if (pct != null) ((pct.coerceIn(0, 100) / 100f) * max).roundToInt() else current
+            }
+        }
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
+        refresh()
+        val pctOut = ((next.toFloat() / max) * 100).roundToInt()
+        return "Media volume $pctOut%"
+    }
+
     fun setScreenBrightness(value: Int): Boolean {
         if (!Settings.System.canWrite(context)) return false
         return runCatching {
@@ -352,6 +372,39 @@ class DeviceController(private val context: Context) : SensorEventListener {
             appendLine("Location: ${t.locationSummary}")
             appendLine("Permissions: Mic=${t.hasMicPermission}, Cam=${t.hasCameraPermission}, NotifListener=${t.hasNotificationListener}, WriteSettings=${t.canWriteSettings}")
         }
+    }
+
+    fun copyToClipboard(label: String, text: String): Boolean {
+        return runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return false
+            cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+            true
+        }.getOrDefault(false)
+    }
+
+    fun readClipboardText(): String {
+        return runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return ""
+            val clip = cm.primaryClip ?: return ""
+            if (clip.itemCount > 0) clip.getItemAt(0).coerceToText(context)?.toString().orEmpty() else ""
+        }.getOrDefault("")
+    }
+
+    fun dispatchMediaCommand(command: String): Boolean {
+        val am = audioManager ?: return false
+        val keyCode = when (command.uppercase()) {
+            "PLAY_PAUSE", "PLAY", "PAUSE" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "NEXT" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+            "PREVIOUS", "PREV" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "STOP" -> android.view.KeyEvent.KEYCODE_MEDIA_STOP
+            else -> return false
+        }
+        return runCatching {
+            val now = android.os.SystemClock.uptimeMillis()
+            am.dispatchMediaKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, keyCode, 0))
+            am.dispatchMediaKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, keyCode, 0))
+            true
+        }.getOrDefault(false)
     }
 
     private fun isGranted(permission: String): Boolean {

@@ -174,6 +174,10 @@ fun NotificationsScreen(
                         }
                         Text(entry.sender, style = MaterialTheme.typography.titleMedium, color = JarvisArcWhite)
                         Text(entry.message, style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                        val riskWarning = com.example.engine.JarvisTools.analyzeNotificationRisk(entry.sender, entry.message)
+                        if (riskWarning != null) {
+                            Text("SCAM SHIELD: $riskWarning", style = MaterialTheme.typography.labelSmall, color = JarvisCoral, modifier = Modifier.padding(top = 4.dp))
+                        }
                         if (entry.isSensitiveOtp) {
                             Text("OTP SHIELD: Sensitive digits redacted & blocked from voice.", style = MaterialTheme.typography.labelSmall, color = JarvisAmber, modifier = Modifier.padding(top = 4.dp))
                         }
@@ -186,7 +190,7 @@ fun NotificationsScreen(
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(38.dp)
+                                        .height(40.dp)
                                         .clickable { viewModel.summarizeNotification(entry, code) },
                                     shape = RoundedCornerShape(8.dp),
                                     color = JarvisGlass,
@@ -195,6 +199,21 @@ fun NotificationsScreen(
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(lbl, style = MaterialTheme.typography.labelSmall, color = JarvisIce)
                                     }
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .weight(0.9f)
+                                    .height(40.dp)
+                                    .clickable {
+                                        viewModel.appLauncher.shareText("From ${entry.sender} (${entry.appLabel}): ${entry.message}", "Share Alert")
+                                    },
+                                shape = RoundedCornerShape(8.dp),
+                                color = JarvisCyan.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, JarvisBorderBright)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("SHARE", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
                                 }
                             }
                         }

@@ -8,4 +8,6 @@
     <string name="assistant_service_title">Ultron Standby</string>
     <string name="assistant_service_text">Microphone standby active. Tap to open core or pause anytime.</string>
     <string name="action_stop_service">Pause</string>
+    <string name="accessibility_service_label">Ultron UI Automation</string>
+    <string name="accessibility_service_description">Optional user-enabled assistant helper to read active screen UI elements, scroll, tap labeled controls, or insert text only when commanded.</string>
 </resources>

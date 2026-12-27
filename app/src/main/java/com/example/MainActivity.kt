@@ -86,6 +86,18 @@ import com.example.viewmodel.JarvisViewModel
 import com.example.viewmodel.PendingSensitiveAction
 import kotlinx.coroutines.delay
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontWeight
+import com.example.ui.components.ArcCoreCanvas
+import com.example.engine.VoiceCoreState
+import com.example.ui.screens.DesktopWorkspaceScreen
+import com.example.ui.screens.DeveloperStudioScreen
+import com.example.ui.screens.DiagnosticsCenterScreen
+import com.example.ui.screens.FileManagerScreen
+import com.example.ui.screens.TaskManagerScreen
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,8 +108,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            JarvisTheme {
-                val vm: JarvisViewModel = viewModel()
+            val vm: JarvisViewModel = viewModel()
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            JarvisTheme(hudTheme = settings.hudTheme) {
                 JarvisRootApp(vm)
             }
         }
@@ -128,6 +141,14 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
     val pendingAction by viewModel.pendingAction.collectAsStateWithLifecycle()
 
     val showPrimaryNav = currentRoute in primaryTabs.map { it.route }
+    var showBootSequence by remember { mutableStateOf(settings.cinematicStartup) }
+
+    LaunchedEffect(settings.cinematicStartup) {
+        if (settings.cinematicStartup && showBootSequence) {
+            delay(1100L)
+            showBootSequence = false
+        }
+    }
 
     LaunchedEffect(banner) {
         if (banner != null) {
@@ -223,7 +244,8 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                 MainCoreScreen(
                                     viewModel = viewModel,
                                     onOpenVoice = { navController.navigate("voice") },
-                                    onOpenVision = { navController.navigate("vision") }
+                                    onOpenVision = { navController.navigate("vision") },
+                                    onNavigate = { route -> navController.navigate(route) }
                                 )
                             }
                             composable("voice") {
@@ -273,6 +295,21 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                             composable("settings") {
                                 SettingsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
                             }
+                            composable("file_manager") {
+                                FileManagerScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("task_manager") {
+                                TaskManagerScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("desktop_workspace") {
+                                DesktopWorkspaceScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("developer_studio") {
+                                DeveloperStudioScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("diagnostics") {
+                                DiagnosticsCenterScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
                         }
 
                         // Floating holographic status banner
@@ -300,13 +337,46 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                                 )
                             }
                         }
+                        // Skippable Holographic Boot Sequence Overlay
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showBootSequence,
+                            enter = fadeIn(),
+                            exit = fadeOut()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(JarvisVoid.copy(alpha = 0.96f))
+                                    .clickable { showBootSequence = false },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    ArcCoreCanvas(
+                                        state = VoiceCoreState.THINKING,
+                                        audioLevel = 0.45f,
+                                        visualEffects = settings.visualEffects,
+                                        modifier = Modifier.size(168.dp)
+                                    )
+                                    Text(
+                                        text = "ULTRON NEURAL OS",
+                                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = JarvisArcWhite
+                                    )
+                                    Text(
+                                        text = "INITIALIZING MULTI-AGENT SUBSYSTEMS • TAP TO SKIP",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = JarvisCyan
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    // Confirmation dialog for sensitive AI-initiated call/SMS actions
+    // Confirmation dialog for sensitive AI-initiated call/SMS/Email actions
     pendingAction?.let { action ->
         AlertDialog(
             onDismissRequest = { viewModel.dismissPendingAction() },
@@ -315,6 +385,7 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                     when (action) {
                         is PendingSensitiveAction.DialCall -> "Confirm Dialer Action"
                         is PendingSensitiveAction.SendSms -> "Confirm SMS Draft"
+                        is PendingSensitiveAction.DraftEmail -> "Confirm Email Draft"
                     }
                 )
             },
@@ -323,6 +394,7 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
                     when (action) {
                         is PendingSensitiveAction.DialCall -> "Open the Android dialer for ${action.target}?"
                         is PendingSensitiveAction.SendSms -> "Open your messaging app with a draft to ${action.recipient}:\n\"${action.body}\""
+                        is PendingSensitiveAction.DraftEmail -> "Open your email client for ${action.recipient}\nSubject: ${action.subject}\n\n${action.body}"
                     }
                 )
             },

@@ -89,6 +89,8 @@ fun VisionScreen(viewModel: JarvisViewModel) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     val visionState by viewModel.visionState.collectAsStateWithLifecycle()
+    val a11yConnected by viewModel.accessibilityConnected.collectAsStateWithLifecycle()
+    val screenSnapshot by viewModel.screenSnapshot.collectAsStateWithLifecycle()
 
     var selectedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var prompt by remember { mutableStateOf("Identify key objects, read any visible text, and summarize clearly.") }
@@ -321,6 +323,45 @@ fun VisionScreen(viewModel: JarvisViewModel) {
                     Icon(Icons.Default.PhotoLibrary, null, tint = JarvisIce, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("PICK IMAGE", style = MaterialTheme.typography.labelLarge, color = JarvisIce)
+                }
+            }
+        }
+
+        // Accessibility Live UI Screen Analyzer (Opt-in)
+        HudGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderColor = if (a11yConnected) JarvisEmerald.copy(alpha = 0.55f) else JarvisBorderSubtle
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("UI SCREEN READER (ACCESSIBILITY)", style = MaterialTheme.typography.labelLarge, color = JarvisArcWhite)
+                    Text(
+                        if (a11yConnected) "Active • Last app: ${screenSnapshot.activePackage.ifBlank { "Ready" }}"
+                        else "Disabled by default • Enable in Android Accessibility Settings to analyze active screen UI.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = JarvisTextSecondary
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clickable {
+                            if (a11yConnected) viewModel.analyzeActiveScreenWithAi()
+                            else viewModel.appLauncher.openAccessibilitySettings()
+                        }
+                        .testTag("vision_screen_reader_btn"),
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (a11yConnected) JarvisEmerald.copy(alpha = 0.18f) else JarvisCyan.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, if (a11yConnected) JarvisEmerald else JarvisBorderBright)
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                        Text(if (a11yConnected) "ANALYZE UI" else "ENABLE", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                    }
                 }
             }
         }

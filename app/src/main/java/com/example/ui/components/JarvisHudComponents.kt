@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -28,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,10 +47,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -58,19 +63,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.engine.VoiceCoreState
-import com.example.ui.theme.JarvisAmber
 import com.example.ui.theme.JarvisArcWhite
+import com.example.ui.theme.JarvisBorderBright
 import com.example.ui.theme.JarvisBorderSubtle
 import com.example.ui.theme.JarvisCoral
 import com.example.ui.theme.JarvisCyan
 import com.example.ui.theme.JarvisEmerald
 import com.example.ui.theme.JarvisGlass
+import com.example.ui.theme.JarvisGlassStrong
+import com.example.ui.theme.JarvisGlassTop
 import com.example.ui.theme.JarvisIce
+import com.example.ui.theme.JarvisSpecular
 import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTextPrimary
 import com.example.ui.theme.JarvisTextSecondary
 import com.example.ui.theme.JarvisVoid
+import com.example.ui.theme.UltronCrimson
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -79,6 +89,17 @@ fun HudBackdrop(
     visualEffects: String = "FULL",
     content: @Composable BoxScope.() -> Unit
 ) {
+    val scanShift = if (visualEffects == "FULL") {
+        val t = rememberInfiniteTransition(label = "hud_bg")
+        val v by t.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing)),
+            label = "scan_line"
+        )
+        v
+    } else 0.35f
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -90,29 +111,29 @@ fun HudBackdrop(
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(if (visualEffects == "FULL") 0.55f else 0.30f),
+                    .alpha(if (visualEffects == "FULL") 0.46f else 0.25f),
                 contentScale = ContentScale.Crop
             )
-            // Subtle atmospheric grid & radial vignette
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val center = Offset(size.width / 2f, size.height * 0.30f)
+                val center = Offset(size.width / 2f, size.height * 0.28f)
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            JarvisCyan.copy(alpha = 0.08f),
-                            JarvisVoid.copy(alpha = 0.35f),
-                            JarvisVoid.copy(alpha = 0.85f)
+                            JarvisCyan.copy(alpha = 0.11f),
+                            UltronCrimson.copy(alpha = 0.04f),
+                            JarvisVoid.copy(alpha = 0.48f),
+                            JarvisVoid.copy(alpha = 0.90f)
                         ),
                         center = center,
-                        radius = size.maxDimension * 0.65f
+                        radius = size.maxDimension * 0.68f
                     )
                 )
                 if (visualEffects == "FULL") {
-                    val step = 52.dp.toPx()
+                    val step = 48.dp.toPx()
                     var x = 0f
                     while (x < size.width) {
                         drawLine(
-                            color = JarvisCyan.copy(alpha = 0.028f),
+                            color = JarvisCyan.copy(alpha = 0.032f),
                             start = Offset(x, 0f),
                             end = Offset(x, size.height),
                             strokeWidth = 1f
@@ -122,13 +143,26 @@ fun HudBackdrop(
                     var y = 0f
                     while (y < size.height) {
                         drawLine(
-                            color = JarvisCyan.copy(alpha = 0.028f),
+                            color = JarvisCyan.copy(alpha = 0.032f),
                             start = Offset(0f, y),
                             end = Offset(size.width, y),
                             strokeWidth = 1f
                         )
                         y += step
                     }
+                    // Subtle roving holographic scan band
+                    val scanY = size.height * scanShift
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                JarvisIce.copy(alpha = 0.045f),
+                                Color.Transparent
+                            ),
+                            startY = scanY - 40.dp.toPx(),
+                            endY = scanY + 40.dp.toPx()
+                        )
+                    )
                 }
             }
         }
@@ -143,32 +177,162 @@ fun ArcCoreCanvas(
     modifier: Modifier = Modifier,
     visualEffects: String = "FULL"
 ) {
-    val spin = rememberInfiniteTransition(label = "holo_core")
-    val turn by spin.animateFloat(
+    val primaryTarget = when (state) {
+        VoiceCoreState.LISTENING -> JarvisEmerald
+        VoiceCoreState.THINKING -> UltronCrimson
+        VoiceCoreState.SPEAKING -> JarvisIce
+        VoiceCoreState.ERROR -> JarvisCoral
+        VoiceCoreState.IDLE -> JarvisCyan
+    }
+    val secondaryTarget = when (state) {
+        VoiceCoreState.LISTENING -> Color(0xFF8CFFDF)
+        VoiceCoreState.THINKING -> JarvisIce
+        VoiceCoreState.SPEAKING -> JarvisArcWhite
+        VoiceCoreState.ERROR -> Color(0xFFFF9AA7)
+        VoiceCoreState.IDLE -> Color(0xFFFFE3A0)
+    }
+
+    val corePrimary by animateColorAsState(primaryTarget, tween(320), label = "core_primary")
+    val coreSecondary by animateColorAsState(secondaryTarget, tween(320), label = "core_secondary")
+
+    val infinite = rememberInfiniteTransition(label = "ultron_core")
+    val turn by infinite.animateFloat(
         initialValue = 0f,
         targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(if (state == VoiceCoreState.THINKING) 6000 else 20000, easing = LinearEasing)),
-        label = "turn"
+        animationSpec = infiniteRepeatable(
+            tween(
+                durationMillis = when (state) {
+                    VoiceCoreState.THINKING -> 4800
+                    VoiceCoreState.SPEAKING -> 7200
+                    VoiceCoreState.LISTENING -> 9000
+                    else -> 18000
+                },
+                easing = LinearEasing
+            )
+        ),
+        label = "core_turn"
     )
+    val pulse by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(
+                durationMillis = when (state) {
+                    VoiceCoreState.THINKING -> 900
+                    VoiceCoreState.LISTENING -> 1200
+                    VoiceCoreState.SPEAKING -> 750
+                    else -> 2400
+                },
+                easing = FastOutSlowInEasing
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "core_pulse"
+    )
+    val sweepDeg by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing)),
+        label = "core_sweep"
+    )
+
     val arcs = remember {
         val r = java.util.Random(7)
-        List(170) {
+        List(160) {
             floatArrayOf(
                 r.nextFloat() * 2.8f - 1.4f,
                 r.nextFloat() * 6.283f,
-                0.15f + r.nextFloat() * 0.9f,
-                0.45f + r.nextFloat() * 0.6f,
-                (r.nextInt(5) - 2).toFloat()
+                0.18f + r.nextFloat() * 0.85f,
+                0.44f + r.nextFloat() * 0.56f,
+                (r.nextInt(5) - 2).let { if (it == 0) 1 else it }.toFloat()
             )
         }
     }
+
     Canvas(modifier = modifier) {
         val c = center
-        val radius = size.minDimension * 0.43f * (1f + audioLevel.coerceIn(0f, 1f) * 0.12f)
-        val gold = Color(0xFFFF9D1E)
-        val light = Color(0xFFFFE3A0)
-        val plus = androidx.compose.ui.graphics.BlendMode.Plus
-        drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = 0.35f), Color.Transparent), c, radius * 1.15f), radius * 1.15f, c)
+        val activeBoost = when (state) {
+            VoiceCoreState.LISTENING -> audioLevel.coerceIn(0f, 1f) * 0.16f + pulse * 0.04f
+            VoiceCoreState.SPEAKING -> (0.06f + audioLevel.coerceIn(0f, 1f) * 0.12f) * (0.6f + pulse * 0.4f)
+            VoiceCoreState.THINKING -> 0.05f + pulse * 0.05f
+            else -> pulse * 0.025f
+        }
+        val radius = size.minDimension * 0.42f * (1f + activeBoost)
+        val plus = BlendMode.Plus
+
+        // Ambient holographic aura
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    corePrimary.copy(alpha = 0.34f + pulse * 0.10f),
+                    corePrimary.copy(alpha = 0.08f),
+                    Color.Transparent
+                ),
+                center = c,
+                radius = radius * 1.24f
+            ),
+            radius = radius * 1.24f,
+            center = c
+        )
+
+        // Outer holographic HUD compass ring + degree ticks
+        val outerRingR = radius * 1.07f
+        drawCircle(
+            color = corePrimary.copy(alpha = 0.28f),
+            radius = outerRingR,
+            center = c,
+            style = Stroke(width = 1.5.dp.toPx())
+        )
+        if (visualEffects != "MINIMAL") {
+            rotate(degrees = sweepDeg * 0.25f, pivot = c) {
+                for (deg in 0 until 360 step 15) {
+                    val rad = Math.toRadians(deg.toDouble())
+                    val tickLen = if (deg % 45 == 0) 8.dp.toPx() else 4.dp.toPx()
+                    val p1 = Offset(
+                        c.x + (outerRingR - tickLen) * cos(rad).toFloat(),
+                        c.y + (outerRingR - tickLen) * sin(rad).toFloat()
+                    )
+                    val p2 = Offset(
+                        c.x + outerRingR * cos(rad).toFloat(),
+                        c.y + outerRingR * sin(rad).toFloat()
+                    )
+                    drawLine(
+                        color = if (deg % 45 == 0) coreSecondary.copy(alpha = 0.65f) else corePrimary.copy(alpha = 0.3f),
+                        start = p1,
+                        end = p2,
+                        strokeWidth = if (deg % 45 == 0) 2.dp.toPx() else 1.dp.toPx()
+                    )
+                }
+            }
+        }
+
+        // Counter-rotating segmented arc brackets
+        val bracketArcSize = Size(radius * 1.88f, radius * 1.88f)
+        val bracketTopLeft = Offset(c.x - bracketArcSize.width / 2f, c.y - bracketArcSize.height / 2f)
+        for (idx in 0 until 3) {
+            drawArc(
+                color = coreSecondary.copy(alpha = 0.55f),
+                startAngle = sweepDeg + idx * 120f,
+                sweepAngle = if (state == VoiceCoreState.THINKING) 72f else 54f,
+                useCenter = false,
+                topLeft = bracketTopLeft,
+                size = bracketArcSize,
+                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        // Reactive acoustic pulse ring when listening/speaking
+        if (state == VoiceCoreState.LISTENING || state == VoiceCoreState.SPEAKING) {
+            val rippleR = radius * (0.72f + pulse * 0.38f)
+            drawCircle(
+                color = corePrimary.copy(alpha = (1f - pulse) * 0.45f),
+                radius = rippleR,
+                center = c,
+                style = Stroke(width = 2.dp.toPx())
+            )
+        }
+
+        // 3D Spherical holographic arc lattice
         fun point(lat: Float, lon: Float, k: Float): Pair<Offset, Float> {
             val x = cos(lat) * sin(lon) * k
             val y = sin(lat) * k
@@ -177,22 +341,63 @@ fun ArcCoreCanvas(
             val z2 = y * 0.36f + z * 0.93f
             return Offset(c.x + x * radius, c.y + y2 * radius) to z2
         }
-        val count = if (visualEffects == "FULL") arcs.size else arcs.size / 2
+
+        val count = when (visualEffects) {
+            "FULL" -> arcs.size
+            "BALANCED" -> arcs.size / 2
+            else -> arcs.size / 4
+        }
+        val segments = if (visualEffects == "MINIMAL") 5 else 8
         for (i in 0 until count) {
             val arc = arcs[i]
             val start = arc[1] + turn * arc[4]
             var last = point(arc[0], start, arc[3])
-            for (n in 1..8) {
-                val next = point(arc[0], start + arc[2] * n / 8f, arc[3])
-                val alpha = (0.45f + next.second * 0.4f).coerceIn(0.1f, 0.9f)
-                drawLine(if (i % 4 == 0) light else gold, last.first, next.first, if (i % 9 == 0) 4f else 1.6f, alpha = alpha, blendMode = plus)
-                if (n == 8) drawCircle(light, 2.4f, next.first, alpha = alpha, blendMode = plus)
-                if (n == 4 && i % 6 == 0) drawLine(gold, next.first, point(arc[0], start + arc[2] / 2f, arc[3] * 0.45f).first, 1f, alpha = alpha * 0.6f, blendMode = plus)
+            for (n in 1..segments) {
+                val next = point(arc[0], start + arc[2] * n / segments.toFloat(), arc[3])
+                val alpha = (0.42f + next.second * 0.42f).coerceIn(0.12f, 0.92f)
+                drawLine(
+                    color = if (i % 4 == 0) coreSecondary else corePrimary,
+                    start = last.first,
+                    end = next.first,
+                    strokeWidth = if (i % 9 == 0) 3.6f else 1.5f,
+                    alpha = alpha,
+                    blendMode = plus
+                )
+                if (n == segments && visualEffects != "MINIMAL") {
+                    drawCircle(coreSecondary, 2.3f, next.first, alpha = alpha, blendMode = plus)
+                }
+                if (n == segments / 2 && i % 7 == 0 && visualEffects == "FULL") {
+                    drawLine(
+                        color = corePrimary,
+                        start = next.first,
+                        end = point(arc[0], start + arc[2] / 2f, arc[3] * 0.42f).first,
+                        strokeWidth = 1f,
+                        alpha = alpha * 0.55f,
+                        blendMode = plus
+                    )
+                }
                 last = next
             }
         }
-        for (k in 1..3) drawCircle(gold.copy(alpha = 0.55f), radius * 0.1f * k, c, style = Stroke(2f))
-        drawCircle(Brush.radialGradient(listOf(Color.White, gold, Color.Transparent), c, radius * 0.22f), radius * 0.22f, c)
+
+        // Inner reactor concentric rings & luminous Ultron core nucleus
+        for (k in 1..3) {
+            drawCircle(
+                color = corePrimary.copy(alpha = 0.55f - k * 0.08f),
+                radius = radius * (0.11f * k),
+                center = c,
+                style = Stroke(width = 1.8.dp.toPx())
+            )
+        }
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.White, coreSecondary, corePrimary.copy(alpha = 0.6f), Color.Transparent),
+                center = c,
+                radius = radius * (0.20f + pulse * 0.04f)
+            ),
+            radius = radius * (0.20f + pulse * 0.04f),
+            center = c
+        )
     }
 }
 
@@ -207,29 +412,29 @@ fun LiveWaveformCanvas(
     val phase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(820, easing = LinearEasing)),
         label = "wave_phase"
     )
     Canvas(modifier = modifier) {
-        val barCount = 32
+        val barCount = 34
         val gap = 4.dp.toPx()
         val barWidth = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(2f)
         val centerY = size.height / 2f
-        val maxAmp = size.height * 0.44f
+        val maxAmp = size.height * 0.45f
 
         for (i in 0 until barCount) {
             val norm = (i.toFloat() / barCount) * 2f - 1f
-            val envelope = (1f - norm * norm).coerceAtLeast(0.12f)
+            val envelope = (1f - norm * norm).coerceAtLeast(0.14f)
             val amp = if (isActive) {
-                val base = 0.2f + audioLevel.coerceIn(0f, 1f) * 0.8f
-                val wave = 0.45f + 0.55f * kotlin.math.abs(sin(phase + i * 0.42f))
+                val base = 0.22f + audioLevel.coerceIn(0f, 1f) * 0.78f
+                val wave = 0.42f + 0.58f * abs(sin(phase + i * 0.44f))
                 maxAmp * envelope * base * wave
             } else {
                 maxAmp * envelope * 0.08f
             }
             val x = i * (barWidth + gap)
             drawRoundRect(
-                color = accentColor.copy(alpha = if (isActive) 0.45f + envelope * 0.5f else 0.22f),
+                color = accentColor.copy(alpha = if (isActive) 0.48f + envelope * 0.48f else 0.22f),
                 topLeft = Offset(x, centerY - amp),
                 size = Size(barWidth, (amp * 2f).coerceAtLeast(2.dp.toPx())),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
@@ -244,32 +449,111 @@ fun HudGlassCard(
     borderColor: Color = JarvisBorderSubtle,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(JarvisGlass)
-            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .clip(shape)
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(JarvisGlassTop, JarvisGlass)
+                )
+            )
+            .border(1.dp, borderColor, shape)
             .drawBehind {
-                // Precision Stark corner brackets
+                // Top glass specular bevel
+                drawLine(
+                    color = JarvisSpecular,
+                    start = Offset(14.dp.toPx(), 1f),
+                    end = Offset(size.width - 14.dp.toPx(), 1f),
+                    strokeWidth = 1.5f
+                )
+                // Precision Stark/Ultron corner brackets
                 val tick = 10.dp.toPx()
                 val stroke = 2.dp.toPx()
-                val accent = JarvisCyan.copy(alpha = 0.65f)
-                // Top-left
+                val accent = JarvisCyan.copy(alpha = 0.72f)
                 drawLine(accent, Offset(0f, 0f), Offset(tick, 0f), stroke)
                 drawLine(accent, Offset(0f, 0f), Offset(0f, tick), stroke)
-                // Top-right
                 drawLine(accent, Offset(size.width, 0f), Offset(size.width - tick, 0f), stroke)
                 drawLine(accent, Offset(size.width, 0f), Offset(size.width, tick), stroke)
-                // Bottom-left
                 drawLine(accent, Offset(0f, size.height), Offset(tick, size.height), stroke)
                 drawLine(accent, Offset(0f, size.height), Offset(0f, size.height - tick), stroke)
-                // Bottom-right
                 drawLine(accent, Offset(size.width, size.height), Offset(size.width - tick, size.height), stroke)
                 drawLine(accent, Offset(size.width, size.height), Offset(size.width, size.height - tick), stroke)
             }
             .padding(14.dp)
     ) {
         Column(content = content)
+    }
+}
+
+@Composable
+fun HudFloatingGlassPanel(
+    title: String,
+    subtitle: String,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    accentColor: Color = JarvisCyan,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(JarvisGlassTop.copy(alpha = 0.96f), JarvisGlassStrong)
+                )
+            )
+            .border(1.2.dp, accentColor.copy(alpha = 0.65f), shape)
+            .drawBehind {
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, accentColor.copy(alpha = 0.85f), Color.Transparent)
+                    ),
+                    start = Offset(16.dp.toPx(), 1.5f),
+                    end = Offset(size.width - 16.dp.toPx(), 1.5f),
+                    strokeWidth = 2.dp.toPx()
+                )
+            }
+            .padding(14.dp)
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title.uppercase(),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = JarvisArcWhite,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = JarvisTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.testTag("floating_panel_close_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close floating panel",
+                        tint = JarvisIce
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            content()
+        }
     }
 }
 
@@ -341,7 +625,7 @@ fun StatusPill(
         modifier = modifier,
         shape = RoundedCornerShape(50),
         color = color.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.5f))
+        border = BorderStroke(1.dp, color.copy(alpha = 0.55f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),

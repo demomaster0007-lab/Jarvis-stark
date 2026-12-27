@@ -50,6 +50,23 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
+      - name: Restore google-services.json from secret if missing
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            if echo "$GOOGLE_SERVICES_JSON" | grep -q '"project_info"'; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            else
+              echo "$GOOGLE_SERVICES_JSON" | tr -d '\r\n ' | base64 -d > app/google-services.json
+            fi
+            echo "Restored app/google-services.json from GitHub Secret."
+          elif [ -f app/google-services.json ]; then
+            echo "Found app/google-services.json in repository."
+          else
+            echo "::warning::app/google-services.json is missing. Add GitHub Secret GOOGLE_SERVICES_JSON (raw JSON or base64) so Gemini Firebase AI initializes on device."
+          fi
+
       - name: Prepare debug keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
@@ -79,8 +96,7 @@ jobs:
         run: |
           java -version
           gradle --version | head -n 5
-          ls -la
-          ls -la app/google-services.json || echo "Note: app/google-services.json not in repo (passthrough enabled)"
+          ls -la app/google-services.json || echo "WARNING: app/google-services.json not present"
 
       - name: Build Debug APK
         run: |

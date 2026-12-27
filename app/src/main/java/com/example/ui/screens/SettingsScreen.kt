@@ -44,6 +44,10 @@ import com.example.ui.theme.JarvisCyan
 import com.example.ui.theme.JarvisEmerald
 import com.example.ui.theme.JarvisGlass
 import com.example.ui.theme.JarvisIce
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTextPrimary
 import com.example.ui.theme.JarvisTextSecondary
@@ -60,6 +64,12 @@ fun SettingsScreen(
     val wakeRunning by viewModel.isWakeServiceRunning.collectAsStateWithLifecycle()
     var wakePhrase by remember(settings.wakeWordPhrase) { mutableStateOf(settings.wakeWordPhrase) }
     var addressTitle by remember(settings.preferredAddressTitle) { mutableStateOf(settings.preferredAddressTitle) }
+    var settingsQuery by remember { mutableStateOf("") }
+
+    fun matchesSection(vararg keywords: String): Boolean {
+        val q = settingsQuery.trim().lowercase()
+        return q.isBlank() || keywords.any { it.contains(q) }
+    }
 
     Column(
         modifier = Modifier
@@ -68,194 +78,287 @@ fun SettingsScreen(
             .padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        HudSubScreenHeader("AI Settings", "Neural core, voice profile, wake standby & HUD", onBack)
+        HudSubScreenHeader("AI Settings", "Neural core, avatar, HUD themes, voice & standby", onBack)
 
-        SectionHeaderText("Gemini AI Engine", Modifier.padding(horizontal = 4.dp))
-        HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-            Text("STATUS: $geminiStatus", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
-            Spacer(Modifier.height(8.dp))
-            Text("PRIMARY MODEL", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(
-                    "gemini-4-hydrogen" to "HYDROGEN",
-                    "gemini-3.5-flash-lite" to "FLASH LITE",
-                    "gemini-3.8-flash" to "FLASH 3.8"
-                ).forEach { (modelId, label) ->
-                    val active = settings.preferredModel == modelId
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clickable { viewModel.updateSettings { it.copy(preferredModel = modelId) } },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (active) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
-                        border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+        OutlinedTextField(
+            value = settingsQuery,
+            onValueChange = { settingsQuery = it },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = JarvisCyan) },
+            placeholder = { Text("Search settings (theme, avatar, voice, wake, model)...", color = JarvisTextMuted) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("settings_search_input"),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = JarvisCyan,
+                unfocusedBorderColor = JarvisBorderSubtle,
+                focusedTextColor = JarvisArcWhite,
+                unfocusedTextColor = JarvisTextPrimary
+            )
+        )
+
+        if (matchesSection("gemini", "model", "ai", "hydrogen", "flash", "firebase")) {
+            SectionHeaderText("Gemini AI Engine", Modifier.padding(horizontal = 4.dp))
+            HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                Text("STATUS: $geminiStatus", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                Spacer(Modifier.height(8.dp))
+                Text("PRIMARY MODEL", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "gemini-4-hydrogen" to "HYDROGEN",
+                        "gemini-3.5-flash-lite" to "FLASH LITE",
+                        "gemini-3.8-flash" to "FLASH 3.8"
+                    ).forEach { (modelId, label) ->
+                        val active = settings.preferredModel == modelId
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clickable { viewModel.updateSettings { it.copy(preferredModel = modelId) } },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (active) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
+                            border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                            }
                         }
                     }
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clickable { viewModel.testGeminiConnection() }
-                    .testTag("settings_test_ai_btn"),
-                shape = RoundedCornerShape(10.dp),
-                color = JarvisCyan.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, JarvisBorderBright)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text("VERIFY FIREBASE AI LOGIC LINK", style = MaterialTheme.typography.labelMedium, color = JarvisArcWhite)
-                }
-            }
-        }
-
-        SectionHeaderText("Personality & Voice", Modifier.padding(horizontal = 4.dp))
-        HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = addressTitle,
-                    onValueChange = { addressTitle = it },
-                    label = { Text("Address You As") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
+                Spacer(Modifier.height(8.dp))
                 Surface(
-                    modifier = Modifier.height(48.dp).clickable {
-                        viewModel.updateSettings { it.copy(preferredAddressTitle = addressTitle.ifBlank { "sir" }) }
-                        viewModel.showBanner("Greeting title saved.")
-                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clickable { viewModel.testGeminiConnection() }
+                        .testTag("settings_test_ai_btn"),
                     shape = RoundedCornerShape(10.dp),
-                    color = JarvisCyan.copy(alpha = 0.18f),
+                    color = JarvisCyan.copy(alpha = 0.14f),
                     border = BorderStroke(1.dp, JarvisBorderBright)
                 ) {
-                    Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                        Text("SAVE", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Auto-Speak AI Responses", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
-                Switch(
-                    checked = settings.autoSpeakReplies,
-                    onCheckedChange = { v -> viewModel.updateSettings { it.copy(autoSpeakReplies = v) } },
-                    colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisCyan)
-                )
-            }
-
-            Text("VOICE PITCH (Calm Male Default) • ${"%.2f".format(settings.speechPitch)}", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-            Slider(
-                value = settings.speechPitch,
-                onValueChange = { v -> viewModel.updateSettings { it.copy(speechPitch = v) } },
-                valueRange = 0.65f..1.25f,
-                colors = SliderDefaults.colors(thumbColor = JarvisCyan, activeTrackColor = JarvisCyan)
-            )
-
-            Text("SPEAKING RATE • ${"%.2f".format(settings.speechSpeed)}x", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-            Slider(
-                value = settings.speechSpeed,
-                onValueChange = { v -> viewModel.updateSettings { it.copy(speechSpeed = v) } },
-                valueRange = 0.65f..1.5f,
-                colors = SliderDefaults.colors(thumbColor = JarvisIce, activeTrackColor = JarvisIce)
-            )
-
-            if (voices.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text("INSTALLED VOICES (${voices.size})", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-                Spacer(Modifier.height(6.dp))
-                voices.take(6).forEach { v ->
-                    val active = settings.selectedVoiceName == v.name
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp)
-                            .clickable {
-                                viewModel.updateSettings { it.copy(selectedVoiceName = v.name, voiceLanguage = v.localeTag) }
-                            },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (active) JarvisEmerald.copy(alpha = 0.16f) else JarvisGlass,
-                        border = BorderStroke(1.dp, if (active) JarvisEmerald else JarvisBorderSubtle)
-                    ) {
-                        Text(
-                            v.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (active) JarvisEmerald else JarvisTextPrimary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                        )
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("VERIFY FIREBASE AI LOGIC LINK", style = MaterialTheme.typography.labelMedium, color = JarvisArcWhite)
                     }
                 }
             }
         }
 
-        SectionHeaderText("Wake-Word Standby Service", Modifier.padding(horizontal = 4.dp))
-        HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), borderColor = JarvisAmber.copy(alpha = 0.5f)) {
-            Text(
-                "Android 15 restricts silent background hotword listening to system apps. Enabling standby runs a visible Foreground Microphone Service with a persistent notification and instant Pause button.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = JarvisTextSecondary
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = wakePhrase,
-                onValueChange = { wakePhrase = it },
-                label = { Text("Wake Phrase") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Foreground Standby Mode", style = MaterialTheme.typography.titleMedium, color = JarvisArcWhite)
-                    Text(if (wakeRunning) "Service active" else "Service paused", style = MaterialTheme.typography.labelSmall, color = if (wakeRunning) JarvisEmerald else JarvisTextMuted)
-                }
-                Switch(
-                    checked = wakeRunning,
-                    onCheckedChange = { enabled ->
-                        viewModel.updateSettings { it.copy(wakeWordPhrase = wakePhrase.ifBlank { "Hey Ultron" }) }
-                        viewModel.setWakeServiceEnabled(enabled)
-                    },
-                    colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisAmber)
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth().height(48.dp).clickable {
-                    viewModel.appLauncher.openSystemSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                },
-                shape = RoundedCornerShape(10.dp),
-                color = JarvisGlass,
-                border = BorderStroke(1.dp, JarvisBorderSubtle)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text("BATTERY OPTIMIZATION SETTINGS", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
-                }
-            }
-        }
-
-        SectionHeaderText("Holographic Visuals", Modifier.padding(horizontal = 4.dp))
-        HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("FULL", "BALANCED", "MINIMAL").forEach { mode ->
-                    val active = settings.visualEffects == mode
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clickable { viewModel.updateSettings { it.copy(visualEffects = mode) } },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (active) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
-                        border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(mode, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+        if (matchesSection("avatar", "theme", "hud", "color", "visual", "boot", "startup", "proactive")) {
+            SectionHeaderText("Holographic Avatar & HUD Theme", Modifier.padding(horizontal = 4.dp))
+            HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                Text("CORE PRESENTATION MODE", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "CORE" to "ARC CORE",
+                        "AVATAR_MALE" to "3D MASCULINE",
+                        "AVATAR_FEMALE" to "3D FEMININE"
+                    ).forEach { (styleId, label) ->
+                        val active = settings.avatarStyle == styleId
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clickable { viewModel.updateSettings { it.copy(avatarStyle = styleId) } },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
+                            border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                            }
                         }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("HUD COLOR SCHEME", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("AMBER", "CYAN", "CRIMSON", "EMERALD").forEach { themeId ->
+                        val active = settings.hudTheme == themeId
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clickable { viewModel.updateSettings { it.copy(hudTheme = themeId) } },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
+                            border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(themeId, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Cinematic Boot Sequence", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                    Switch(
+                        checked = settings.cinematicStartup,
+                        onCheckedChange = { v -> viewModel.updateSettings { it.copy(cinematicStartup = v) } },
+                        colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisCyan)
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Proactive Task & Crash Hints", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                    Switch(
+                        checked = settings.proactiveEnabled,
+                        onCheckedChange = { v -> viewModel.updateSettings { it.copy(proactiveEnabled = v) } },
+                        colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisEmerald)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("FULL", "BALANCED", "MINIMAL").forEach { mode ->
+                        val active = settings.visualEffects == mode
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clickable { viewModel.updateSettings { it.copy(visualEffects = mode) } },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
+                            border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(mode, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (matchesSection("personality", "voice", "pitch", "speed", "tts", "speak", "address")) {
+            SectionHeaderText("Personality & Voice", Modifier.padding(horizontal = 4.dp))
+            HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = addressTitle,
+                        onValueChange = { addressTitle = it },
+                        label = { Text("Address You As") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        modifier = Modifier.height(48.dp).clickable {
+                            viewModel.updateSettings { it.copy(preferredAddressTitle = addressTitle.ifBlank { "sir" }) }
+                            viewModel.showBanner("Greeting title saved.")
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = JarvisCyan.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, JarvisBorderBright)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                            Text("SAVE", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Auto-Speak AI Responses", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                    Switch(
+                        checked = settings.autoSpeakReplies,
+                        onCheckedChange = { v -> viewModel.updateSettings { it.copy(autoSpeakReplies = v) } },
+                        colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisCyan)
+                    )
+                }
+
+                Text("VOICE PITCH (Calm Studio Default) • ${"%.2f".format(settings.speechPitch)}", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                Slider(
+                    value = settings.speechPitch,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(speechPitch = v) } },
+                    valueRange = 0.65f..1.25f,
+                    colors = SliderDefaults.colors(thumbColor = JarvisCyan, activeTrackColor = JarvisCyan)
+                )
+
+                Text("SPEAKING RATE • ${"%.2f".format(settings.speechSpeed)}x", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                Slider(
+                    value = settings.speechSpeed,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(speechSpeed = v) } },
+                    valueRange = 0.65f..1.5f,
+                    colors = SliderDefaults.colors(thumbColor = JarvisIce, activeTrackColor = JarvisIce)
+                )
+
+                if (voices.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("INSTALLED VOICES (${voices.size})", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    voices.take(6).forEach { v ->
+                        val active = settings.selectedVoiceName == v.name
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp)
+                                .clickable {
+                                    viewModel.updateSettings { it.copy(selectedVoiceName = v.name, voiceLanguage = v.localeTag) }
+                                },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (active) JarvisEmerald.copy(alpha = 0.16f) else JarvisGlass,
+                            border = BorderStroke(1.dp, if (active) JarvisEmerald else JarvisBorderSubtle)
+                        ) {
+                            Text(
+                                v.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (active) JarvisEmerald else JarvisTextPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (matchesSection("wake", "standby", "microphone", "battery", "service", "sensitivity")) {
+            SectionHeaderText("Wake-Word Standby Service", Modifier.padding(horizontal = 4.dp))
+            HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), borderColor = JarvisAmber.copy(alpha = 0.5f)) {
+                Text(
+                    "Android 15 restricts silent background hotword listening to system apps. Enabling standby runs a visible Foreground Microphone Service with a persistent notification and instant Pause button.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = JarvisTextSecondary
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = wakePhrase,
+                    onValueChange = { wakePhrase = it },
+                    label = { Text("Wake Phrase") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("WAKE SENSITIVITY • ${(settings.wakeSensitivity * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                Slider(
+                    value = settings.wakeSensitivity,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(wakeSensitivity = v) } },
+                    valueRange = 0.3f..1.0f,
+                    colors = SliderDefaults.colors(thumbColor = JarvisAmber, activeTrackColor = JarvisAmber)
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Foreground Standby Mode", style = MaterialTheme.typography.titleMedium, color = JarvisArcWhite)
+                        Text(if (wakeRunning) "Service active" else "Service paused", style = MaterialTheme.typography.labelSmall, color = if (wakeRunning) JarvisEmerald else JarvisTextMuted)
+                    }
+                    Switch(
+                        checked = wakeRunning,
+                        onCheckedChange = { enabled ->
+                            viewModel.updateSettings { it.copy(wakeWordPhrase = wakePhrase.ifBlank { "Hey Ultron" }) }
+                            viewModel.setWakeServiceEnabled(enabled)
+                        },
+                        colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisAmber)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth().height(48.dp).clickable {
+                        viewModel.appLauncher.openSystemSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color = JarvisGlass,
+                    border = BorderStroke(1.dp, JarvisBorderSubtle)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("BATTERY OPTIMIZATION SETTINGS", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
                     }
                 }
             }

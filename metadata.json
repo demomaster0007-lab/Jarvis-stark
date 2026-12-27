@@ -1,6 +1,6 @@
 {
-  "name": "Jarvis AI",
-  "description": "A cinematic native Android personal AI assistant powered by Gemini, voice interaction, Vision, Room memory, smart notifications, and device control.",
+  "name": "Ultron",
+  "description": "ULTRON: A futuristic glassmorphism native Android personal AI assistant powered by Gemini AI Logic, natural voice synthesis, real-time speech recognition, Vision, Room memory, and autonomous device control.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

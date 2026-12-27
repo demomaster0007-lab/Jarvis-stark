@@ -201,4 +201,24 @@ object JarvisTools {
             text
         }
     }
+
+    private val scamUrlRegex = Regex("https?://\\S+|bit\\.ly/\\S+|tinyurl\\.com/\\S+", RegexOption.IGNORE_CASE)
+    private val scamKeywordRegex = Regex(
+        "(kyc\\s*(?:update|expired|suspended)|account\\s*(?:blocked|suspended)|claim\\s*(?:prize|reward|lottery)|urgent\\s*action\\s*required|verify\\s*bank|win\\s*cash)",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Returns null if safe/normal, or a concise warning string if suspicious phishing/scam patterns match.
+     */
+    fun analyzeNotificationRisk(title: String, message: String): String? {
+        val combined = "$title $message"
+        val hasUrl = scamUrlRegex.containsMatchIn(combined)
+        val hasScamPhrase = scamKeywordRegex.containsMatchIn(combined)
+        return when {
+            hasUrl && hasScamPhrase -> "HIGH RISK: Suspicious link with urgent account/prize language."
+            hasScamPhrase -> "CAUTION: Urgent financial or KYC keyword detected."
+            else -> null
+        }
+    }
 }

@@ -176,6 +176,38 @@ fun MemoryCenterScreen(
                 }
             }
             1 -> {
+                val settings by viewModel.settings.collectAsStateWithLifecycle()
+                val completedCount = notes.count { it.isCompleted }
+                val totalCount = notes.size
+                HudGlassCard(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("PRODUCTIVITY PROGRESS", style = MaterialTheme.typography.labelLarge, color = JarvisCyan)
+                            Text(
+                                "$completedCount / $totalCount tasks done • Focus Mode ${if (settings.focusModeEnabled) "ON" else "OFF"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = JarvisTextSecondary
+                            )
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .height(44.dp)
+                                .clickable { viewModel.updateSettings { it.copy(focusModeEnabled = !it.focusModeEnabled) } },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (settings.focusModeEnabled) JarvisEmerald.copy(alpha = 0.2f) else JarvisGlass,
+                            border = BorderStroke(1.dp, if (settings.focusModeEnabled) JarvisEmerald else JarvisBorderSubtle)
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                Text(if (settings.focusModeEnabled) "FOCUS ON" else "FOCUS OFF", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
                 if (notes.isEmpty()) {
                     HudGlassCard(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
                         Text("No notes, to-dos, or reminders yet. Tap + to create one with optional WorkManager notification.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextSecondary)
@@ -196,7 +228,7 @@ fun MemoryCenterScreen(
                                         )
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(note.kind, style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                                        Text("${note.kind} • P${note.priority}", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
                                         Text(
                                             note.title,
                                             style = MaterialTheme.typography.bodyLarge.copy(

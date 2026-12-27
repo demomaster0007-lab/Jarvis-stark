@@ -20,7 +20,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.HomeWork
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Security
@@ -40,11 +45,13 @@ import com.example.ui.theme.JarvisAmber
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisBorderSubtle
 import com.example.ui.theme.JarvisCyan
+import com.example.ui.theme.JarvisElectricBlue
 import com.example.ui.theme.JarvisEmerald
 import com.example.ui.theme.JarvisGlass
 import com.example.ui.theme.JarvisIce
 import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTextSecondary
+import com.example.ui.theme.UltronCrimson
 
 data class DeckDestination(
     val route: String,
@@ -57,15 +64,20 @@ data class DeckDestination(
 @Composable
 fun CommandDeckScreen(onNavigate: (String) -> Unit) {
     val modules = listOf(
-        DeckDestination("device_control", "Device Control", "Torch, volume, brightness, call & SMS", Icons.Default.Tune, JarvisCyan),
+        DeckDestination("task_manager", "Agents & Tasks", "9 AI agents, multi-step planner & voice macros", Icons.Default.Hub, UltronCrimson),
+        DeckDestination("file_manager", "File Core", "SAF browser, Vault, PDF viewer & duplicates", Icons.Default.FolderOpen, JarvisCyan),
+        DeckDestination("desktop_workspace", "Desktop OS", "Multi-workspace floating windows & clipboard", Icons.Default.DesktopWindows, JarvisElectricBlue),
+        DeckDestination("developer_studio", "Dev Studio", "Code editor, AI debugger & snapshots", Icons.Default.Code, JarvisEmerald),
+        DeckDestination("diagnostics", "Diagnostics", "Token usage, latency, crash log & backup JSON", Icons.Default.BugReport, JarvisAmber),
+        DeckDestination("device_control", "Device Control", "Torch, volume, brightness, media, call & SMS", Icons.Default.Tune, JarvisCyan),
         DeckDestination("app_launcher", "App Launcher", "Installed apps, quick search & settings", Icons.Default.Apps, JarvisIce),
-        DeckDestination("memory_center", "Memory Center", "Long-term memory, notes & history", Icons.Default.Memory, JarvisEmerald),
+        DeckDestination("memory_center", "Memory Center", "Long-term memory, tasks, notes & history", Icons.Default.Memory, JarvisEmerald),
         DeckDestination("assistant_tools", "Assistant Tools", "Weather, news, currency, calc & timer", Icons.Default.Build, JarvisCyan),
-        DeckDestination("notifications", "Notifications", "Listener shield, OTP guard & summaries", Icons.Default.NotificationsActive, JarvisAmber),
+        DeckDestination("notifications", "Notifications", "Listener shield, OTP & scam alert summaries", Icons.Default.NotificationsActive, JarvisAmber),
         DeckDestination("smart_home", "Smart Home", "Lights, plugs & Home Assistant link", Icons.Default.HomeWork, JarvisIce),
         DeckDestination("automations", "Automations", "Charging, briefings & scheduled rules", Icons.Default.AutoMode, JarvisEmerald),
         DeckDestination("privacy", "Privacy Center", "Permissions, mic shield & data wipe", Icons.Default.Security, JarvisAmber),
-        DeckDestination("settings", "AI Settings", "Voice, wake word, model & HUD FX", Icons.Default.Settings, JarvisCyan)
+        DeckDestination("settings", "AI Settings", "Avatar, HUD theme, voice, wake & model", Icons.Default.Settings, JarvisCyan)
     )
 
     Column(
@@ -81,7 +93,8 @@ fun CommandDeckScreen(onNavigate: (String) -> Unit) {
             columns = GridCells.Adaptive(minSize = 152.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 16.dp)
+            contentPadding = PaddingValues(bottom = 16.dp),
+            modifier = Modifier.testTag("command_deck_grid")
         ) {
             items(modules, key = { it.route }) { item ->
                 Surface(

@@ -33,12 +33,13 @@ data class MemoryEntity(
 @Entity(tableName = "notes")
 data class NoteEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val kind: String, // "NOTE" | "TODO" | "REMINDER"
+    val kind: String, // "NOTE" | "TODO" | "REMINDER" | "VOICE_NOTE"
     val title: String,
     val details: String = "",
     val dueAtMillis: Long? = null,
     val isCompleted: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val priority: Int = 1 // 0=Low, 1=Normal, 2=High
 )
 
 @Entity(tableName = "automations")
@@ -83,4 +84,49 @@ data class AppUsageEntity(
     val appLabel: String,
     val launchCount: Int = 1,
     val lastLaunchedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "task_logs")
+data class TaskLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val planId: String,
+    val stepOrder: Int,
+    val agentName: String,
+    val title: String,
+    val actionType: String,
+    val status: String, // "PENDING" | "RUNNING" | "SUCCESS" | "FAILED" | "RETRYING"
+    val resultMessage: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "file_history")
+data class FileHistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val uriOrPath: String,
+    val displayName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val action: String, // "OPENED" | "ANALYZED" | "COPIED" | "RENAMED" | "IMPORTED"
+    val summary: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "diagnostic_events")
+data class DiagnosticEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val category: String, // "CRASH" | "AI_LATENCY" | "NETWORK" | "PERMISSION" | "SYSTEM"
+    val severity: String, // "INFO" | "WARN" | "ERROR"
+    val title: String,
+    val details: String,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "custom_commands")
+data class CustomCommandEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val triggerPhrase: String,
+    val agentRole: String,
+    val actionSteps: String,
+    val isEnabled: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
 )

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -19,8 +20,8 @@ data class JarvisSettings(
     val aiLanguage: String = "auto",           // "auto" | "en" | "bn" | "hi"
     val voiceLanguage: String = "en-GB",       // "en-GB" | "en-IN" | "en-US" | "bn-IN" | "hi-IN"
     val selectedVoiceName: String = "",
-    val speechSpeed: Float = 0.98f,
-    val speechPitch: Float = 0.88f,            // Mature, calm lower pitch
+    val speechSpeed: Float = 1.0f,
+    val speechPitch: Float = 0.94f,            // Calm, natural studio pitch
     val voiceVolume: Float = 1.0f,
     val autoSpeakReplies: Boolean = true,
     val continuousListening: Boolean = false,
@@ -34,7 +35,13 @@ data class JarvisSettings(
     val homeAssistantUrl: String = "",
     val homeAssistantToken: String = "",
     val preferredAddressTitle: String = "sir",
-    val lastMicAccessTime: Long = 0L
+    val lastMicAccessTime: Long = 0L,
+    val avatarStyle: String = "CORE",          // "CORE" | "AVATAR_MALE" | "AVATAR_FEMALE"
+    val hudTheme: String = "AMBER",            // "AMBER" | "CYAN" | "CRIMSON" | "EMERALD"
+    val cinematicStartup: Boolean = true,
+    val proactiveEnabled: Boolean = true,
+    val wakeSensitivity: Float = 0.7f,
+    val focusModeEnabled: Boolean = false
 )
 
 class JarvisPreferences(private val context: Context) {
@@ -57,56 +64,50 @@ class JarvisPreferences(private val context: Context) {
         val HA_URL = stringPreferencesKey("ha_url")
         val HA_TOKEN = stringPreferencesKey("ha_token")
         val ADDRESS_TITLE = stringPreferencesKey("address_title")
+        val LAST_MIC_ACCESS = longPreferencesKey("last_mic_access")
+        val AVATAR_STYLE = stringPreferencesKey("avatar_style")
+        val HUD_THEME = stringPreferencesKey("hud_theme")
+        val CINEMATIC_STARTUP = booleanPreferencesKey("cinematic_startup")
+        val PROACTIVE_ENABLED = booleanPreferencesKey("proactive_enabled")
+        val WAKE_SENSITIVITY = floatPreferencesKey("wake_sensitivity")
+        val FOCUS_MODE = booleanPreferencesKey("focus_mode")
     }
 
-    val settingsFlow: Flow<JarvisSettings> = context.jarvisDataStore.data.map { p ->
-        JarvisSettings(
-            aiLanguage = p[Keys.AI_LANGUAGE] ?: "auto",
-            voiceLanguage = p[Keys.VOICE_LANGUAGE] ?: "en-GB",
-            selectedVoiceName = p[Keys.SELECTED_VOICE] ?: "",
-            speechSpeed = p[Keys.SPEECH_SPEED] ?: 0.98f,
-            speechPitch = p[Keys.SPEECH_PITCH] ?: 0.88f,
-            voiceVolume = p[Keys.VOICE_VOLUME] ?: 1.0f,
-            autoSpeakReplies = p[Keys.AUTO_SPEAK] ?: true,
-            continuousListening = p[Keys.CONTINUOUS_LISTENING] ?: false,
-            wakeWordEnabled = p[Keys.WAKE_WORD_ENABLED] ?: false,
-            wakeWordPhrase = p[Keys.WAKE_WORD_PHRASE] ?: "Hey Ultron",
-            announceNotifications = p[Keys.ANNOUNCE_NOTIFICATIONS] ?: false,
-            blockOtpAloud = p[Keys.BLOCK_OTP_ALOUD] ?: true,
-            mutedPackages = p[Keys.MUTED_PACKAGES] ?: emptySet(),
-            visualEffects = p[Keys.VISUAL_EFFECTS] ?: "FULL",
-            preferredModel = p[Keys.PREFERRED_MODEL] ?: "gemini-4-hydrogen",
-            homeAssistantUrl = p[Keys.HA_URL] ?: "",
-            homeAssistantToken = p[Keys.HA_TOKEN] ?: "",
-            preferredAddressTitle = p[Keys.ADDRESS_TITLE] ?: "sir"
-        )
-    }
+    private fun decode(p: Preferences): JarvisSettings = JarvisSettings(
+        aiLanguage = p[Keys.AI_LANGUAGE] ?: "auto",
+        voiceLanguage = p[Keys.VOICE_LANGUAGE] ?: "en-GB",
+        selectedVoiceName = p[Keys.SELECTED_VOICE] ?: "",
+        speechSpeed = p[Keys.SPEECH_SPEED] ?: 1.0f,
+        speechPitch = p[Keys.SPEECH_PITCH] ?: 0.94f,
+        voiceVolume = p[Keys.VOICE_VOLUME] ?: 1.0f,
+        autoSpeakReplies = p[Keys.AUTO_SPEAK] ?: true,
+        continuousListening = p[Keys.CONTINUOUS_LISTENING] ?: false,
+        wakeWordEnabled = p[Keys.WAKE_WORD_ENABLED] ?: false,
+        wakeWordPhrase = p[Keys.WAKE_WORD_PHRASE] ?: "Hey Ultron",
+        announceNotifications = p[Keys.ANNOUNCE_NOTIFICATIONS] ?: false,
+        blockOtpAloud = p[Keys.BLOCK_OTP_ALOUD] ?: true,
+        mutedPackages = p[Keys.MUTED_PACKAGES] ?: emptySet(),
+        visualEffects = p[Keys.VISUAL_EFFECTS] ?: "FULL",
+        preferredModel = p[Keys.PREFERRED_MODEL] ?: "gemini-4-hydrogen",
+        homeAssistantUrl = p[Keys.HA_URL] ?: "",
+        homeAssistantToken = p[Keys.HA_TOKEN] ?: "",
+        preferredAddressTitle = p[Keys.ADDRESS_TITLE] ?: "sir",
+        lastMicAccessTime = p[Keys.LAST_MIC_ACCESS] ?: 0L,
+        avatarStyle = p[Keys.AVATAR_STYLE] ?: "CORE",
+        hudTheme = p[Keys.HUD_THEME] ?: "AMBER",
+        cinematicStartup = p[Keys.CINEMATIC_STARTUP] ?: true,
+        proactiveEnabled = p[Keys.PROACTIVE_ENABLED] ?: true,
+        wakeSensitivity = p[Keys.WAKE_SENSITIVITY] ?: 0.7f,
+        focusModeEnabled = p[Keys.FOCUS_MODE] ?: false
+    )
+
+    val settingsFlow: Flow<JarvisSettings> = context.jarvisDataStore.data.map(::decode)
 
     suspend fun current(): JarvisSettings = settingsFlow.first()
 
     suspend fun update(transform: (JarvisSettings) -> JarvisSettings) {
         context.jarvisDataStore.edit { p ->
-            val current = JarvisSettings(
-                aiLanguage = p[Keys.AI_LANGUAGE] ?: "auto",
-                voiceLanguage = p[Keys.VOICE_LANGUAGE] ?: "en-GB",
-                selectedVoiceName = p[Keys.SELECTED_VOICE] ?: "",
-                speechSpeed = p[Keys.SPEECH_SPEED] ?: 0.98f,
-                speechPitch = p[Keys.SPEECH_PITCH] ?: 0.88f,
-                voiceVolume = p[Keys.VOICE_VOLUME] ?: 1.0f,
-                autoSpeakReplies = p[Keys.AUTO_SPEAK] ?: true,
-                continuousListening = p[Keys.CONTINUOUS_LISTENING] ?: false,
-                wakeWordEnabled = p[Keys.WAKE_WORD_ENABLED] ?: false,
-                wakeWordPhrase = p[Keys.WAKE_WORD_PHRASE] ?: "Hey Ultron",
-                announceNotifications = p[Keys.ANNOUNCE_NOTIFICATIONS] ?: false,
-                blockOtpAloud = p[Keys.BLOCK_OTP_ALOUD] ?: true,
-                mutedPackages = p[Keys.MUTED_PACKAGES] ?: emptySet(),
-                visualEffects = p[Keys.VISUAL_EFFECTS] ?: "FULL",
-                preferredModel = p[Keys.PREFERRED_MODEL] ?: "gemini-4-hydrogen",
-                homeAssistantUrl = p[Keys.HA_URL] ?: "",
-                homeAssistantToken = p[Keys.HA_TOKEN] ?: "",
-                preferredAddressTitle = p[Keys.ADDRESS_TITLE] ?: "sir"
-            )
-            val next = transform(current)
+            val next = transform(decode(p))
             p[Keys.AI_LANGUAGE] = next.aiLanguage
             p[Keys.VOICE_LANGUAGE] = next.voiceLanguage
             p[Keys.SELECTED_VOICE] = next.selectedVoiceName
@@ -125,6 +126,13 @@ class JarvisPreferences(private val context: Context) {
             p[Keys.HA_URL] = next.homeAssistantUrl
             p[Keys.HA_TOKEN] = next.homeAssistantToken
             p[Keys.ADDRESS_TITLE] = next.preferredAddressTitle
+            p[Keys.LAST_MIC_ACCESS] = next.lastMicAccessTime
+            p[Keys.AVATAR_STYLE] = next.avatarStyle
+            p[Keys.HUD_THEME] = next.hudTheme
+            p[Keys.CINEMATIC_STARTUP] = next.cinematicStartup
+            p[Keys.PROACTIVE_ENABLED] = next.proactiveEnabled
+            p[Keys.WAKE_SENSITIVITY] = next.wakeSensitivity
+            p[Keys.FOCUS_MODE] = next.focusModeEnabled
         }
     }
 

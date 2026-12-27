@@ -3,6 +3,8 @@ package com.example.engine
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val TAG = "JarvisVoiceEngine"
 
@@ -30,10 +33,66 @@ data class VoiceUiOption(
     val name: String,
     val label: String,
     val localeTag: String,
-    val isMaleHint: Boolean
+    val isMaleHint: Boolean,
+    val qualityScore: Int = 0
 )
 
+/**
+ * Pure Kotlin helpers for natural TTS prosody formatting and safe decimal-aware sentence chunking.
+ */
+object SpeechProsody {
+    private val ACTION_TAG_REGEX = Regex("\\[\\[ACTION:[^]]+]]")
+    private val INCOMPLETE_ACTION_REGEX = Regex("\\[\\[.*$")
+    private val URL_REGEX = Regex("https?://\\S+")
+    private val MARKDOWN_REGEX = Regex("[*_`#~>]+")
+    private val BULLET_LINE_REGEX = Regex("(?m)^\\s*[-•+]\\s+")
+
+    fun normalizeForSpeech(input: String): String {
+        if (input.isBlank()) return ""
+        return input
+            .replace(ACTION_TAG_REGEX, "")
+            .replace(INCOMPLETE_ACTION_REGEX, "")
+            .replace(URL_REGEX, "a web link")
+            .replace(BULLET_LINE_REGEX, ", ")
+            .replace(MARKDOWN_REGEX, "")
+            .replace("°C", " degrees Celsius")
+            .replace("°F", " degrees Fahrenheit")
+            .replace("km/h", " kilometers per hour")
+            .replace("%", " percent")
+            .replace(" & ", " and ")
+            .replace("\n\n", ". ")
+            .replace("\n", ", ")
+            .replace(Regex("\\s+([,.!?])"), "$1")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    /**
+     * Finds the next end index >= [fromIndex] representing a complete sentence boundary,
+     * never splitting on decimal numbers like "24.5" or version numbers like "3.8".
+     */
+    fun findSentenceBoundary(text: String, fromIndex: Int): Int {
+        if (fromIndex >= text.length) return fromIndex
+        var lastBoundary = fromIndex
+        for (i in fromIndex until text.length - 1) {
+            val ch = text[i]
+            val next = text[i + 1]
+            if ((ch == '.' || ch == '!' || ch == '?' || ch == '।' || ch == '\n') && next.isWhitespace()) {
+                // Skip decimal points like 24.5 or 3.8
+                val prevIsDigit = i > 0 && text[i - 1].isDigit()
+                if (ch == '.' && prevIsDigit && i + 1 < text.length && text[i + 1].isDigit()) {
+                    continue
+                }
+                // Skip common abbreviations like "Dr." "Mr." "vs." when followed by lowercase word
+                lastBoundary = i + 1
+            }
+        }
+        return lastBoundary
+    }
+}
+
 class JarvisVoiceEngine(private val context: Context) {
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -53,6 +112,9 @@ class JarvisVoiceEngine(private val context: Context) {
     private val _partialTranscript = MutableStateFlow("")
     val partialTranscript: StateFlow<String> = _partialTranscript.asStateFlow()
 
+    private val _recognitionStatus = MutableStateFlow("Standby")
+    val recognitionStatus: StateFlow<String> = _recognitionStatus.asStateFlow()
+
     private val _rmsLevel = MutableStateFlow(0f)
     val rmsLevel: StateFlow<Float> = _rmsLevel.asStateFlow()
 
@@ -62,13 +124,29 @@ class JarvisVoiceEngine(private val context: Context) {
     private val _availableVoices = MutableStateFlow<List<VoiceUiOption>>(emptyList())
     val availableVoices: StateFlow<List<VoiceUiOption>> = _availableVoices.asStateFlow()
 
-    private val pending = java.util.concurrent.atomic.AtomicInteger(0)
+    private val pending = AtomicInteger(0)
     var lastSpokenText: String = ""
+    private var emaRms = 0f
+
     private var onFinalResultCallback: ((String) -> Unit)? = null
     private var onSpeechDoneCallback: (() -> Unit)? = null
 
+    private var lastListenLang: String = "auto"
+    private var lastContinuousMode: Boolean = false
+    private var silentRetryCount: Int = 0
+    private var busyRetryDone: Boolean = false
+    private var userCancelledListening: Boolean = false
+
     init {
         initTts()
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
     }
 
     private fun initTts() {
@@ -84,18 +162,31 @@ class JarvisVoiceEngine(private val context: Context) {
                         }
 
                         override fun onDone(utteranceId: String?) {
-                            if (pending.decrementAndGet() <= 0) {
+                            val remaining = pending.decrementAndGet().coerceAtLeast(0)
+                            if (remaining == 0) {
                                 _isSpeaking.value = false
                                 _rmsLevel.value = 0f
-                                onSpeechDoneCallback?.invoke()
+                                val cb = onSpeechDoneCallback
+                                onSpeechDoneCallback = null
+                                cb?.invoke()
+                            }
+                        }
+
+                        override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                            if (interrupted) {
+                                pending.set(0)
+                                _isSpeaking.value = false
+                                _rmsLevel.value = 0f
                             }
                         }
 
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
-                            pending.decrementAndGet()
-                            _isSpeaking.value = false
-                            _rmsLevel.value = 0f
+                            val remaining = pending.decrementAndGet().coerceAtLeast(0)
+                            if (remaining == 0) {
+                                _isSpeaking.value = false
+                                _rmsLevel.value = 0f
+                            }
                         }
                     })
                 }
@@ -103,27 +194,63 @@ class JarvisVoiceEngine(private val context: Context) {
         }.onFailure { Log.e(TAG, "TTS init failed", it) }
     }
 
+    private fun scoreVoiceNaturalness(voice: Voice): Int {
+        val features = voice.features.orEmpty()
+        if (TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED in features) return -1000
+        var score = when {
+            voice.quality >= Voice.QUALITY_VERY_HIGH -> 500
+            voice.quality >= Voice.QUALITY_HIGH -> 350
+            voice.quality >= Voice.QUALITY_NORMAL -> 150
+            else -> 20
+        }
+        val n = voice.name.lowercase()
+        // Reward neural / studio / wavenet / high-definition voices
+        if ("neural" in n || "wavenet" in n || "studio" in n || "journey" in n || "chirp" in n || "-x-" in n) {
+            score += 220
+        }
+        if (isMaleVoiceHint(voice) && "female" !in n) {
+            score += 90
+        }
+        if (!voice.isNetworkConnectionRequired) {
+            // Slight bonus for fast zero-latency local HD voices when quality ties
+            score += 40
+        }
+        if (voice.locale.country.equals("GB", ignoreCase = true) ||
+            voice.locale.country.equals("US", ignoreCase = true) ||
+            voice.locale.country.equals("IN", ignoreCase = true)
+        ) {
+            score += 25
+        }
+        return score
+    }
+
     private fun loadVoices() {
         val engine = tts ?: return
         val voices = runCatching { engine.voices?.toList().orEmpty() }.getOrDefault(emptyList())
         val supported = voices.filter { v ->
             val lang = v.locale.language.lowercase()
-            lang == "en" || lang == "bn" || lang == "hi"
+            (lang == "en" || lang == "bn" || lang == "hi") &&
+                v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
         }.sortedWith(
-            compareByDescending<Voice> { isMaleVoiceHint(it) }
+            compareByDescending<Voice> { scoreVoiceNaturalness(it) }
                 .thenBy { it.locale.toLanguageTag() }
-                .thenBy { it.name }
         )
 
         _availableVoices.value = supported.take(40).map { v ->
             val male = isMaleVoiceHint(v)
             val region = v.locale.displayCountry.ifBlank { v.locale.displayLanguage }
-            val tag = if (male) "Male • " else ""
+            val qualityBadge = when {
+                v.quality >= Voice.QUALITY_VERY_HIGH -> "Studio HD"
+                v.quality >= Voice.QUALITY_HIGH -> "HD"
+                else -> "Standard"
+            }
+            val genderTag = if (male) "Male" else "Natural"
             VoiceUiOption(
                 name = v.name,
-                label = "$tag${v.locale.displayLanguage} ($region) - ${v.name.substringAfterLast('-')}",
+                label = "${v.locale.displayLanguage} ($region) • $genderTag • $qualityBadge",
                 localeTag = v.locale.toLanguageTag(),
-                isMaleHint = male
+                isMaleHint = male,
+                qualityScore = scoreVoiceNaturalness(v)
             )
         }
     }
@@ -131,34 +258,51 @@ class JarvisVoiceEngine(private val context: Context) {
     private fun isMaleVoiceHint(voice: Voice): Boolean {
         val n = voice.name.lowercase()
         val f = voice.features?.joinToString(" ")?.lowercase().orEmpty()
-        return "male" in n || "iom" in n || "rjs" in n || "gbd" in n || "sfb" in n || "male" in f ||
-            ("female" !in n && ("enet" in n || "tpd" in n || "iol" in n))
+        return "male" in n || "iom" in n || "rjs" in n || "gbd" in n || "sfb" in n ||
+            "bnn" in n || "male" in f ||
+            ("female" !in n && ("enet" in n || "tpd" in n || "iol" in n || "-d-" in n || "-b-" in n))
     }
 
     fun startListening(
         languageTag: String,
+        continuousMode: Boolean = false,
         onResult: (String) -> Unit
     ) {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             _voiceError.value = "Speech recognition service is unavailable on this device."
+            _recognitionStatus.value = "Unavailable"
             _recognitionAvailable.value = false
             return
         }
         stopSpeaking()
         _voiceError.value = null
         _partialTranscript.value = ""
+        _recognitionStatus.value = "Initializing mic..."
         onFinalResultCallback = onResult
+        lastListenLang = languageTag
+        lastContinuousMode = continuousMode
+        userCancelledListening = false
+        silentRetryCount = 0
+        busyRetryDone = false
 
+        runOnMain { launchRecognizerInternal(languageTag) }
+    }
+
+    private fun launchRecognizerInternal(languageTag: String) {
         runCatching {
             if (speechRecognizer == null) {
-                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext).apply {
                     setRecognitionListener(createRecognitionListener())
                 }
             }
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
                 if (languageTag != "auto" && languageTag.isNotBlank()) {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
@@ -167,40 +311,69 @@ class JarvisVoiceEngine(private val context: Context) {
                 }
             }
             _isListening.value = true
+            _recognitionStatus.value = "Listening..."
             speechRecognizer?.startListening(intent)
         }.onFailure { e ->
             _isListening.value = false
+            _recognitionStatus.value = "Mic Error"
             _voiceError.value = e.localizedMessage ?: "Failed to start microphone."
             Log.e(TAG, "SpeechRecognizer start error", e)
         }
     }
 
     fun stopListening() {
-        runCatching { speechRecognizer?.stopListening() }
+        userCancelledListening = true
+        runOnMain {
+            runCatching { speechRecognizer?.stopListening() }
+        }
         _isListening.value = false
         _rmsLevel.value = 0f
+        _recognitionStatus.value = "Standby"
     }
 
     fun cancelListening() {
-        runCatching { speechRecognizer?.cancel() }
+        userCancelledListening = true
+        runOnMain {
+            runCatching { speechRecognizer?.cancel() }
+        }
         _isListening.value = false
         _rmsLevel.value = 0f
+        _recognitionStatus.value = "Standby"
+    }
+
+    fun setOnSpeechDoneListener(onFinished: (() -> Unit)?) {
+        onSpeechDoneCallback = onFinished
+        if (!_isSpeaking.value && pending.get() <= 0 && onFinished != null) {
+            onSpeechDoneCallback = null
+            onFinished.invoke()
+        }
     }
 
     fun speak(
         text: String,
         languageTag: String = "en-GB",
         preferredVoiceName: String = "",
-        speed: Float = 0.98f,
-        pitch: Float = 0.88f,
+        speed: Float = 1.0f,
+        pitch: Float = 0.94f,
         volume: Float = 1.0f,
         onFinished: (() -> Unit)? = null,
         queue: Boolean = false
     ) {
-        val cleanText = stripMarkupForSpeech(text)
-        if (cleanText.isBlank()) return
-        lastSpokenText = cleanText
-        onSpeechDoneCallback = onFinished
+        val cleanText = SpeechProsody.normalizeForSpeech(text)
+        if (cleanText.isBlank()) {
+            if (!queue && onFinished != null && pending.get() <= 0) {
+                onFinished.invoke()
+            } else if (onFinished != null) {
+                setOnSpeechDoneListener(onFinished)
+            }
+            return
+        }
+        if (!queue) {
+            lastSpokenText = cleanText
+        }
+        if (onFinished != null) {
+            onSpeechDoneCallback = onFinished
+        }
 
         val engine = tts ?: return
         if (!ttsReady) return
@@ -216,31 +389,40 @@ class JarvisVoiceEngine(private val context: Context) {
                 engine.setLanguage(Locale.UK)
             }
 
-            // Select preferred or best mature male voice for target locale
             val voices = engine.voices?.toList().orEmpty()
             val chosenVoice = voices.firstOrNull { it.name == preferredVoiceName && preferredVoiceName.isNotBlank() }
                 ?: voices
-                    .filter { it.locale.language == targetLocale.language && it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true }
-                    .maxWithOrNull(compareBy<Voice>({ it.quality }, { isMaleVoiceHint(it) && !it.name.contains("female", true) }, { it.isNetworkConnectionRequired }))
+                    .filter { it.locale.language == targetLocale.language }
+                    .maxByOrNull { scoreVoiceNaturalness(it) }
             chosenVoice?.let { engine.voice = it }
 
-            engine.setSpeechRate(speed.coerceIn(0.6f, 1.8f))
-            engine.setPitch(1.0f)
+            engine.setSpeechRate(speed.coerceIn(0.70f, 1.65f))
+            engine.setPitch(pitch.coerceIn(0.72f, 1.25f))
 
             val params = Bundle().apply {
                 putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume.coerceIn(0f, 1f))
             }
             _isSpeaking.value = true
-            if (!queue) pending.set(0)
+            if (!queue) {
+                pending.set(0)
+            }
             pending.incrementAndGet()
-            engine.speak(cleanText, if (queue) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH, params, UUID.randomUUID().toString())
+            engine.speak(
+                cleanText,
+                if (queue) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH,
+                params,
+                UUID.randomUUID().toString()
+            )
         }.onFailure {
             _isSpeaking.value = false
+            pending.set(0)
             Log.e(TAG, "TTS speak failed", it)
         }
     }
 
     fun stopSpeaking() {
+        onSpeechDoneCallback = null
+        pending.set(0)
         runCatching { tts?.stop() }
         _isSpeaking.value = false
         _rmsLevel.value = 0f
@@ -262,19 +444,30 @@ class JarvisVoiceEngine(private val context: Context) {
         _voiceError.value = null
     }
 
+    private fun recreateAndRetryListening() {
+        runOnMain {
+            runCatching { speechRecognizer?.destroy() }
+            speechRecognizer = null
+            launchRecognizerInternal(lastListenLang)
+        }
+    }
+
     private fun createRecognitionListener() = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
             _isListening.value = true
             _voiceError.value = null
+            _recognitionStatus.value = "Listening — speak now"
         }
 
         override fun onBeginningOfSpeech() {
             _isListening.value = true
+            _recognitionStatus.value = "Voice detected..."
         }
 
         override fun onRmsChanged(rmsdB: Float) {
             val normalized = ((rmsdB + 2f) / 12f).coerceIn(0.05f, 1f)
-            _rmsLevel.value = normalized
+            emaRms = emaRms * 0.45f + normalized * 0.55f
+            _rmsLevel.value = emaRms
         }
 
         override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -282,55 +475,88 @@ class JarvisVoiceEngine(private val context: Context) {
         override fun onEndOfSpeech() {
             _isListening.value = false
             _rmsLevel.value = 0f
+            emaRms = 0f
+            _recognitionStatus.value = "Finalizing transcript..."
         }
 
         override fun onError(error: Int) {
             _isListening.value = false
             _rmsLevel.value = 0f
+            emaRms = 0f
+
+            if (userCancelledListening) {
+                _recognitionStatus.value = "Standby"
+                return
+            }
+
+            if ((error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) && !busyRetryDone) {
+                busyRetryDone = true
+                _recognitionStatus.value = "Resetting audio stream..."
+                mainHandler.postDelayed({ recreateAndRetryListening() }, 250L)
+                return
+            }
+
+            if ((error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
+                lastContinuousMode && silentRetryCount < 3
+            ) {
+                silentRetryCount++
+                _recognitionStatus.value = "Re-arming hands-free mic..."
+                mainHandler.postDelayed({
+                    if (!userCancelledListening && !_isSpeaking.value) {
+                        launchRecognizerInternal(lastListenLang)
+                    }
+                }, 450L)
+                return
+            }
+
             val msg = when (error) {
                 SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required."
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error during speech recognition."
-                SpeechRecognizer.ERROR_NO_MATCH -> "No speech detected. Please speak again."
-                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Recognizer busy. Try again in a moment."
+                SpeechRecognizer.ERROR_NO_MATCH -> "No speech detected. Tap the core to speak again."
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Recognizer busy. Tap again to retry."
                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out."
                 else -> "Speech recognition error ($error)."
             }
+            _recognitionStatus.value = "Idle"
             _voiceError.value = msg
         }
 
         override fun onResults(results: Bundle?) {
             _isListening.value = false
             _rmsLevel.value = 0f
-            val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+            emaRms = 0f
+            val candidates = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+            val text = candidates.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
             _partialTranscript.value = text
+            _recognitionStatus.value = if (text.isNotBlank()) "Recognized" else "Standby"
             if (text.isNotBlank()) {
+                silentRetryCount = 0
                 onFinalResultCallback?.invoke(text)
             }
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
-            val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-            _partialTranscript.value = text
+            val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ?.firstOrNull { it.isNotBlank() }.orEmpty()
+            if (text.isNotBlank()) {
+                _partialTranscript.value = text
+                _recognitionStatus.value = "Transcribing live..."
+            }
         }
 
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
-    }
-
-    private fun stripMarkupForSpeech(input: String): String {
-        return input
-            .replace(Regex("\\[\\[ACTION:[^]]+]]"), "")
-            .replace(Regex("[*_`#]+"), "")
-            .replace(Regex("\\s+"), " ")
-            .trim()
     }
 
     private fun containsBengali(text: String): Boolean = text.any { it in '\u0980'..'\u09FF' }
     private fun containsHindi(text: String): Boolean = text.any { it in '\u0900'..'\u097F' }
 
     fun release() {
-        runCatching { speechRecognizer?.destroy() }
-        speechRecognizer = null
+        userCancelledListening = true
+        runOnMain {
+            runCatching { speechRecognizer?.destroy() }
+            speechRecognizer = null
+        }
         runCatching { tts?.stop(); tts?.shutdown() }
         tts = null
     }

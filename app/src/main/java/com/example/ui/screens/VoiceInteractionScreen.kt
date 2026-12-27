@@ -70,6 +70,7 @@ fun VoiceInteractionScreen(viewModel: JarvisViewModel) {
     val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
     val isThinking by viewModel.isThinking.collectAsStateWithLifecycle()
     val partial by viewModel.partialTranscript.collectAsStateWithLifecycle()
+    val recognitionStatus by viewModel.recognitionStatus.collectAsStateWithLifecycle()
     val voiceError by viewModel.voiceError.collectAsStateWithLifecycle()
     val streamingReply by viewModel.streamingReply.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
@@ -94,7 +95,7 @@ fun VoiceInteractionScreen(viewModel: JarvisViewModel) {
     }
     val accent = when (coreState) {
         VoiceCoreState.LISTENING -> JarvisEmerald
-        VoiceCoreState.THINKING -> JarvisArcWhite
+        VoiceCoreState.THINKING -> com.example.ui.theme.UltronCrimson
         VoiceCoreState.SPEAKING -> JarvisIce
         VoiceCoreState.ERROR -> JarvisCoral
         else -> JarvisCyan
@@ -156,7 +157,11 @@ fun VoiceInteractionScreen(viewModel: JarvisViewModel) {
 
         // Live transcript readout
         HudGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("LIVE TRANSCRIPT", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+            Text(
+                text = "LIVE TRANSCRIPT • ${recognitionStatus.uppercase()}",
+                style = MaterialTheme.typography.labelSmall,
+                color = JarvisCyan
+            )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = when {
@@ -304,11 +309,19 @@ fun VoiceInteractionScreen(viewModel: JarvisViewModel) {
             }
 
             Spacer(Modifier.height(12.dp))
+            Text("VOICE PITCH  •  ${"%.2f".format(settings.speechPitch)}", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+            Slider(
+                value = settings.speechPitch,
+                onValueChange = { v -> viewModel.updateSettings { it.copy(speechPitch = v) } },
+                valueRange = 0.72f..1.25f,
+                colors = SliderDefaults.colors(thumbColor = JarvisCyan, activeTrackColor = JarvisCyan)
+            )
+
             Text("SPEAKING SPEED  •  ${"%.2f".format(settings.speechSpeed)}x", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
             Slider(
                 value = settings.speechSpeed,
                 onValueChange = { v -> viewModel.updateSettings { it.copy(speechSpeed = v) } },
-                valueRange = 0.65f..1.5f,
+                valueRange = 0.70f..1.65f,
                 colors = SliderDefaults.colors(thumbColor = JarvisCyan, activeTrackColor = JarvisCyan)
             )
 

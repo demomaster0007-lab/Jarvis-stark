@@ -40,68 +40,86 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 )
 
 data class ParsedJarvisAction(
-    val type: String,   // OPEN_APP | FLASHLIGHT | REMINDER | MEMORY | WEATHER | CURRENCY | SEARCH_WEB | SEARCH_YT | DIAL | SMS | ALARM | NOTE | BRIEFING
+    val type: String,
     val payload: String
 )
 
 data class JarvisAiResponse(
     val cleanText: String,
     val actions: List<ParsedJarvisAction>,
-    val modelUsed: String
+    val modelUsed: String,
+    val agentUsed: UltronAgentRole = UltronAgentRole.MAIN,
+    val latencyMs: Long = 0L
 )
 
 class JarvisAiEngine {
 
+    private val pingPrimaryModel by lazy {
+        createGenerativeModel(MODEL_HYDROGEN, ThinkingLevel.LOW, null)
+    }
+
+    private val pingFallbackModel by lazy {
+        createGenerativeModel(MODEL_FLASH_LITE, ThinkingLevel.MINIMAL, null)
+    }
+
     private fun buildSystemInstruction(
         addressTitle: String,
         aiLanguage: String,
+        agentRole: UltronAgentRole,
         memories: List<MemoryEntity>,
         telemetrySummary: String,
         liveContext: String?
     ): Content = content {
         val langRule = when (aiLanguage) {
-            "bn" -> "Respond primarily in natural, clear Bengali (বাংলা) while preserving technical names when helpful."
-            "hi" -> "Respond primarily in natural, clear Hindi (हिन्दी) while preserving technical names when helpful."
-            "en" -> "Respond in crisp, polished British-influenced English."
-            else -> "Automatically match the user's language: English, Bengali (বাংলা), Hindi (हिन्दी), Banglish (Bengali in Latin script), or Hinglish (Hindi in Latin script). Always understand mixed-language requests effortlessly."
+            "bn" -> "Respond primarily in natural, clear Bengali (বাংলা), keeping technical terms readable."
+            "hi" -> "Respond primarily in natural, clear Hindi (हिन्दी), keeping technical terms readable."
+            "en" -> "Respond in crisp, articulate, professional English."
+            else -> "Match the user's language seamlessly (English, Bengali, Hindi, Banglish, or Hinglish). Write Bengali in Bengali script and Hindi in Devanagari so spoken output is natural."
         }
         val memoryBlock = if (memories.isEmpty()) {
-            "No saved long-term memories yet."
+            "None."
         } else {
-            memories.take(25).joinToString("\n") { "- [${it.category}] ${it.keyLabel}: ${it.value}" }
+            memories.take(18).joinToString("\n") { "- ${it.category}/${it.keyLabel}: ${it.value}" }
         }
-        val extra = if (!liveContext.isNullOrBlank()) "\n\nLIVE EXTERNAL DATA (ground your response strictly in this):\n$liveContext" else ""
+        val extra = if (!liveContext.isNullOrBlank()) "\nLIVE EXTERNAL DATA:\n$liveContext" else ""
 
         text(
             """
-            You are ULTRON, a calm, refined, highly intelligent, polite, and confident personal AI assistant running natively on Android.
-            Address the user respectfully as "$addressTitle" naturally when appropriate (do not overuse it in every sentence).
-            Never behave like a cartoon robot, never use emojis, and never invent live system data, news, weather, or phone numbers.
-            Keep voice-friendly replies concise and crisp unless the user explicitly asks for a detailed explanation.
-
-            LANGUAGE DIRECTIVE:
-            Write Bengali and Banglish replies in Bengali script, and Hindi and Hinglish replies in Devanagari, so speech sounds natural.
+            You are ULTRON, a calm, authoritative, executive-grade multi-agent personal AI operating system on Android.
+            ACTIVE SPECIALIST AGENT: ${agentRole.displayName} (${agentRole.code})
+            AGENT DIRECTIVE: ${agentRole.specialtyPrompt}
+            Address the user naturally as "$addressTitle" when fitting (never repeat it excessively).
+            Never use emojis, never fabricate live telemetry or phone numbers, and keep spoken-friendly replies concise unless detail is requested.
             $langRule
 
-            LIVE DEVICE TELEMETRY (use these exact real numbers when asked about battery, storage, RAM, network, flashlight, or permissions):
+            DEVICE TELEMETRY:
             $telemetrySummary
 
-            USER-APPROVED LONG-TERM MEMORY:
+            LONG-TERM MEMORY:
             $memoryBlock$extra
 
-            DEVICE & ASSISTANT ACTION PROTOCOL:
-            When the user clearly requests a real Android action, include one or more action tags at the very end of your response (never explain the tag syntax):
-            - [[ACTION:OPEN_APP|YouTube]] (for opening installed apps, Settings, Camera, Wi-Fi, Bluetooth, Alarms)
+            AUTONOMOUS ANDROID ACTIONS (append tags ONLY at the very end when user requests a device/app task; never mention tag syntax):
+            - [[ACTION:OPEN_APP|App or Settings Name]]
             - [[ACTION:FLASHLIGHT|ON]] or [[ACTION:FLASHLIGHT|OFF]]
-            - [[ACTION:REMINDER|Title of reminder]]
-            - [[ACTION:NOTE|Note text]]
-            - [[ACTION:MEMORY|Category::Key::Value]] (only when the user asks you to remember a preference, name, project, or fact)
-            - [[ACTION:WEATHER|City Name]]
-            - [[ACTION:SEARCH_WEB|search query]]
-            - [[ACTION:SEARCH_YT|youtube query]]
-            - [[ACTION:DIAL|phone number or contact]]
-            - [[ACTION:SMS|recipient::message text]]
+            - [[ACTION:VOLUME|UP]] or [[ACTION:VOLUME|DOWN]] or [[ACTION:VOLUME|MUTE]] or [[ACTION:VOLUME|0-100]]
+            - [[ACTION:BRIGHTNESS|10-255]]
+            - [[ACTION:TIMER|SECONDS::Label]]
             - [[ACTION:ALARM|HH:MM::Label]]
+            - [[ACTION:REMINDER|Title::Minutes]]
+            - [[ACTION:CALENDAR_EVENT|Title::MinutesFromNow]]
+            - [[ACTION:NOTE|Note text]]
+            - [[ACTION:MEMORY|Category::Key::Value]]
+            - [[ACTION:WEATHER|City Name]]
+            - [[ACTION:SEARCH_WEB|query]]
+            - [[ACTION:SEARCH_YT|query]]
+            - [[ACTION:CLIPBOARD_COPY|text]]
+            - [[ACTION:SHARE|text]]
+            - [[ACTION:EMAIL_DRAFT|email::subject::body]]
+            - [[ACTION:MEDIA_KEY|PLAY_PAUSE]] or [[ACTION:MEDIA_KEY|NEXT]] or [[ACTION:MEDIA_KEY|PREVIOUS]]
+            - [[ACTION:DIAL|number or contact]]
+            - [[ACTION:SMS|recipient::message]]
+            - [[ACTION:WIFI_SETTINGS|OPEN]] or [[ACTION:BT_SETTINGS|OPEN]] or [[ACTION:ACCESSIBILITY_SETTINGS|OPEN]]
+            - [[ACTION:FILE_SEARCH|query]]
             - [[ACTION:BRIEFING|NOW]]
             """.trimIndent()
         )
@@ -121,13 +139,6 @@ class JarvisAiEngine {
             },
             systemInstruction = systemInstruction
         )
-    }
-
-    private fun primaryThinkingLevel(modelName: String): ThinkingLevel {
-        return when (modelName) {
-            "gemini-3.5-flash-lite" -> ThinkingLevel.MINIMAL
-            else -> ThinkingLevel.LOW // gemini-4-hydrogen & gemini-3.8-flash reject MINIMAL with HTTP 400
-        }
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -150,33 +161,32 @@ class JarvisAiEngine {
         systemInstruction: Content?,
         block: suspend (GenerativeModel, String) -> T
     ): T {
-        val primaryName = "gemini-3.5-flash-lite"
+        val primaryName = resolveModelName(preferredModel)
         val primary = createGenerativeModel(
             modelName = primaryName,
-            level = primaryThinkingLevel(primaryName),
+            level = thinkingLevelForModel(primaryName),
             systemInstruction = systemInstruction
         )
         try {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary, primaryName) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model $primaryName timed out; falling back to gemini-3.5-flash-lite", e)
+            Log.w(TAG, "Primary model $primaryName timed out after ${PRIMARY_TIMEOUT_MS}ms; failing over", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e) || primaryName == "gemini-3.5-flash-lite") {
+            if (!isTransientAiFailure(e) || primaryName == MODEL_FLASH_LITE) {
                 throw e
             }
-            Log.w(TAG, "Primary model $primaryName hit transient error; falling back to gemini-3.5-flash-lite", e)
+            Log.w(TAG, "Primary model $primaryName hit transient error; failing over to $MODEL_FLASH_LITE", e)
         }
 
-        val fallbackName = "gemini-3.5-flash-lite"
         val fallback = createGenerativeModel(
-            modelName = fallbackName,
+            modelName = MODEL_FLASH_LITE,
             level = ThinkingLevel.MINIMAL,
             systemInstruction = systemInstruction
         )
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback, fallbackName) }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback, MODEL_FLASH_LITE) }
     }
 
     suspend fun chatStream(
@@ -188,35 +198,64 @@ class JarvisAiEngine {
         historyMessages: List<MessageEntity>,
         userMessage: String,
         liveContext: String? = null,
+        agentRole: UltronAgentRole = UltronAgentRole.MAIN,
         onPartialText: (String) -> Unit
     ): JarvisAiResponse {
-        val sys = buildSystemInstruction(addressTitle, aiLanguage, memories, telemetrySummary, liveContext)
+        val started = System.currentTimeMillis()
+        val sys = buildSystemInstruction(addressTitle, aiLanguage, agentRole, memories, telemetrySummary, liveContext)
         val chatHistory = historyMessages
             .filter { it.role == "user" || it.role == "model" }
-            .takeLast(18)
+            .takeLast(14)
             .map { msg -> content(msg.role) { text(msg.content) } }
 
-        val (raw, usedModel) = runWithFallback(preferredModel, sys) { model, used ->
-            val chat = model.startChat(history = chatHistory)
-            val buffer = StringBuilder()
-            chat.sendMessageStream(userMessage).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                    val visible = stripActionTags(buffer.toString())
-                    if (visible.isNotBlank()) {
-                        onPartialText(visible)
+        var promptTok = 0
+        var outputTok = 0
+        val effectiveModel = MultiAgentOrchestrator.recommendModel(userMessage, preferredModel, agentRole)
+
+        try {
+            val (raw, usedModel) = runWithFallback(effectiveModel, sys) { model, used ->
+                val chat = model.startChat(history = chatHistory)
+                val buffer = StringBuilder()
+                var lastEmitted = ""
+                chat.sendMessageStream(userMessage).collect { chunk ->
+                    chunk.usageMetadata?.let { meta ->
+                        promptTok = maxOf(promptTok, meta.promptTokenCount ?: 0)
+                        outputTok = maxOf(outputTok, meta.candidatesTokenCount ?: 0)
+                    }
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                        val visible = stripStreamingActionTags(buffer.toString())
+                        if (visible.isNotBlank() && visible != lastEmitted) {
+                            lastEmitted = visible
+                            onPartialText(visible)
+                        }
                     }
                 }
+                buffer.toString() to used
             }
-            buffer.toString() to used
-        }
 
-        val parsedActions = extractActions(raw)
-        val cleanText = stripActionTags(raw).ifBlank {
-            if (parsedActions.isNotEmpty()) "Certainly, $addressTitle. Executing your request now." else ""
+            val latency = (System.currentTimeMillis() - started).coerceAtLeast(1L)
+            MultiAgentOrchestrator.recordRequest(usedModel, agentRole, latency, promptTok, outputTok, failed = false)
+
+            val parsedActions = extractActions(raw)
+            val cleanText = stripActionTags(raw).ifBlank {
+                if (parsedActions.isNotEmpty()) "Understood, $addressTitle. Executing your request now." else ""
+            }
+            return JarvisAiResponse(
+                cleanText = cleanText,
+                actions = parsedActions,
+                modelUsed = usedModel,
+                agentUsed = agentRole,
+                latencyMs = latency
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val latency = (System.currentTimeMillis() - started).coerceAtLeast(1L)
+            MultiAgentOrchestrator.recordRequest(effectiveModel, agentRole, latency, failed = true)
+            throw e
         }
-        return JarvisAiResponse(cleanText = cleanText, actions = parsedActions, modelUsed = usedModel)
     }
 
     suspend fun analyzeImageStream(
@@ -226,9 +265,10 @@ class JarvisAiEngine {
         aiLanguage: String,
         onPartialText: (String) -> Unit
     ): String {
+        val started = System.currentTimeMillis()
         val sys = content {
             text(
-                "You are ULTRON Visual Intelligence. Analyze the provided image with precision, calm authority, and zero emojis. " +
+                "You are ULTRON Visual Intelligence (${UltronAgentRole.VISION.displayName}). Analyze the provided image with precision, calm authority, and zero emojis. " +
                     "Extract exact visible text (OCR) if asked, identify objects/documents/UI elements, and answer clearly. " +
                     if (aiLanguage != "auto") "Respond in language code: $aiLanguage." else "Match the user's question language."
             )
@@ -237,43 +277,125 @@ class JarvisAiEngine {
             image(bitmap)
             text(prompt.ifBlank { "Describe what you see clearly, identify key objects, and note any readable text." })
         }
-        return runWithFallback(preferredModel, sys) { model, _ ->
-            val buffer = StringBuilder()
-            model.generateContentStream(requestContent).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                    onPartialText(buffer.toString())
+        var promptTok = 0
+        var outputTok = 0
+        var usedModelName = resolveModelName(preferredModel)
+        return try {
+            val res = runWithFallback(preferredModel, sys) { model, used ->
+                usedModelName = used
+                val buffer = StringBuilder()
+                model.generateContentStream(requestContent).collect { chunk ->
+                    chunk.usageMetadata?.let { meta ->
+                        promptTok = maxOf(promptTok, meta.promptTokenCount ?: 0)
+                        outputTok = maxOf(outputTok, meta.candidatesTokenCount ?: 0)
+                    }
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                        onPartialText(buffer.toString())
+                    }
                 }
+                buffer.toString().trim()
             }
-            buffer.toString().trim()
+            MultiAgentOrchestrator.recordRequest(
+                usedModelName,
+                UltronAgentRole.VISION,
+                (System.currentTimeMillis() - started).coerceAtLeast(1L),
+                promptTok,
+                outputTok
+            )
+            res
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            MultiAgentOrchestrator.recordRequest(
+                usedModelName,
+                UltronAgentRole.VISION,
+                (System.currentTimeMillis() - started).coerceAtLeast(1L),
+                failed = true
+            )
+            throw e
         }
     }
 
     suspend fun generateQuickUtility(
         preferredModel: String,
         instruction: String,
-        prompt: String
+        prompt: String,
+        agentRole: UltronAgentRole = UltronAgentRole.MAIN
     ): String {
+        val started = System.currentTimeMillis()
         val sys = content { text(instruction) }
-        return runWithFallback(preferredModel, sys) { model, _ ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) buffer.append(delta)
+        val utilityModel = if (preferredModel == MODEL_FLASH_38 || agentRole == UltronAgentRole.CODING) {
+            resolveModelName(preferredModel)
+        } else {
+            MODEL_FLASH_LITE
+        }
+        var promptTok = 0
+        var outputTok = 0
+        var usedModelName = utilityModel
+        return try {
+            val res = runWithFallback(utilityModel, sys) { model, used ->
+                usedModelName = used
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    chunk.usageMetadata?.let { meta ->
+                        promptTok = maxOf(promptTok, meta.promptTokenCount ?: 0)
+                        outputTok = maxOf(outputTok, meta.candidatesTokenCount ?: 0)
+                    }
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) buffer.append(delta)
+                }
+                buffer.toString().trim()
             }
-            buffer.toString().trim()
+            MultiAgentOrchestrator.recordRequest(
+                usedModelName,
+                agentRole,
+                (System.currentTimeMillis() - started).coerceAtLeast(1L),
+                promptTok,
+                outputTok
+            )
+            res
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            MultiAgentOrchestrator.recordRequest(
+                usedModelName,
+                agentRole,
+                (System.currentTimeMillis() - started).coerceAtLeast(1L),
+                failed = true
+            )
+            throw e
         }
     }
 
     suspend fun testConnection(preferredModel: String): Result<String> {
         return try {
-            val reply = runWithFallback(
-                preferredModel = preferredModel,
-                systemInstruction = null
-            ) { model, used ->
-                val res = model.generateContent("Reply with exactly: Systems nominal.")
-                "${used}: ${res.text.orEmpty().trim()}"
+            val primaryName = resolveModelName(preferredModel)
+            val reply = if (primaryName == MODEL_HYDROGEN) {
+                try {
+                    withTimeout(PRIMARY_TIMEOUT_MS) {
+                        val res = pingPrimaryModel.generateContent("Reply with exactly: Systems nominal.")
+                        "$MODEL_HYDROGEN: ${res.text.orEmpty().trim()}"
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    withTimeout(FALLBACK_TIMEOUT_MS) {
+                        val res = pingFallbackModel.generateContent("Reply with exactly: Systems nominal.")
+                        "$MODEL_FLASH_LITE: ${res.text.orEmpty().trim()}"
+                    }
+                } catch (e: Exception) {
+                    if (!isTransientAiFailure(e)) throw e
+                    withTimeout(FALLBACK_TIMEOUT_MS) {
+                        val res = pingFallbackModel.generateContent("Reply with exactly: Systems nominal.")
+                        "$MODEL_FLASH_LITE: ${res.text.orEmpty().trim()}"
+                    }
+                }
+            } else {
+                runWithFallback(primaryName, null) { model, used ->
+                    val res = model.generateContent("Reply with exactly: Systems nominal.")
+                    "$used: ${res.text.orEmpty().trim()}"
+                }
             }
             Result.success(reply)
         } catch (e: CancellationException) {
@@ -283,17 +405,59 @@ class JarvisAiEngine {
         }
     }
 
-    private fun extractActions(raw: String): List<ParsedJarvisAction> {
-        val regex = Regex("\\[\\[ACTION:([A-Z_]+)\\|([^]]+)]]")
-        return regex.findAll(raw).map { m ->
-            ParsedJarvisAction(
-                type = m.groupValues[1].trim(),
-                payload = m.groupValues[2].trim()
-            )
-        }.toList()
-    }
+    companion object {
+        const val MODEL_HYDROGEN = "gemini-4-hydrogen"
+        const val MODEL_FLASH_LITE = "gemini-3.5-flash-lite"
+        const val MODEL_FLASH_38 = "gemini-3.8-flash"
 
-    private fun stripActionTags(raw: String): String {
-        return raw.replace(Regex("\\[\\[ACTION:[^]]+]]"), "").trim()
+        private val ACTION_REGEX = Regex("\\[\\[ACTION:([A-Z_]+)\\|([^]]+)]]")
+        private val ACTION_STRIP_REGEX = Regex("\\[\\[ACTION:[^]]+]]")
+
+        fun resolveModelName(preferredModel: String): String {
+            return when (preferredModel.trim()) {
+                MODEL_HYDROGEN -> MODEL_HYDROGEN
+                MODEL_FLASH_LITE -> MODEL_FLASH_LITE
+                MODEL_FLASH_38 -> MODEL_FLASH_38
+                else -> MODEL_HYDROGEN
+            }
+        }
+
+        fun thinkingLevelForModel(modelName: String): ThinkingLevel {
+            return when (modelName) {
+                MODEL_FLASH_LITE -> ThinkingLevel.MINIMAL
+                // gemini-4-hydrogen and gemini-3.8-flash reject MINIMAL with HTTP 400
+                else -> ThinkingLevel.LOW
+            }
+        }
+
+        fun extractActions(raw: String): List<ParsedJarvisAction> {
+            return ACTION_REGEX.findAll(raw).map { m ->
+                ParsedJarvisAction(
+                    type = m.groupValues[1].trim(),
+                    payload = m.groupValues[2].trim()
+                )
+            }.toList()
+        }
+
+        fun stripActionTags(raw: String): String {
+            return raw.replace(ACTION_STRIP_REGEX, "").trim()
+        }
+
+        /**
+         * Strips completed [[ACTION:...]] tags AND hides any incomplete trailing "[[..." bracket
+         * sequence so partial action tokens never flicker in the streaming UI bubble.
+         */
+        fun stripStreamingActionTags(raw: String): String {
+            val withoutComplete = raw.replace(ACTION_STRIP_REGEX, "")
+            val openBracketIdx = withoutComplete.lastIndexOf("[[")
+            val cleaned = if (openBracketIdx >= 0 && withoutComplete.indexOf("]]", openBracketIdx) < 0) {
+                withoutComplete.substring(0, openBracketIdx)
+            } else if (withoutComplete.endsWith("[")) {
+                withoutComplete.dropLast(1)
+            } else {
+                withoutComplete
+            }
+            return cleaned.trim()
+        }
     }
 }
