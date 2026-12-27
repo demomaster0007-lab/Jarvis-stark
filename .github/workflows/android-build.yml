@@ -68,6 +68,13 @@ jobs:
             echo "Generated fallback debug.keystore on runner"
           fi
 
+      - name: Add Firebase config from secret
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          test -n "$GOOGLE_SERVICES_JSON"
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+
       - name: Verify environment
         run: |
           java -version
