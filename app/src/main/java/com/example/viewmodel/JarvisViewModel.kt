@@ -487,7 +487,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                         dueAtMillis = System.currentTimeMillis() + 60 * 60 * 1000L
                     )
                 )
-                JarvisReminderWorker.scheduleReminder(appContext, "Jarvis Reminder", action.payload, 60L)
+                JarvisReminderWorker.scheduleReminder(appContext, "Ultron Reminder", action.payload, 60L)
                 "Reminder saved"
             }
             "NOTE" -> {
@@ -532,7 +532,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 val timeParts = parts.firstOrNull()?.split(":")
                 val h = timeParts?.getOrNull(0)?.toIntOrNull() ?: 7
                 val m = timeParts?.getOrNull(1)?.toIntOrNull() ?: 0
-                val label = parts.getOrNull(1) ?: "Jarvis Alarm"
+                val label = parts.getOrNull(1) ?: "Ultron Alarm"
                 appLauncher.setSystemAlarm(h, m, label)
                 "Alarm intent sent"
             }
@@ -594,7 +594,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val s = prefs.current()
             voiceEngine.speak(
-                text = "Good day, ${s.preferredAddressTitle}. All Jarvis voice systems are nominal and standing by.",
+                text = "Good day, ${s.preferredAddressTitle}. All Ultron voice systems are nominal and standing by.",
                 languageTag = s.voiceLanguage,
                 preferredVoiceName = s.selectedVoiceName,
                 speed = s.speechSpeed,
@@ -710,7 +710,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             val due = delayMinutes?.let { System.currentTimeMillis() + it * 60_000L }
             db.noteDao().insert(NoteEntity(kind = kind, title = title.trim(), details = details.trim(), dueAtMillis = due))
             if (kind == "REMINDER" && delayMinutes != null && delayMinutes > 0L) {
-                JarvisReminderWorker.scheduleReminder(appContext, "Jarvis Reminder", title.trim(), delayMinutes)
+                JarvisReminderWorker.scheduleReminder(appContext, "Ultron Reminder", title.trim(), delayMinutes)
                 showBanner("Reminder scheduled in $delayMinutes min.")
             } else {
                 showBanner("$kind saved.")

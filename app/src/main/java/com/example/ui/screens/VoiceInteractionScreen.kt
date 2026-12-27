@@ -294,7 +294,7 @@ fun VoiceInteractionScreen(viewModel: JarvisViewModel) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Continuous Hands-Free Mode", style = MaterialTheme.typography.titleMedium, color = JarvisTextPrimary)
-                    Text("Automatically resume listening after Jarvis finishes speaking.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextMuted)
+                    Text("Automatically resume listening after Ultron finishes speaking.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextMuted)
                 }
                 Switch(
                     checked = settings.continuousListening,

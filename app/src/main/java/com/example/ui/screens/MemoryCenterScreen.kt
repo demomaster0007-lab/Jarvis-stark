@@ -151,7 +151,7 @@ fun MemoryCenterScreen(
                 }
                 if (filtered.isEmpty()) {
                     HudGlassCard(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
-                        Text("No archived memories yet. Tap + or tell Jarvis \"Remember my name is ...\" to store facts.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextSecondary)
+                        Text("No archived memories yet. Tap + or tell Ultron \"Remember my name is ...\" to store facts.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextSecondary)
                     }
                 } else {
                     LazyColumn(

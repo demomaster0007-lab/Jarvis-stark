@@ -148,7 +148,7 @@ fun PrivacyCenterScreen(
         AlertDialog(
             onDismissRequest = { confirmWipe = null },
             title = { Text("Confirm Data Removal") },
-            text = { Text("Permanently erase all local ${confirmWipe?.lowercase()} stored by Jarvis AI?") },
+            text = { Text("Permanently erase all local ${confirmWipe?.lowercase()} stored by Ultron AI?") },
             confirmButton = {
                 TextButton(onClick = {
                     if (confirmWipe == "MEMORIES") viewModel.clearAllMemories()

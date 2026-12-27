@@ -430,7 +430,7 @@ fun MainCoreScreen(
                 onValueChange = { inputText = it },
                 placeholder = {
                     Text(
-                        "Ask Jarvis anything...",
+                        "Ask Ultron anything...",
                         style = MaterialTheme.typography.bodyMedium,
                         color = JarvisTextMuted
                     )

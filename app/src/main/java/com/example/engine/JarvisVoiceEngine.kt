@@ -214,12 +214,13 @@ class JarvisVoiceEngine(private val context: Context) {
             // Select preferred or best mature male voice for target locale
             val voices = engine.voices?.toList().orEmpty()
             val chosenVoice = voices.firstOrNull { it.name == preferredVoiceName && preferredVoiceName.isNotBlank() }
-                ?: voices.firstOrNull { it.locale.language == targetLocale.language && isMaleVoiceHint(it) }
-                ?: voices.firstOrNull { it.locale.language == targetLocale.language }
+                ?: voices
+                    .filter { it.locale.language == targetLocale.language && it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true }
+                    .maxWithOrNull(compareBy<Voice>({ it.quality }, { isMaleVoiceHint(it) && !it.name.contains("female", true) }, { it.isNetworkConnectionRequired }))
             chosenVoice?.let { engine.voice = it }
 
             engine.setSpeechRate(speed.coerceIn(0.6f, 1.8f))
-            engine.setPitch(pitch.coerceIn(0.6f, 1.3f))
+            engine.setPitch(1.0f)
 
             val params = Bundle().apply {
                 putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume.coerceIn(0f, 1f))

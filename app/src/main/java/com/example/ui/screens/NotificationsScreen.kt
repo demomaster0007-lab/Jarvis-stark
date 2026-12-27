@@ -95,8 +95,8 @@ fun NotificationsScreen(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                if (t.hasNotificationListener) "Jarvis is authorized to log, summarize, and filter notifications privately on device."
-                else "Authorize Notification Access in Android Settings so Jarvis can read and summarize incoming alerts.",
+                if (t.hasNotificationListener) "Ultron is authorized to log, summarize, and filter notifications privately on device."
+                else "Authorize Notification Access in Android Settings so Ultron can read and summarize incoming alerts.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = JarvisTextSecondary
             )

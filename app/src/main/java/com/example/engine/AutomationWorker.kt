@@ -21,7 +21,7 @@ class JarvisReminderWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val title = inputData.getString(KEY_TITLE) ?: "Jarvis Reminder"
+        val title = inputData.getString(KEY_TITLE) ?: "Ultron Reminder"
         val body = inputData.getString(KEY_BODY) ?: "Your scheduled briefing or task is ready."
         val notificationId = inputData.getInt(KEY_ID, (System.currentTimeMillis() % 100000).toInt())
 
@@ -75,7 +75,7 @@ class JarvisReminderWorker(
         fun scheduleDailyBriefing(context: Context) {
             val data = Data.Builder()
                 .putString(KEY_TITLE, "ULTRON Daily Briefing")
-                .putString(KEY_BODY, "Good morning, sir. Tap Jarvis AI to review live weather, battery diagnostics, and pending tasks.")
+                .putString(KEY_BODY, "Good morning, sir. Tap Ultron AI to review live weather, battery diagnostics, and pending tasks.")
                 .putInt(KEY_ID, 7001)
                 .build()
             val req = PeriodicWorkRequestBuilder<JarvisReminderWorker>(24, TimeUnit.HOURS)

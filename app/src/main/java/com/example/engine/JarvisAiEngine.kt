@@ -80,6 +80,7 @@ class JarvisAiEngine {
             Keep voice-friendly replies concise and crisp unless the user explicitly asks for a detailed explanation.
 
             LANGUAGE DIRECTIVE:
+            Write Bengali and Banglish replies in Bengali script, and Hindi and Hinglish replies in Devanagari, so speech sounds natural.
             $langRule
 
             LIVE DEVICE TELEMETRY (use these exact real numbers when asked about battery, storage, RAM, network, flashlight, or permissions):
@@ -149,7 +150,7 @@ class JarvisAiEngine {
         systemInstruction: Content?,
         block: suspend (GenerativeModel, String) -> T
     ): T {
-        val primaryName = preferredModel.ifBlank { "gemini-4-hydrogen" }
+        val primaryName = "gemini-3.5-flash-lite"
         val primary = createGenerativeModel(
             modelName = primaryName,
             level = primaryThinkingLevel(primaryName),
