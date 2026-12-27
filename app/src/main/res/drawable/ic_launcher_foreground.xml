@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/jarvis_icon_foreground_1797771683842"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M54,24 L80,39 V69 L54,84 L28,69 V39 Z"
+        android:strokeColor="#E11D2E" android:strokeWidth="3" />
+    <path android:pathData="M42,41 V58 C42,66 47,70 54,70 C61,70 66,66 66,58 V41"
+        android:strokeColor="#FF3B47" android:strokeWidth="6" android:strokeLineCap="round" />
+    <path android:pathData="M54,42 a6,6 0 1,1 -0.1,0 Z" android:fillColor="#FFD7D9" />
+</vector>
