@@ -143,197 +143,56 @@ fun ArcCoreCanvas(
     modifier: Modifier = Modifier,
     visualEffects: String = "FULL"
 ) {
-    val infinite = rememberInfiniteTransition(label = "jarvis_core")
-    val slowAngle by infinite.animateFloat(
+    val spin = rememberInfiniteTransition(label = "holo_core")
+    val turn by spin.animateFloat(
         initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(if (state == VoiceCoreState.THINKING) 5000 else 18000, easing = LinearEasing)),
-        label = "outer_rot"
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(if (state == VoiceCoreState.THINKING) 6000 else 20000, easing = LinearEasing)),
+        label = "turn"
     )
-    val midAngle by infinite.animateFloat(
-        initialValue = 360f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(if (state == VoiceCoreState.THINKING) 3200 else 11000, easing = LinearEasing)),
-        label = "mid_rot"
-    )
-    val pulse by infinite.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            tween(if (state == VoiceCoreState.LISTENING || state == VoiceCoreState.SPEAKING) 550 else 1900),
-            RepeatMode.Reverse
-        ),
-        label = "core_pulse"
-    )
-
-    val primaryColor = when (state) {
-        VoiceCoreState.IDLE -> JarvisCyan
-        VoiceCoreState.LISTENING -> JarvisEmerald
-        VoiceCoreState.THINKING -> JarvisArcWhite
-        VoiceCoreState.SPEAKING -> JarvisIce
-        VoiceCoreState.ERROR -> JarvisCoral
+    val arcs = remember {
+        val r = java.util.Random(7)
+        List(170) {
+            floatArrayOf(
+                r.nextFloat() * 2.8f - 1.4f,
+                r.nextFloat() * 6.283f,
+                0.15f + r.nextFloat() * 0.9f,
+                0.45f + r.nextFloat() * 0.6f,
+                (r.nextInt(5) - 2).toFloat()
+            )
+        }
     }
-    val secondaryColor = when (state) {
-        VoiceCoreState.LISTENING -> JarvisCyan
-        VoiceCoreState.THINKING -> JarvisCyan
-        VoiceCoreState.ERROR -> JarvisAmber
-        else -> JarvisIce
-    }
-    val particleSeeds = remember {
-        List(18) { i -> Triple(i * 20f, 0.72f + (i % 4) * 0.085f, 1.5f + (i % 3) * 0.7f) }
-    }
-
     Canvas(modifier = modifier) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val center = Offset(cx, cy)
-        val radius = (size.minDimension / 2f) * 0.92f
-        val dynamicBoost = (audioLevel.coerceIn(0f, 1f) * 0.14f)
-
-        // Deep holographic aura
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    primaryColor.copy(alpha = 0.28f + dynamicBoost),
-                    secondaryColor.copy(alpha = 0.10f),
-                    Color.Transparent
-                ),
-                center = center,
-                radius = radius * (1.05f + dynamicBoost * 0.5f)
-            ),
-            radius = radius * 1.08f,
-            center = center
-        )
-
-        // Outer degree tick ring
-        val tickCount = if (visualEffects == "MINIMAL") 24 else 60
-        for (i in 0 until tickCount) {
-            val angleDeg = (i * (360f / tickCount)) + slowAngle * 0.35f
-            val angleRad = Math.toRadians(angleDeg.toDouble())
-            val isMajor = i % 5 == 0
-            val rInner = radius * if (isMajor) 0.87f else 0.915f
-            val rOuter = radius * 0.96f
-            drawLine(
-                color = primaryColor.copy(alpha = if (isMajor) 0.72f else 0.25f),
-                start = Offset(cx + cos(angleRad).toFloat() * rInner, cy + sin(angleRad).toFloat() * rInner),
-                end = Offset(cx + cos(angleRad).toFloat() * rOuter, cy + sin(angleRad).toFloat() * rOuter),
-                strokeWidth = if (isMajor) 2.6f else 1.2f,
-                cap = StrokeCap.Round
-            )
+        val c = center
+        val radius = size.minDimension * 0.43f * (1f + audioLevel.coerceIn(0f, 1f) * 0.12f)
+        val gold = Color(0xFFFF9D1E)
+        val light = Color(0xFFFFE3A0)
+        val plus = androidx.compose.ui.graphics.BlendMode.Plus
+        drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = 0.35f), Color.Transparent), c, radius * 1.15f), radius * 1.15f, c)
+        fun point(lat: Float, lon: Float, k: Float): Pair<Offset, Float> {
+            val x = cos(lat) * sin(lon) * k
+            val y = sin(lat) * k
+            val z = cos(lat) * cos(lon) * k
+            val y2 = y * 0.93f - z * 0.36f
+            val z2 = y * 0.36f + z * 0.93f
+            return Offset(c.x + x * radius, c.y + y2 * radius) to z2
         }
-
-        // Segmented outer power arcs
-        val outerArcRadius = radius * 0.81f
-        val outerTopLeft = Offset(cx - outerArcRadius, cy - outerArcRadius)
-        val outerSize = Size(outerArcRadius * 2f, outerArcRadius * 2f)
-        for (seg in 0 until 3) {
-            drawArc(
-                color = primaryColor.copy(alpha = 0.78f),
-                startAngle = slowAngle + seg * 120f,
-                sweepAngle = 72f,
-                useCenter = false,
-                topLeft = outerTopLeft,
-                size = outerSize,
-                style = Stroke(width = radius * 0.032f, cap = StrokeCap.Round)
-            )
-        }
-
-        // Counter-rotating dashed orbital ring
-        val midRadius = radius * 0.66f
-        val midTopLeft = Offset(cx - midRadius, cy - midRadius)
-        val midSize = Size(midRadius * 2f, midRadius * 2f)
-        for (seg in 0 until 6) {
-            drawArc(
-                color = secondaryColor.copy(alpha = if (seg % 2 == 0) 0.85f else 0.32f),
-                startAngle = midAngle + seg * 60f,
-                sweepAngle = 36f,
-                useCenter = false,
-                topLeft = midTopLeft,
-                size = midSize,
-                style = Stroke(width = radius * 0.022f, cap = StrokeCap.Butt)
-            )
-        }
-
-        // Dynamic harmonic waveform ring
-        val waveRadiusBase = radius * (0.49f + dynamicBoost * 0.35f) * (0.97f + (pulse - 1f) * 0.3f)
-        val waveBars = 36
-        for (i in 0 until waveBars) {
-            val a = Math.toRadians((i * (360f / waveBars) - slowAngle * 0.5f).toDouble())
-            val waveFactor = when (state) {
-                VoiceCoreState.LISTENING, VoiceCoreState.SPEAKING ->
-                    (0.35f + audioLevel * 0.9f) * kotlin.math.abs(sin(a * 4 + slowAngle * 0.08)).toFloat()
-                VoiceCoreState.THINKING ->
-                    0.4f * kotlin.math.abs(sin(a * 3 - midAngle * 0.1)).toFloat()
-                else -> 0.14f
-            }
-            val startR = waveRadiusBase
-            val endR = waveRadiusBase + radius * (0.04f + waveFactor * 0.12f)
-            drawLine(
-                color = primaryColor.copy(alpha = 0.62f + waveFactor * 0.3f),
-                start = Offset(cx + cos(a).toFloat() * startR, cy + sin(a).toFloat() * startR),
-                end = Offset(cx + cos(a).toFloat() * endR, cy + sin(a).toFloat() * endR),
-                strokeWidth = radius * 0.015f,
-                cap = StrokeCap.Round
-            )
-        }
-
-        // Radar scan sweep when thinking or listening
-        if (state == VoiceCoreState.THINKING || state == VoiceCoreState.LISTENING) {
-            drawArc(
-                brush = Brush.sweepGradient(
-                    colors = listOf(Color.Transparent, primaryColor.copy(alpha = 0.42f), Color.Transparent),
-                    center = center
-                ),
-                startAngle = slowAngle * 2.2f,
-                sweepAngle = 90f,
-                useCenter = true,
-                topLeft = Offset(cx - midRadius, cy - midRadius),
-                size = midSize
-            )
-        }
-
-        // Orbiting telemetry particles
-        if (visualEffects == "FULL") {
-            particleSeeds.forEach { (baseAngle, rFactor, pSize) ->
-                val a = Math.toRadians((baseAngle + slowAngle * 0.7f).toDouble())
-                val pr = radius * rFactor
-                drawCircle(
-                    color = primaryColor.copy(alpha = 0.45f),
-                    radius = pSize.dp.toPx() * 0.55f,
-                    center = Offset(cx + cos(a).toFloat() * pr, cy + sin(a).toFloat() * pr)
-                )
+        val count = if (visualEffects == "FULL") arcs.size else arcs.size / 2
+        for (i in 0 until count) {
+            val arc = arcs[i]
+            val start = arc[1] + turn * arc[4]
+            var last = point(arc[0], start, arc[3])
+            for (n in 1..8) {
+                val next = point(arc[0], start + arc[2] * n / 8f, arc[3])
+                val alpha = (0.45f + next.second * 0.4f).coerceIn(0.1f, 0.9f)
+                drawLine(if (i % 4 == 0) light else gold, last.first, next.first, if (i % 9 == 0) 4f else 1.6f, alpha = alpha, blendMode = plus)
+                if (n == 8) drawCircle(light, 2.4f, next.first, alpha = alpha, blendMode = plus)
+                if (n == 4 && i % 6 == 0) drawLine(gold, next.first, point(arc[0], start + arc[2] / 2f, arc[3] * 0.45f).first, 1f, alpha = alpha * 0.6f, blendMode = plus)
+                last = next
             }
         }
-
-        // Inner crystalline containment ring
-        drawCircle(
-            color = primaryColor.copy(alpha = 0.85f),
-            radius = radius * 0.36f,
-            center = center,
-            style = Stroke(width = 2.4f)
-        )
-
-        // Glowing nucleus
-        val coreR = radius * 0.25f * pulse * (1f + dynamicBoost * 0.55f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color.White,
-                    JarvisArcWhite.copy(alpha = 0.92f),
-                    primaryColor.copy(alpha = 0.82f),
-                    Color.Transparent
-                ),
-                center = center,
-                radius = coreR * 1.45f
-            ),
-            radius = coreR * 1.45f,
-            center = center
-        )
-
-        // Precision crosshairs
-        val ch = radius * 0.14f
-        drawLine(JarvisArcWhite.copy(alpha = 0.55f), Offset(cx - ch, cy), Offset(cx + ch, cy), 1.5f)
-        drawLine(JarvisArcWhite.copy(alpha = 0.55f), Offset(cx, cy - ch), Offset(cx, cy + ch), 1.5f)
+        for (k in 1..3) drawCircle(gold.copy(alpha = 0.55f), radius * 0.1f * k, c, style = Stroke(2f))
+        drawCircle(Brush.radialGradient(listOf(Color.White, gold, Color.Transparent), c, radius * 0.22f), radius * 0.22f, c)
     }
 }
 
