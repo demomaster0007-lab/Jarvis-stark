@@ -62,7 +62,8 @@ class JarvisVoiceEngine(private val context: Context) {
     private val _availableVoices = MutableStateFlow<List<VoiceUiOption>>(emptyList())
     val availableVoices: StateFlow<List<VoiceUiOption>> = _availableVoices.asStateFlow()
 
-    private var lastSpokenText: String = ""
+    private val pending = java.util.concurrent.atomic.AtomicInteger(0)
+    var lastSpokenText: String = ""
     private var onFinalResultCallback: ((String) -> Unit)? = null
     private var onSpeechDoneCallback: (() -> Unit)? = null
 
@@ -83,13 +84,16 @@ class JarvisVoiceEngine(private val context: Context) {
                         }
 
                         override fun onDone(utteranceId: String?) {
-                            _isSpeaking.value = false
-                            _rmsLevel.value = 0f
-                            onSpeechDoneCallback?.invoke()
+                            if (pending.decrementAndGet() <= 0) {
+                                _isSpeaking.value = false
+                                _rmsLevel.value = 0f
+                                onSpeechDoneCallback?.invoke()
+                            }
                         }
 
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
+                            pending.decrementAndGet()
                             _isSpeaking.value = false
                             _rmsLevel.value = 0f
                         }
@@ -190,7 +194,8 @@ class JarvisVoiceEngine(private val context: Context) {
         speed: Float = 0.98f,
         pitch: Float = 0.88f,
         volume: Float = 1.0f,
-        onFinished: (() -> Unit)? = null
+        onFinished: (() -> Unit)? = null,
+        queue: Boolean = false
     ) {
         val cleanText = stripMarkupForSpeech(text)
         if (cleanText.isBlank()) return
@@ -226,7 +231,9 @@ class JarvisVoiceEngine(private val context: Context) {
                 putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume.coerceIn(0f, 1f))
             }
             _isSpeaking.value = true
-            engine.speak(cleanText, TextToSpeech.QUEUE_FLUSH, params, UUID.randomUUID().toString())
+            if (!queue) pending.set(0)
+            pending.incrementAndGet()
+            engine.speak(cleanText, if (queue) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH, params, UUID.randomUUID().toString())
         }.onFailure {
             _isSpeaking.value = false
             Log.e(TAG, "TTS speak failed", it)

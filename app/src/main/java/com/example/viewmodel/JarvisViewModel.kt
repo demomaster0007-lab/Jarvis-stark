@@ -334,6 +334,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private var speechMuted = false
+
     fun sendUserMessage(rawInput: String, forceSpeak: Boolean = false) {
         val text = rawInput.trim()
         if (text.isBlank() || _isThinking.value) return
@@ -356,7 +358,23 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             }
             db.messageDao().insert(MessageEntity(conversationId = convId, role = "user", content = text))
 
+            // Fast path: open an app without calling the AI
+            val cmd = Regex("^(?:open|launch) (.+)$|^(.+?) (?:kholo|khulo|open koro|খোলো)$", RegexOption.IGNORE_CASE)
+                .find(text.trimEnd('.', '!', '।'))
+            val app = cmd?.let { it.groupValues[1].ifBlank { it.groupValues[2] } }
+            if (app != null && app.split(" ").size <= 3 && appLauncher.findBestMatch(app) != null) {
+                val (ok, label) = appLauncher.launchByNaturalName(app)
+                val reply = if (ok) "Opening $app, sir." else label
+                db.messageDao().insert(MessageEntity(conversationId = convId, role = "model", content = reply))
+                if (forceSpeak || prefs.current().autoSpeakReplies) voiceEngine.speak(reply)
+                return@launch
+            }
+
             _isThinking.value = true
+            speechMuted = false
+            var spoken = 0
+            var firstMs = 0L
+            val started = System.currentTimeMillis()
             try {
                 // Lightweight live data grounding when user asks about weather
                 val liveContext = maybeFetchLiveContext(text)
@@ -375,6 +393,18 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     liveContext = liveContext,
                     onPartialText = { partial ->
                         _streamingReply.value = partial
+                        if (firstMs == 0L) firstMs = System.currentTimeMillis() - started
+                        val safe = partial.substringBefore("[[")
+                        var end = 0
+                        for (i in spoken until safe.length - 1) {
+                            if (safe[i] in ".!?।" && safe[i + 1].isWhitespace()) end = i + 1
+                        }
+                        if (end > spoken && !speechMuted && (forceSpeak || currentSettings.autoSpeakReplies)) {
+                            val s = currentSettings
+                            voiceEngine.speak(safe.substring(spoken, end), s.voiceLanguage, s.selectedVoiceName,
+                                s.speechSpeed, s.speechPitch, s.voiceVolume, queue = spoken > 0)
+                            spoken = end
+                        }
                     }
                 )
 
@@ -393,13 +423,14 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                         actionBadge = executedBadges.joinToString(" • ").ifBlank { null }
                     )
                 )
-                _geminiHealthStatus.value = "Online • ${response.modelUsed}"
+                _geminiHealthStatus.value = "Online • ${response.modelUsed} • ${firstMs / 1000.0}s"
                 _streamingReply.value = ""
                 _isThinking.value = false
 
-                if (forceSpeak || currentSettings.autoSpeakReplies) {
+                if (!speechMuted && (forceSpeak || currentSettings.autoSpeakReplies)) {
                     voiceEngine.speak(
-                        text = savedMsg,
+                        queue = spoken > 0,
+                        text = savedMsg.drop(spoken).ifBlank { "." },
                         languageTag = currentSettings.voiceLanguage,
                         preferredVoiceName = currentSettings.selectedVoiceName,
                         speed = currentSettings.speechSpeed,
@@ -414,6 +445,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                             }
                         }
                     )
+                    voiceEngine.lastSpokenText = savedMsg
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "AI response timed out", e)
@@ -560,6 +592,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     // ---- Voice Engine ----
 
     fun startVoiceInput() {
+        speechMuted = true
+        voiceEngine.stopSpeaking()
         viewModelScope.launch {
             val s = prefs.current()
             voiceEngine.startListening(
@@ -572,7 +606,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun stopVoiceInput() = voiceEngine.stopListening()
-    fun stopSpeaking() = voiceEngine.stopSpeaking()
+    fun stopSpeaking() {
+        speechMuted = true
+        voiceEngine.stopSpeaking()
+    }
 
     fun repeatLastSpoken() {
         viewModelScope.launch {
