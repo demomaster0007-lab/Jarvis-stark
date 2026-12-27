@@ -74,7 +74,7 @@ class JarvisReminderWorker(
 
         fun scheduleDailyBriefing(context: Context) {
             val data = Data.Builder()
-                .putString(KEY_TITLE, "J.A.R.V.I.S. Daily Briefing")
+                .putString(KEY_TITLE, "ULTRON Daily Briefing")
                 .putString(KEY_BODY, "Good morning, sir. Tap Jarvis AI to review live weather, battery diagnostics, and pending tasks.")
                 .putInt(KEY_ID, 7001)
                 .build()

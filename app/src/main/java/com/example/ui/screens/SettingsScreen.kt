@@ -218,7 +218,7 @@ fun SettingsScreen(
                 Switch(
                     checked = wakeRunning,
                     onCheckedChange = { enabled ->
-                        viewModel.updateSettings { it.copy(wakeWordPhrase = wakePhrase.ifBlank { "Hey JARVIS" }) }
+                        viewModel.updateSettings { it.copy(wakeWordPhrase = wakePhrase.ifBlank { "Hey Ultron" }) }
                         viewModel.setWakeServiceEnabled(enabled)
                     },
                     colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisAmber)

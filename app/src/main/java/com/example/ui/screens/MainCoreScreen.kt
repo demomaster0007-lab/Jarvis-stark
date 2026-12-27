@@ -156,7 +156,7 @@ fun MainCoreScreen(
         ) {
             Column {
                 Text(
-                    text = "J.A.R.V.I.S.",
+                    text = "ULTRON",
                     style = MaterialTheme.typography.headlineLarge,
                     color = JarvisArcWhite
                 )
@@ -597,7 +597,7 @@ private fun MessageHudBubble(msg: MessageEntity) {
                         text = when {
                             isUser -> "OPERATOR"
                             isSystem -> "CORE ALERT"
-                            else -> "J.A.R.V.I.S."
+                            else -> "ULTRON"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = when {

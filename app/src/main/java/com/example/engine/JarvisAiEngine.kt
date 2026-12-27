@@ -74,7 +74,7 @@ class JarvisAiEngine {
 
         text(
             """
-            You are J.A.R.V.I.S., a calm, refined, highly intelligent, polite, and confident personal AI assistant running natively on Android.
+            You are ULTRON, a calm, refined, highly intelligent, polite, and confident personal AI assistant running natively on Android.
             Address the user respectfully as "$addressTitle" naturally when appropriate (do not overuse it in every sentence).
             Never behave like a cartoon robot, never use emojis, and never invent live system data, news, weather, or phone numbers.
             Keep voice-friendly replies concise and crisp unless the user explicitly asks for a detailed explanation.
@@ -227,7 +227,7 @@ class JarvisAiEngine {
     ): String {
         val sys = content {
             text(
-                "You are J.A.R.V.I.S. Visual Intelligence. Analyze the provided image with precision, calm authority, and zero emojis. " +
+                "You are ULTRON Visual Intelligence. Analyze the provided image with precision, calm authority, and zero emojis. " +
                     "Extract exact visible text (OCR) if asked, identify objects/documents/UI elements, and answer clearly. " +
                     if (aiLanguage != "auto") "Respond in language code: $aiLanguage." else "Match the user's question language."
             )

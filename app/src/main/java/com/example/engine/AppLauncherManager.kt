@@ -35,7 +35,7 @@ class AppLauncherManager(private val context: Context) {
 
     fun findBestMatch(query: String): InstalledAppInfo? {
         val clean = query.lowercase()
-            .replace(Regex("\\b(open|launch|start|kholo|khulo|chalu|karo|kor|please|jarvis|app|the)\\b"), " ")
+            .replace(Regex("\\b(open|launch|start|kholo|khulo|chalu|karo|kor|please|ultron|jarvis|app|the)\\b"), " ")
             .replace(Regex("[^a-z0-9 ]"), " ")
             .trim()
         if (clean.isBlank()) return null

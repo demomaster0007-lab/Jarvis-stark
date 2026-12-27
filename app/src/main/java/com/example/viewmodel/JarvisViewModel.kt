@@ -792,7 +792,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 val prompt = "Summarize this notification in 1 crisp sentence and translate to $translateTo (never reveal digits if OTP):\nApp: ${entry.appLabel}\nFrom: ${entry.sender}\nMessage: ${entry.message}"
                 val result = aiEngine.generateQuickUtility(
                     s.preferredModel,
-                    "You are J.A.R.V.I.S. Notification Analyst. Return one clear line only.",
+                    "You are ULTRON Notification Analyst. Return one clear line only.",
                     prompt
                 )
                 db.notificationLogDao().updateSummary(entry.id, result)
