@@ -92,6 +92,16 @@ sealed interface LocalNativeCommand {
     data class OpenInternalBrowser(val urlOrQuery: String = "") : LocalNativeCommand
     data object SaveCurrentSong : LocalNativeCommand
     data object ShowRecentSearches : LocalNativeCommand
+
+    // Autonomous Multi-Step & Deep App Control Commands
+    data class CompoundFileRenameAndPlay(
+        val searchQuery: String,
+        val newName: String?,
+        val mediaHint: String = "VIDEO"
+    ) : LocalNativeCommand
+    data class SocialPostInteraction(val action: String, val appHint: String = "") : LocalNativeCommand // LIKE | UNLIKE
+    data class OpenNavigationDirections(val destination: String) : LocalNativeCommand
+    data class LongPressUiElement(val label: String) : LocalNativeCommand
 }
 
 object AutonomousCommandParser {
@@ -199,7 +209,8 @@ object AutonomousCommandParser {
         listOf("developer studio", "dev studio", "code studio") to ("developer_studio" to "Developer Studio"),
         listOf("assistant tools", "web tools", "weather tool") to ("assistant_tools" to "Assistant Tools"),
         listOf("smart home", "home assistant") to ("smart_home" to "Smart Home"),
-        listOf("system monitor", "telemetry monitor") to ("system" to "System Monitor"),
+        listOf("system monitor", "telemetry monitor", "control center", "ultron control center", "system bridge", "capabilities") to ("system" to "ULTRON Control Center"),
+        listOf("api hub", "api accounts", "connected accounts", "account management", "oauth", "integrations") to ("api_accounts" to "API & Account Hub"),
         listOf("command deck", "module deck", "all modules") to ("deck" to "Command Deck")
     )
 
@@ -373,6 +384,18 @@ object AutonomousCommandParser {
                 return LocalNativeCommand.FindDuplicates
         }
 
+        // Compound File Workflow: "Find my downloaded video, rename it [to X] and play it"
+        val compoundFileRegex = Regex(
+            "(?:find|locate|get)\\s+(?:my\\s+|the\\s+)?(.+?(?:video|clip|movie|audio|song|file).*?)[,\\s]+(?:and\\s+)?rename\\s+(?:it|that|this)(?:\\s+(?:to|as)\\s+([A-Za-z0-9._ -]{2,64}?))?(?:,\\s*|\\s+)(?:and\\s+(?:then\\s+)?)?(?:play|open)\\s+(?:it|that|this)",
+            RegexOption.IGNORE_CASE
+        )
+        compoundFileRegex.find(text)?.let { match ->
+            val q = match.groupValues[1].trim()
+            val newName = match.groupValues[2].trim().takeIf { it.isNotBlank() }
+            val mediaHint = if ("song" in q.lowercase() || "audio" in q.lowercase() || "music" in q.lowercase()) "AUDIO" else "VIDEO"
+            return LocalNativeCommand.CompoundFileRenameAndPlay(q, newName, mediaHint)
+        }
+
         // AI Music Generation (Bengali, Hindi, English)
         if (MUSIC_GENERATE_REGEX.containsMatchIn(text)) {
             val instrumental = "instrumental" in lower || "background beat" in lower || "no vocal" in lower
@@ -481,6 +504,26 @@ object AutonomousCommandParser {
         YT_SEARCH_REGEX.find(text)?.let { match ->
             val q = match.groupValues[1].ifBlank { match.groupValues[2] }.trim()
             if (q.isNotBlank()) return LocalNativeCommand.SearchYouTube(q)
+        }
+
+        // Social Like / Unlike post on active screen
+        when {
+            Regex("^(?:please\\s+)?unlike\\s+(?:this|the)?\\s*(?:post|video|reel|photo)?$", RegexOption.IGNORE_CASE).matches(text) ->
+                return LocalNativeCommand.SocialPostInteraction("UNLIKE")
+            Regex("^(?:please\\s+)?like\\s+(?:this|the)?\\s*(?:post|video|reel|photo)$", RegexOption.IGNORE_CASE).matches(text) ->
+                return LocalNativeCommand.SocialPostInteraction("LIKE")
+        }
+
+        // Maps / Navigation deep link
+        Regex("^(?:please\\s+)?(?:navigate|directions|route|drive)\\s+to\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)?.let { m ->
+            val dest = m.groupValues[1].trim()
+            if (dest.isNotBlank()) return LocalNativeCommand.OpenNavigationDirections(dest)
+        }
+
+        // Long press UI element
+        Regex("^(?:please\\s+)?long\\s+(?:press|tap|click)\\s+(?:on\\s+)?(?:the\\s+)?(.+)$", RegexOption.IGNORE_CASE).find(text)?.let { m ->
+            val lbl = m.groupValues[1].trim()
+            if (lbl.isNotBlank()) return LocalNativeCommand.LongPressUiElement(lbl)
         }
 
         TAP_UI_REGEX.find(text)?.let { match ->
@@ -889,5 +932,46 @@ class AppLauncherManager(private val context: Context) {
             "Default Home Launcher" to home,
             "Default Assistant" to assistant
         )
+    }
+
+    fun openMapsNavigation(destination: String): Boolean {
+        val encoded = URLEncoder.encode(destination.trim(), "UTF-8")
+        return runCatching {
+            val gmmIntent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$encoded")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (gmmIntent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(gmmIntent)
+                true
+            } else {
+                openUrl("https://www.google.com/maps/dir/?api=1&destination=$encoded")
+            }
+        }.getOrElse {
+            openUrl("https://www.google.com/maps/dir/?api=1&destination=$encoded")
+        }
+    }
+
+    fun openOfficialAccountSettings(): Boolean {
+        return runCatching {
+            openSystemSettings(Settings.ACTION_SYNC_SETTINGS)
+            true
+        }.getOrElse {
+            runCatching {
+                openSystemSettings(Settings.ACTION_SETTINGS)
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    fun openAppDeepLink(deepLinkUri: String, fallbackWebUrl: String = ""): Boolean {
+        return runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLinkUri)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrElse {
+            if (fallbackWebUrl.isNotBlank()) openUrl(fallbackWebUrl) else false
+        }
     }
 }

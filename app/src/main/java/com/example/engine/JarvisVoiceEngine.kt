@@ -535,6 +535,56 @@ class JarvisVoiceEngine(private val context: Context) {
         }
     }
 
+    /**
+     * Streams longer multi-sentence replies smoothly sentence-by-sentence via SpeechProsody
+     * while honoring barge-in interruption at any point.
+     */
+    fun speakStreamingResponse(
+        text: String,
+        languageTag: String = "en-GB",
+        preferredVoiceName: String = "",
+        speed: Float = 1.0f,
+        pitch: Float = 0.94f,
+        volume: Float = 1.0f,
+        onFinished: (() -> Unit)? = null
+    ) {
+        val clean = SpeechProsody.normalizeForSpeech(text)
+        if (clean.isBlank()) {
+            onFinished?.invoke()
+            return
+        }
+        val chunks = mutableListOf<String>()
+        var cursor = 0
+        while (cursor < clean.length) {
+            val boundary = SpeechProsody.findSentenceBoundary(clean, cursor)
+            if (boundary > cursor && boundary - cursor >= 18) {
+                chunks.add(clean.substring(cursor, boundary).trim())
+                cursor = boundary
+                while (cursor < clean.length && clean[cursor].isWhitespace()) cursor++
+            } else {
+                chunks.add(clean.substring(cursor).trim())
+                break
+            }
+        }
+        val nonEmpty = chunks.filter { it.isNotBlank() }
+        if (nonEmpty.isEmpty()) {
+            onFinished?.invoke()
+            return
+        }
+        nonEmpty.forEachIndexed { idx, chunk ->
+            speak(
+                text = chunk,
+                languageTag = languageTag,
+                preferredVoiceName = preferredVoiceName,
+                speed = speed,
+                pitch = pitch,
+                volume = volume,
+                onFinished = if (idx == nonEmpty.lastIndex) onFinished else null,
+                queue = idx > 0
+            )
+        }
+    }
+
     private fun startUtteranceCadenceFallback(utteranceId: String?) {
         cadenceRunnable?.let { mainHandler.removeCallbacks(it) }
         val text = if (utteranceId != null) activeUtterances[utteranceId].orEmpty() else lastSpokenText

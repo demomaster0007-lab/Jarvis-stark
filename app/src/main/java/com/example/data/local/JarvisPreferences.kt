@@ -72,7 +72,15 @@ data class JarvisSettings(
     val quietHoursEnd: String = "07:00",
     val notificationBlockedKeywords: String = "",
     val notificationPriorityKeywords: String = "urgent,otp,delivery,meeting,call",
-    val persistClipboardHistory: Boolean = true
+    val persistClipboardHistory: Boolean = true,
+    val operatingMode: String = "STANDARD", // "STANDARD" | "ADVANCED" | "ROOT"
+    val rootOptInConfirmed: Boolean = false,
+    val externalAiProviderType: String = "GEMINI_FIREBASE", // "GEMINI_FIREBASE" | "OPENAI_COMPATIBLE" | "OLLAMA_LOCAL"
+    val externalAiEndpoint: String = "",
+    val externalAiModel: String = "",
+    val voiceStreamInterruptible: Boolean = true,
+    val cloudMemorySyncEnabled: Boolean = false,
+    val lastOAuthRedirectAt: Long = 0L
 )
 
 class JarvisPreferences(private val context: Context) {
@@ -133,6 +141,14 @@ class JarvisPreferences(private val context: Context) {
         val NOTIF_BLOCKED_KEYWORDS = stringPreferencesKey("notif_blocked_keywords")
         val NOTIF_PRIORITY_KEYWORDS = stringPreferencesKey("notif_priority_keywords")
         val PERSIST_CLIPBOARD = booleanPreferencesKey("persist_clipboard_history")
+        val OPERATING_MODE = stringPreferencesKey("operating_mode")
+        val ROOT_OPT_IN_CONFIRMED = booleanPreferencesKey("root_opt_in_confirmed")
+        val EXTERNAL_AI_PROVIDER = stringPreferencesKey("external_ai_provider")
+        val EXTERNAL_AI_ENDPOINT = stringPreferencesKey("external_ai_endpoint")
+        val EXTERNAL_AI_MODEL = stringPreferencesKey("external_ai_model")
+        val VOICE_STREAM_INTERRUPTIBLE = booleanPreferencesKey("voice_stream_interruptible")
+        val CLOUD_MEMORY_SYNC = booleanPreferencesKey("cloud_memory_sync")
+        val LAST_OAUTH_REDIRECT = longPreferencesKey("last_oauth_redirect")
     }
 
     private fun decode(p: Preferences): JarvisSettings = JarvisSettings(
@@ -191,7 +207,15 @@ class JarvisPreferences(private val context: Context) {
         quietHoursEnd = p[Keys.QUIET_HOURS_END] ?: "07:00",
         notificationBlockedKeywords = p[Keys.NOTIF_BLOCKED_KEYWORDS] ?: "",
         notificationPriorityKeywords = p[Keys.NOTIF_PRIORITY_KEYWORDS] ?: "urgent,otp,delivery,meeting,call",
-        persistClipboardHistory = p[Keys.PERSIST_CLIPBOARD] ?: true
+        persistClipboardHistory = p[Keys.PERSIST_CLIPBOARD] ?: true,
+        operatingMode = p[Keys.OPERATING_MODE] ?: "STANDARD",
+        rootOptInConfirmed = p[Keys.ROOT_OPT_IN_CONFIRMED] ?: false,
+        externalAiProviderType = p[Keys.EXTERNAL_AI_PROVIDER] ?: "GEMINI_FIREBASE",
+        externalAiEndpoint = p[Keys.EXTERNAL_AI_ENDPOINT] ?: "",
+        externalAiModel = p[Keys.EXTERNAL_AI_MODEL] ?: "",
+        voiceStreamInterruptible = p[Keys.VOICE_STREAM_INTERRUPTIBLE] ?: true,
+        cloudMemorySyncEnabled = p[Keys.CLOUD_MEMORY_SYNC] ?: false,
+        lastOAuthRedirectAt = p[Keys.LAST_OAUTH_REDIRECT] ?: 0L
     )
 
     val settingsFlow: Flow<JarvisSettings> = context.jarvisDataStore.data.map(::decode)
@@ -257,6 +281,14 @@ class JarvisPreferences(private val context: Context) {
             p[Keys.NOTIF_BLOCKED_KEYWORDS] = next.notificationBlockedKeywords
             p[Keys.NOTIF_PRIORITY_KEYWORDS] = next.notificationPriorityKeywords
             p[Keys.PERSIST_CLIPBOARD] = next.persistClipboardHistory
+            p[Keys.OPERATING_MODE] = next.operatingMode
+            p[Keys.ROOT_OPT_IN_CONFIRMED] = next.rootOptInConfirmed
+            p[Keys.EXTERNAL_AI_PROVIDER] = next.externalAiProviderType
+            p[Keys.EXTERNAL_AI_ENDPOINT] = next.externalAiEndpoint
+            p[Keys.EXTERNAL_AI_MODEL] = next.externalAiModel
+            p[Keys.VOICE_STREAM_INTERRUPTIBLE] = next.voiceStreamInterruptible
+            p[Keys.CLOUD_MEMORY_SYNC] = next.cloudMemorySyncEnabled
+            p[Keys.LAST_OAUTH_REDIRECT] = next.lastOAuthRedirectAt
         }
     }
 

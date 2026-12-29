@@ -14,19 +14,27 @@ import com.example.data.local.JarvisDatabase
 import com.example.data.local.JarvisPreferences
 import com.example.data.local.KnowledgeItemEntity
 import com.example.data.local.MediaTrackEntity
+import com.example.data.local.OAuthConnectionEntity
 import com.example.data.local.ResearchEntryEntity
 import com.example.engine.ApiProbeResult
 import com.example.engine.AudioRecorderController
 import com.example.engine.BackupManager
 import com.example.engine.DeveloperWorkspaceEngine
+import com.example.engine.DeviceController
 import com.example.engine.FileManagerEngine
 import com.example.engine.JarvisAiEngine
 import com.example.engine.JarvisReminderWorker
 import com.example.engine.JarvisTools
 import com.example.engine.SubtitleCue
+import com.example.engine.SystemBridgeReport
 import com.example.engine.UltronAgentRole
+import com.example.engine.UltronApiIntegrationHub
 import com.example.engine.UltronMediaPlayerManager
+import com.example.engine.UltronMemoryEngine
+import com.example.engine.UltronOperatingMode
 import com.example.engine.UltronPromptSecurityGuard
+import com.example.engine.UltronSecureVault
+import com.example.engine.UltronSystemBridgeEngine
 import com.example.engine.VideoMediaTools
 import com.example.engine.WavAudioTrimmer
 import kotlinx.coroutines.CoroutineScope
@@ -34,9 +42,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -125,6 +135,21 @@ class UltronExpansionDelegate(
     private val _activeWorkspaceIndex = MutableStateFlow(0)
     val activeWorkspaceIndex: StateFlow<Int> = _activeWorkspaceIndex.asStateFlow()
 
+    val secureVault = UltronSecureVault(appContext)
+    val apiHub = UltronApiIntegrationHub(appContext, secureVault, db.oAuthConnectionDao())
+
+    val oauthConnections: StateFlow<List<OAuthConnectionEntity>> = db.oAuthConnectionDao().observeAll()
+        .stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _systemBridgeReport = MutableStateFlow(SystemBridgeReport())
+    val systemBridgeReport: StateFlow<SystemBridgeReport> = _systemBridgeReport.asStateFlow()
+
+    private val _oauthBusy = MutableStateFlow(false)
+    val oauthBusy: StateFlow<Boolean> = _oauthBusy.asStateFlow()
+
+    private val _lastApiOutput = MutableStateFlow("")
+    val lastApiOutput: StateFlow<String> = _lastApiOutput.asStateFlow()
+
     fun setCommandPaletteVisible(visible: Boolean) {
         _commandPaletteVisible.value = visible
     }
@@ -151,6 +176,29 @@ class UltronExpansionDelegate(
 
     fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        val dataUri = intent.data
+        if (intent.action == Intent.ACTION_VIEW &&
+            dataUri != null &&
+            dataUri.scheme == "ultron" &&
+            dataUri.host == "oauth2redirect"
+        ) {
+            intent.data = null
+            scope.launch {
+                _oauthBusy.value = true
+                apiHub.handleOAuthRedirectUri(dataUri).onSuccess { conn ->
+                    prefs.update { it.copy(lastOAuthRedirectAt = System.currentTimeMillis()) }
+                    _lastApiOutput.value = "OAuth 2.0 PKCE connected: ${conn.displayName} (${conn.accountEmail.ifBlank { "Authorized" }})"
+                    showBanner("Connected ${conn.displayName} via OAuth 2.0 PKCE.")
+                }.onFailure { err ->
+                    _lastApiOutput.value = "OAuth error: ${err.localizedMessage}"
+                    showBanner("OAuth authorization failed: ${err.localizedMessage}")
+                }
+                _oauthBusy.value = false
+                refreshSystemBridgeReport()
+            }
+            return
+        }
+
         val scheduledCmd = intent.getStringExtra(JarvisReminderWorker.EXTRA_RUN_COMMAND)
         if (!scheduledCmd.isNullOrBlank()) {
             intent.removeExtra(JarvisReminderWorker.EXTRA_RUN_COMMAND)
@@ -852,6 +900,198 @@ class UltronExpansionDelegate(
                 )
             }
             _apiProbeBusy.value = false
+        }
+    }
+
+    // ---- Operating Modes, System Bridge & Official API Hub ----
+
+    fun refreshSystemBridgeReport() {
+        scope.launch {
+            val s = prefs.current()
+            val snapshot = withContext(Dispatchers.IO) { DeviceController(appContext).refresh() }
+            val shizuku = withContext(Dispatchers.IO) { UltronSystemBridgeEngine.inspectShizukuAndAdb(appContext) }
+            val root = UltronSystemBridgeEngine.verifyRealRootAccess(s.rootOptInConfirmed)
+            val connectedCount = withContext(Dispatchers.IO) {
+                db.oAuthConnectionDao().getAllSnapshot().count { it.status == "CONNECTED" }
+            }
+            _systemBridgeReport.value = UltronSystemBridgeEngine.buildCapabilityMatrix(
+                requestedMode = UltronOperatingMode.fromId(s.operatingMode),
+                snapshot = snapshot,
+                shizuku = shizuku,
+                root = root,
+                secureVaultReady = true,
+                oauthConnectedCount = connectedCount
+            )
+        }
+    }
+
+    fun setOperatingMode(mode: UltronOperatingMode, confirmRoot: Boolean = false) {
+        scope.launch {
+            if (mode == UltronOperatingMode.ROOT) {
+                val verification = UltronSystemBridgeEngine.verifyRealRootAccess(confirmRoot)
+                if (!verification.rootGrantedUidZero) {
+                    showBanner(verification.summary)
+                    refreshSystemBridgeReport()
+                    return@launch
+                }
+            }
+            prefs.update {
+                it.copy(
+                    operatingMode = mode.id,
+                    rootOptInConfirmed = if (mode == UltronOperatingMode.ROOT) confirmRoot else it.rootOptInConfirmed
+                )
+            }
+            refreshSystemBridgeReport()
+            showBanner("Active mode set to ${mode.title}.")
+        }
+    }
+
+    fun runControlledRootProbe(command: String) {
+        scope.launch {
+            val s = prefs.current()
+            val root = UltronSystemBridgeEngine.verifyRealRootAccess(s.rootOptInConfirmed)
+            val (ok, output) = UltronSystemBridgeEngine.runControlledRootCommand(command, root)
+            _lastApiOutput.value = output
+            showBanner(if (ok) "Root command succeeded." else output)
+        }
+    }
+
+    fun startGoogleOAuthPkce(clientId: String) {
+        apiHub.buildGooglePkceRequest(clientId).onSuccess { req ->
+            val launched = apiHub.launchAuthorizationInBrowser(req.authorizationUrl)
+            if (!launched) {
+                _lastApiOutput.value = "No browser available to open Google OAuth URL."
+                showBanner("Unable to launch browser for OAuth.")
+            } else {
+                _lastApiOutput.value = "OAuth 2.0 PKCE challenge generated (CSRF state=${req.state.take(8)}...). Complete sign-in in browser."
+            }
+        }.onFailure { err ->
+            _lastApiOutput.value = err.localizedMessage ?: "Failed to build OAuth PKCE URL."
+            showBanner(_lastApiOutput.value)
+        }
+    }
+
+    fun saveDirectApiConnection(providerId: String, displayName: String, accountLabel: String, scopes: String, token: String) {
+        scope.launch {
+            _oauthBusy.value = true
+            apiHub.saveDirectProviderToken(providerId, displayName, accountLabel, scopes, token)
+                .onSuccess {
+                    _lastApiOutput.value = "$displayName token encrypted & saved in AndroidKeyStore Vault."
+                    showBanner("Connected $displayName securely.")
+                }.onFailure { err ->
+                    _lastApiOutput.value = "Save failed: ${err.localizedMessage}"
+                    showBanner(_lastApiOutput.value)
+                }
+            _oauthBusy.value = false
+            refreshSystemBridgeReport()
+        }
+    }
+
+    fun saveExternalAiProviderConfig(providerType: String, endpointUrl: String, modelName: String, apiKey: String) {
+        scope.launch {
+            if (apiKey.isNotBlank()) {
+                secureVault.putSecret(UltronSecureVault.KEY_EXTERNAL_AI_API_KEY, apiKey)
+            }
+            prefs.update {
+                it.copy(
+                    externalAiProviderType = providerType,
+                    externalAiEndpoint = endpointUrl.trim(),
+                    externalAiModel = modelName.trim()
+                )
+            }
+            if (providerType != "GEMINI_FIREBASE" && endpointUrl.isNotBlank()) {
+                apiHub.saveDirectProviderToken(
+                    providerId = UltronApiIntegrationHub.PROVIDER_OPENAI_COMPAT,
+                    displayName = if (providerType == "OLLAMA_LOCAL") "Ollama / Local AI" else "OpenAI-Compatible AI",
+                    accountLabel = modelName.ifBlank { endpointUrl },
+                    scopes = "chat.completions",
+                    tokenOrKey = apiKey.ifBlank { "local_no_key_required" }
+                )
+            }
+            _lastApiOutput.value = "AI Provider updated: $providerType (${modelName.ifBlank { "default" }})"
+            showBanner("Multi-provider AI config saved securely.")
+        }
+    }
+
+    fun verifyOAuthConnection(providerId: String) {
+        scope.launch {
+            _oauthBusy.value = true
+            apiHub.verifyConnectionHealth(providerId).onSuccess { msg ->
+                _lastApiOutput.value = msg
+                showBanner(msg)
+            }.onFailure { err ->
+                _lastApiOutput.value = "Verification failed: ${err.localizedMessage}"
+                showBanner(_lastApiOutput.value)
+            }
+            _oauthBusy.value = false
+        }
+    }
+
+    fun disconnectOAuthProvider(providerId: String) {
+        scope.launch {
+            apiHub.disconnectProvider(providerId)
+            _lastApiOutput.value = "Disconnected & purged KeyStore tokens for $providerId."
+            showBanner("Disconnected $providerId.")
+            refreshSystemBridgeReport()
+        }
+    }
+
+    fun fetchGoogleCalendarSample() {
+        scope.launch {
+            _oauthBusy.value = true
+            apiHub.fetchGoogleCalendarEvents().onSuccess { events ->
+                _lastApiOutput.value = if (events.isEmpty()) "Google Calendar: No upcoming events."
+                else "Google Calendar (${events.size}):\n" + events.joinToString("\n")
+            }.onFailure { err ->
+                _lastApiOutput.value = "Calendar error: ${err.localizedMessage}"
+            }
+            _oauthBusy.value = false
+        }
+    }
+
+    fun fetchGoogleDriveSample() {
+        scope.launch {
+            _oauthBusy.value = true
+            apiHub.fetchGoogleDriveRecentFiles().onSuccess { files ->
+                _lastApiOutput.value = if (files.isEmpty()) "Google Drive: No accessible files."
+                else "Google Drive (${files.size}):\n" + files.joinToString("\n")
+            }.onFailure { err ->
+                _lastApiOutput.value = "Drive error: ${err.localizedMessage}"
+            }
+            _oauthBusy.value = false
+        }
+    }
+
+    fun syncEncryptedMemoriesToDrive(passphrase: String = "ultron-key") {
+        scope.launch {
+            _oauthBusy.value = true
+            runCatching {
+                val memories = withContext(Dispatchers.IO) { db.memoryDao().getAllSnapshot() }
+                val json = UltronMemoryEngine.exportToJson(memories)
+                val encrypted = withContext(Dispatchers.Default) {
+                    BackupManager.encryptBackupJson(json, passphrase)
+                }
+                apiHub.uploadEncryptedMemorySyncToDrive(encrypted).getOrThrow()
+            }.onSuccess { msg ->
+                _lastApiOutput.value = msg
+                showBanner(msg)
+            }.onFailure { err ->
+                _lastApiOutput.value = "Cloud sync failed: ${err.localizedMessage}"
+                showBanner(_lastApiOutput.value)
+            }
+            _oauthBusy.value = false
+        }
+    }
+
+    fun fetchOpenMeteoWeather(city: String) {
+        scope.launch {
+            _oauthBusy.value = true
+            apiHub.fetchLiveWeather(city).onSuccess { w ->
+                _lastApiOutput.value = "Live Weather (${w.city}): ${w.summary}"
+            }.onFailure { err ->
+                _lastApiOutput.value = "Weather error: ${err.localizedMessage}"
+            }
+            _oauthBusy.value = false
         }
     }
 

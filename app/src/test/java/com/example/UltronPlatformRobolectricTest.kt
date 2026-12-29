@@ -477,7 +477,7 @@ class UltronPlatformRobolectricTest {
 
         val updateInfo = com.example.engine.UltronUpdateInspector.getInfo(context)
         assertTrue(updateInfo.versionName.isNotBlank())
-        assertTrue(updateInfo.roomSchemaVersion == 4)
+        assertTrue(updateInfo.roomSchemaVersion == 5)
         assertTrue(updateInfo.updatePolicyNote.contains("prohibits silent"))
     }
 

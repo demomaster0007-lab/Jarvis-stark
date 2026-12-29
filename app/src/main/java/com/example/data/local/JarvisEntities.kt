@@ -24,10 +24,27 @@ data class MessageEntity(
 @Entity(tableName = "memories")
 data class MemoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val category: String, // "Profile", "Preference", "Project", "Task", "Contact"
+    val category: String, // 10 categories + legacy aliases
     val keyLabel: String,
     val value: String,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val priority: Int = 1, // 0=Low, 1=Normal, 2=High, 3=Pinned
+    val expiresAt: Long? = null, // null = permanent; epoch millis = TTL expiration
+    val accessCount: Int = 0,
+    val lastAccessedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "oauth_connections")
+data class OAuthConnectionEntity(
+    @PrimaryKey val providerId: String, // "google" | "meta" | "openai_compatible" | "home_assistant"
+    val displayName: String,
+    val accountEmail: String = "",
+    val scopes: String = "",
+    val status: String = "DISCONNECTED", // "CONNECTED" | "EXPIRED" | "ERROR" | "DISCONNECTED"
+    val connectedAt: Long = 0L,
+    val expiresAt: Long = 0L,
+    val lastVerifiedAt: Long = 0L,
+    val lastError: String = ""
 )
 
 @Entity(tableName = "notes")

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.FolderOpen
@@ -95,6 +96,8 @@ fun CommandDeckScreen(onNavigate: (String) -> Unit) {
         DeckDestination("smart_home", "Smart Home", "Lights, plugs & Home Assistant link", Icons.Default.HomeWork, JarvisIce),
         DeckDestination("automations", "Automations", "Conditions, delay rules, templates & logs", Icons.Default.AutoMode, JarvisEmerald),
         DeckDestination("privacy", "Privacy Center", "Permissions, live service stop & audit log", Icons.Default.Security, JarvisAmber),
+        DeckDestination("system", "Control Center", "Mode A/B/C bridge, capability matrix & telemetry", Icons.Default.Hub, JarvisCyan),
+        DeckDestination("api_accounts", "API & Accounts", "OAuth 2.0 PKCE, KeyStore Vault & AI providers", Icons.Default.CloudSync, JarvisEmerald),
         DeckDestination("settings", "AI Settings", "Avatar, HUD theme, voice, wake & model", Icons.Default.Settings, JarvisCyan)
     )
 

@@ -153,21 +153,50 @@ class FileManagerEngine(private val context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    fun renameVaultFile(item: ManagedFileItem, newName: String): Result<ManagedFileItem> = runCatching {
-        require(item.isInVault) { "Rename is supported on Vault files." }
-        val clean = sanitizeFilename(newName)
-        require(clean.isNotBlank()) { "Filename cannot be empty." }
-        val src = File(Uri.parse(item.uriString).path ?: error("Invalid path"))
-        val dst = File(vaultDir, clean)
-        require(!dst.exists()) { "A file named '$clean' already exists." }
-        check(src.renameTo(dst)) { "Rename failed." }
-        item.copy(
-            id = "vault:${dst.name}",
-            name = dst.name,
-            mimeType = guessMimeType(dst.name),
-            uriString = Uri.fromFile(dst).toString(),
-            lastModified = dst.lastModified()
-        )
+    fun renameVaultFile(item: ManagedFileItem, newName: String): Result<ManagedFileItem> = renameManagedFile(item, newName)
+
+    fun renameManagedFile(item: ManagedFileItem, newName: String): Result<ManagedFileItem> = runCatching {
+        val rawClean = sanitizeFilename(newName)
+        require(rawClean.isNotBlank()) { "Filename cannot be empty." }
+        val originalExt = item.name.substringAfterLast('.', "")
+        val clean = if (originalExt.isNotBlank() && !rawClean.contains('.')) {
+            "$rawClean.$originalExt"
+        } else rawClean
+
+        if (item.isInVault) {
+            val src = File(Uri.parse(item.uriString).path ?: error("Invalid Vault path"))
+            val dst = File(vaultDir, clean)
+            require(!dst.exists()) { "A file named '$clean' already exists." }
+            check(src.renameTo(dst)) { "Vault rename failed." }
+            item.copy(
+                id = "vault:${dst.name}",
+                name = dst.name,
+                mimeType = guessMimeType(dst.name),
+                uriString = Uri.fromFile(dst).toString(),
+                lastModified = dst.lastModified()
+            )
+        } else {
+            val srcUri = Uri.parse(item.uriString)
+            val renamedUri = DocumentsContract.renameDocument(context.contentResolver, srcUri, clean)
+                ?: error("SAF provider refused rename for '${item.name}'.")
+            item.copy(
+                id = "saf:${renamedUri.lastPathSegment ?: clean}",
+                name = clean,
+                mimeType = guessMimeType(clean),
+                uriString = renamedUri.toString(),
+                lastModified = System.currentTimeMillis()
+            )
+        }
+    }
+
+    suspend fun moveManagedFileToVault(item: ManagedFileItem): Result<ManagedFileItem> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (item.isInVault) return@runCatching item
+            val imported = importUriToVault(Uri.parse(item.uriString)).getOrThrow()
+            val deletedSource = deleteFile(item)
+            check(deletedSource) { "Copied to Vault as ${imported.name}, but source file could not be removed." }
+            imported
+        }
     }
 
     fun duplicateVaultFile(item: ManagedFileItem, copyName: String): Result<ManagedFileItem> = runCatching {
@@ -382,6 +411,52 @@ class FileManagerEngine(private val context: Context) {
                     StorageCategoryStat(category = cat, count = list.size, totalBytes = list.sumOf { it.sizeBytes })
                 }
                 .sortedByDescending { it.totalBytes }
+        }
+
+        fun findNewestMatchingFile(
+            items: List<ManagedFileItem>,
+            query: String,
+            preferredCategory: String? = null
+        ): ManagedFileItem? {
+            if (items.isEmpty()) return null
+            val stopWords = setOf(
+                "find", "my", "the", "latest", "newest", "recent", "downloaded", "download",
+                "file", "video", "clip", "movie", "audio", "song", "music", "track", "recording",
+                "photo", "image", "pdf", "rename", "it", "and", "play", "open", "to", "as",
+                "please", "ultron"
+            )
+            val tokens = query.lowercase()
+                .replace(Regex("[^a-z0-9\\s]"), " ")
+                .split(Regex("\\s+"))
+                .filter { it.length >= 2 && it !in stopWords }
+
+            val wantCat = preferredCategory ?: when {
+                "video" in query.lowercase() || "clip" in query.lowercase() || "movie" in query.lowercase() -> "VIDEO"
+                "audio" in query.lowercase() || "song" in query.lowercase() || "music" in query.lowercase() -> "AUDIO"
+                "pdf" in query.lowercase() -> "PDF"
+                "image" in query.lowercase() || "photo" in query.lowercase() -> "IMAGE"
+                else -> null
+            }
+
+            val pool = if (wantCat != null) {
+                items.filter { it.category == wantCat }.ifEmpty { items }
+            } else items
+
+            val candidatePool = if (tokens.isNotEmpty()) {
+                pool.filter { item ->
+                    val nameLower = item.name.lowercase()
+                    tokens.any { tok -> tok in nameLower }
+                }.ifEmpty { return null }
+            } else pool
+
+            return candidatePool.sortedWith(
+                compareByDescending<ManagedFileItem> { item ->
+                    val nameLower = item.name.lowercase()
+                    tokens.count { tok -> tok in nameLower } * 10 +
+                        (if (wantCat != null && item.category == wantCat) 5 else 0) +
+                        (if ("download" in query.lowercase() && !item.isInVault) 2 else 0)
+                }.thenByDescending { it.lastModified }
+            ).firstOrNull()
         }
 
         fun formatBytes(bytes: Long): String {

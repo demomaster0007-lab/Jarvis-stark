@@ -52,11 +52,17 @@ interface MessageDao {
 
 @Dao
 interface MemoryDao {
-    @Query("SELECT * FROM memories ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM memories ORDER BY priority DESC, updatedAt DESC")
     fun observeAll(): Flow<List<MemoryEntity>>
 
-    @Query("SELECT * FROM memories ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM memories ORDER BY priority DESC, updatedAt DESC")
     suspend fun getAllSnapshot(): List<MemoryEntity>
+
+    @Query("UPDATE memories SET accessCount = accessCount + 1, lastAccessedAt = :accessedAt WHERE id = :id")
+    suspend fun recordAccess(id: Long, accessedAt: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM memories WHERE expiresAt IS NOT NULL AND expiresAt < :nowMillis")
+    suspend fun deleteExpired(nowMillis: Long = System.currentTimeMillis()): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(memory: MemoryEntity): Long
@@ -387,4 +393,22 @@ interface ResearchEntryDao {
 
     @Query("DELETE FROM research_entries")
     suspend fun clearAll()
+}
+
+@Dao
+interface OAuthConnectionDao {
+    @Query("SELECT * FROM oauth_connections ORDER BY providerId ASC")
+    fun observeAll(): Flow<List<OAuthConnectionEntity>>
+
+    @Query("SELECT * FROM oauth_connections ORDER BY providerId ASC")
+    suspend fun getAllSnapshot(): List<OAuthConnectionEntity>
+
+    @Query("SELECT * FROM oauth_connections WHERE providerId = :providerId LIMIT 1")
+    suspend fun getByProvider(providerId: String): OAuthConnectionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(connection: OAuthConnectionEntity)
+
+    @Query("DELETE FROM oauth_connections WHERE providerId = :providerId")
+    suspend fun deleteByProvider(providerId: String)
 }

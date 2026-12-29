@@ -1,6 +1,9 @@
 package com.example.service
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
@@ -17,14 +20,27 @@ data class ScreenUiElement(
     val editable: Boolean,
     val resourceId: String = "",
     val hint: String = "",
-    val scrollable: Boolean = false
-)
+    val scrollable: Boolean = false,
+    val isCheckable: Boolean = false,
+    val isChecked: Boolean = false,
+    val boundsLeft: Int = 0,
+    val boundsTop: Int = 0,
+    val boundsRight: Int = 0,
+    val boundsBottom: Int = 0
+) {
+    val centerX: Float get() = (boundsLeft + boundsRight) / 2f
+    val centerY: Float get() = (boundsTop + boundsBottom) / 2f
+    val hasValidBounds: Boolean get() = boundsRight > boundsLeft && boundsBottom > boundsTop
+}
 
 data class ScreenSnapshot(
     val activePackage: String = "",
     val elements: List<ScreenUiElement> = emptyList(),
     val visibleTextSummary: String = "",
-    val capturedAt: Long = 0L
+    val capturedAt: Long = 0L,
+    val hasLoadingIndicator: Boolean = false,
+    val detectedErrorText: String = "",
+    val windowTitle: String = ""
 )
 
 class UltronAccessibilityService : AccessibilityService() {
@@ -55,7 +71,8 @@ class UltronAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return _screenSnapshot.value
 
         val collected = mutableListOf<ScreenUiElement>()
-        traverseNode(root, collected, depth = 0)
+        val loadingDetected = booleanArrayOf(false)
+        traverseNode(root, collected, depth = 0, loadingFlag = loadingDetected)
         val pkg = overridePkg?.takeIf { it.isNotBlank() } ?: root.packageName?.toString().orEmpty()
         val summary = collected
             .map { it.text.ifBlank { it.hint } }
@@ -64,11 +81,27 @@ class UltronAccessibilityService : AccessibilityService() {
             .take(40)
             .joinToString(" | ")
 
+        val errorHints = listOf(
+            "something went wrong", "try again", "no internet", "network error",
+            "connection lost", "couldn't load", "unable to load", "retry"
+        )
+        val detectedError = collected
+            .map { it.text }
+            .firstOrNull { txt -> errorHints.any { hint -> txt.lowercase().contains(hint) } }
+            .orEmpty()
+
+        val title = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            root.window?.title?.toString().orEmpty()
+        } else ""
+
         val snap = ScreenSnapshot(
             activePackage = pkg,
-            elements = collected.take(70),
+            elements = collected.take(80),
             visibleTextSummary = summary,
-            capturedAt = System.currentTimeMillis()
+            capturedAt = System.currentTimeMillis(),
+            hasLoadingIndicator = loadingDetected[0],
+            detectedErrorText = detectedError,
+            windowTitle = title
         )
         _screenSnapshot.value = snap
         return snap
@@ -77,9 +110,14 @@ class UltronAccessibilityService : AccessibilityService() {
     private fun traverseNode(
         node: AccessibilityNodeInfo?,
         out: MutableList<ScreenUiElement>,
-        depth: Int
+        depth: Int,
+        loadingFlag: BooleanArray
     ) {
-        if (node == null || depth > 16 || out.size >= 90) return
+        if (node == null || depth > 16 || out.size >= 100) return
+        val clsSimple = node.className?.toString()?.substringAfterLast('.') ?: "View"
+        if (clsSimple.contains("ProgressBar", ignoreCase = true) && node.isVisibleToUser) {
+            loadingFlag[0] = true
+        }
         val rawText = node.text?.toString()?.trim().orEmpty()
             .ifBlank { node.contentDescription?.toString()?.trim().orEmpty() }
         val hintText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -88,21 +126,29 @@ class UltronAccessibilityService : AccessibilityService() {
         val resId = node.viewIdResourceName?.substringAfterLast('/')?.trim().orEmpty()
 
         if (rawText.isNotBlank() || hintText.isNotBlank() || node.isEditable || (node.isClickable && resId.isNotBlank())) {
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
             val display = rawText.ifBlank { hintText }.ifBlank { resId }
             out.add(
                 ScreenUiElement(
                     text = display.take(140),
-                    className = node.className?.toString()?.substringAfterLast('.') ?: "View",
+                    className = clsSimple,
                     clickable = node.isClickable,
                     editable = node.isEditable,
                     resourceId = resId,
                     hint = hintText.take(80),
-                    scrollable = node.isScrollable
+                    scrollable = node.isScrollable,
+                    isCheckable = node.isCheckable,
+                    isChecked = node.isChecked,
+                    boundsLeft = rect.left,
+                    boundsTop = rect.top,
+                    boundsRight = rect.right,
+                    boundsBottom = rect.bottom
                 )
             )
         }
         for (i in 0 until node.childCount) {
-            traverseNode(node.getChild(i), out, depth + 1)
+            traverseNode(node.getChild(i), out, depth + 1, loadingFlag)
         }
     }
 
@@ -111,13 +157,11 @@ class UltronAccessibilityService : AccessibilityService() {
         val query = targetText.trim()
         if (query.isBlank()) return false
 
-        // 1. Android built-in text/description match
         val directMatches = root.findAccessibilityNodeInfosByText(query)
         for (node in directMatches) {
             if (tryClickNodeOrAncestor(node)) return true
         }
 
-        // 2. Fuzzy case-insensitive tree scan across text, contentDescription, hintText, resourceId
         val allNodes = mutableListOf<AccessibilityNodeInfo>()
         collectAllNodes(root, allNodes, depth = 0)
         val qLower = query.lowercase()
@@ -133,6 +177,100 @@ class UltronAccessibilityService : AccessibilityService() {
         if (containsCandidate != null && tryClickNodeOrAncestor(containsCandidate)) return true
 
         return false
+    }
+
+    fun longPressElementByText(targetText: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val query = targetText.trim().lowercase()
+        if (query.isBlank()) return false
+        val allNodes = mutableListOf<AccessibilityNodeInfo>()
+        collectAllNodes(root, allNodes, depth = 0)
+        val target = allNodes.firstOrNull { node ->
+            extractNodeLabels(node).any { it.lowercase().contains(query) }
+        } ?: return false
+        var cur: AccessibilityNodeInfo? = target
+        var hops = 0
+        while (cur != null && hops < 8) {
+            if (cur.isLongClickable && cur.isEnabled) {
+                if (cur.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return true
+            }
+            cur = cur.parent
+            hops++
+        }
+        return false
+    }
+
+    fun dispatchTapCoordinates(x: Float, y: Float): Boolean {
+        val path = Path().apply { moveTo(x, y) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 65L)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    fun dispatchDragAndDrop(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Long = 480L): Boolean {
+        val path = Path().apply {
+            moveTo(fromX, fromY)
+            lineTo(toX, toY)
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(180L, 1400L))
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    fun dispatchSwipeGesture(direction: String): Boolean {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat().coerceAtLeast(360f)
+        val h = dm.heightPixels.toFloat().coerceAtLeast(640f)
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val (sx, sy, ex, ey) = when (direction.uppercase()) {
+            "DOWN" -> listOf(cx, h * 0.72f, cx, h * 0.28f)
+            "UP" -> listOf(cx, h * 0.28f, cx, h * 0.72f)
+            "LEFT" -> listOf(w * 0.80f, cy, w * 0.20f, cy)
+            "RIGHT" -> listOf(w * 0.20f, cy, w * 0.80f, cy)
+            else -> listOf(cx, h * 0.72f, cx, h * 0.28f)
+        }
+        return dispatchDragAndDrop(sx, sy, ex, ey, durationMs = 280L)
+    }
+
+    fun performLikeUnlikeOnActiveScreen(unlike: Boolean): Pair<Boolean, String> {
+        val snapBefore = captureActiveScreen()
+        val keywords = if (unlike) {
+            listOf("liked", "unlike", "remove like")
+        } else {
+            listOf("like", "love", "heart", "thumbs up")
+        }
+        val root = rootInActiveWindow ?: return false to "Accessibility root window is not active."
+        val allNodes = mutableListOf<AccessibilityNodeInfo>()
+        collectAllNodes(root, allNodes, depth = 0)
+
+        val candidate = allNodes.firstOrNull { node ->
+            val labels = extractNodeLabels(node).map { it.lowercase() }
+            val matchesKeyword = labels.any { lbl -> keywords.any { kw -> lbl == kw || lbl.startsWith("$kw ") || lbl.contains(kw) } }
+            val stateOk = if (unlike) {
+                node.isChecked || labels.any { it.contains("liked") || it.contains("unlike") }
+            } else {
+                !node.isChecked && labels.none { it.contains("liked") && !it.contains("not liked") }
+            }
+            matchesKeyword && stateOk && (node.isClickable || node.parent?.isClickable == true)
+        } ?: return false to if (unlike) {
+            "No already-liked button detected on ${snapBefore.activePackage.ifBlank { "current screen" }}."
+        } else {
+            "No Like button detected on ${snapBefore.activePackage.ifBlank { "current screen" }}."
+        }
+
+        val clicked = tryClickNodeOrAncestor(candidate)
+        if (!clicked) return false to "Found target button but OS rejected Accessibility click."
+
+        val snapAfter = captureActiveScreen()
+        val beforeCheckedCount = snapBefore.elements.count { it.isChecked }
+        val afterCheckedCount = snapAfter.elements.count { it.isChecked }
+        val textChanged = snapBefore.visibleTextSummary != snapAfter.visibleTextSummary || beforeCheckedCount != afterCheckedCount
+        return true to if (textChanged) {
+            "Verified UI state updated (${if (unlike) "Unliked" else "Liked"}) in ${snapAfter.activePackage}."
+        } else {
+            "Clicked ${if (unlike) "Unlike" else "Like"} control in ${snapAfter.activePackage}; verify visual state on screen."
+        }
     }
 
     private fun tryClickNodeOrAncestor(start: AccessibilityNodeInfo?): Boolean {
@@ -165,7 +303,9 @@ class UltronAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return false
         val scrollables = mutableListOf<AccessibilityNodeInfo>()
         collectScrollables(root, scrollables, depth = 0)
-        if (scrollables.isEmpty()) return false
+        if (scrollables.isEmpty()) {
+            return dispatchSwipeGesture(direction)
+        }
 
         val dir = direction.uppercase()
         val actionId = when (dir) {
@@ -185,7 +325,7 @@ class UltronAccessibilityService : AccessibilityService() {
             if (actionId in supportedIds && node.performAction(actionId)) return true
             if (node.performAction(legacyFallback)) return true
         }
-        return false
+        return dispatchSwipeGesture(direction)
     }
 
     fun scrollForward(): Boolean = scrollDirection("DOWN")
@@ -259,6 +399,14 @@ class UltronAccessibilityService : AccessibilityService() {
 
         fun refreshSnapshot(): ScreenSnapshot? = instance?.captureActiveScreen()
         fun performClickText(label: String): Boolean = instance?.clickElementByText(label) ?: false
+        fun performLongPressText(label: String): Boolean = instance?.longPressElementByText(label) ?: false
+        fun performTapAt(x: Float, y: Float): Boolean = instance?.dispatchTapCoordinates(x, y) ?: false
+        fun performGestureSwipe(direction: String): Boolean = instance?.dispatchSwipeGesture(direction) ?: false
+        fun performDragAndDrop(fromX: Float, fromY: Float, toX: Float, toY: Float): Boolean =
+            instance?.dispatchDragAndDrop(fromX, fromY, toX, toY) ?: false
+        fun performLikeUnlike(unlike: Boolean = false): Pair<Boolean, String> =
+            instance?.performLikeUnlikeOnActiveScreen(unlike)
+                ?: (false to "ULTRON Accessibility Service is not enabled.")
         fun performScroll(forward: Boolean = true): Boolean =
             instance?.scrollDirection(if (forward) "DOWN" else "UP") ?: false
         fun performScrollDirection(direction: String): Boolean =

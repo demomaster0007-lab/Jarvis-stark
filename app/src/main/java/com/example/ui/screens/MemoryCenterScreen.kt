@@ -193,30 +193,51 @@ fun MemoryCenterScreen(
                     }
 
                     Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        leadingIcon = { Icon(Icons.Default.Search, null, tint = JarvisCyan) },
-                        placeholder = { Text("Search memories...", color = JarvisTextMuted) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("memory_search_input"),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = JarvisCyan,
-                            unfocusedBorderColor = JarvisBorderSubtle,
-                            focusedTextColor = JarvisArcWhite,
-                            unfocusedTextColor = JarvisTextPrimary
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = search,
+                            onValueChange = { search = it },
+                            leadingIcon = { Icon(Icons.Default.Search, null, tint = JarvisCyan) },
+                            placeholder = { Text("Semantic search across 10 categories...", color = JarvisTextMuted) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("memory_search_input"),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = JarvisCyan,
+                                unfocusedBorderColor = JarvisBorderSubtle,
+                                focusedTextColor = JarvisArcWhite,
+                                unfocusedTextColor = JarvisTextPrimary
+                            )
                         )
-                    )
+                        Surface(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clickable { viewModel.consolidateAndPruneMemories() }
+                                .testTag("consolidate_memories_btn"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = JarvisCyan.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, JarvisBorderBright)
+                        ) {
+                            Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                Text("DEDUPE", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
-                    val filtered = memories.filter {
-                        search.isBlank() ||
-                            it.keyLabel.contains(search, true) ||
-                            it.value.contains(search, true) ||
-                            it.category.contains(search, true)
+                    val searchTokens = com.example.engine.UltronMemoryEngine.expandWithSynonyms(
+                        com.example.engine.UltronMemoryEngine.tokenize(search)
+                    )
+                    val filtered = memories.filter { mem ->
+                        if (search.isBlank()) return@filter true
+                        val hay = "${mem.category} ${mem.keyLabel} ${mem.value}".lowercase()
+                        hay.contains(search.trim(), true) || searchTokens.any { tok -> tok in hay }
                     }
                     if (filtered.isEmpty()) {
                         HudGlassCard(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
-                            Text("No archived memories yet. Tap + or tell Ultron \"Remember my name is ...\" to store facts.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextSecondary)
+                            Text("No archived memories yet. Tap + or tell Ultron \"Remember my name is ...\" to store facts across 10 categories.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextSecondary)
                         }
                     } else {
                         LazyVerticalGrid(
@@ -227,10 +248,17 @@ fun MemoryCenterScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             gridItems(filtered, key = { it.id }) { mem ->
+                                val pLabel = when (mem.priority) {
+                                    3 -> "PINNED"
+                                    2 -> "HIGH"
+                                    0 -> "LOW"
+                                    else -> "NORMAL"
+                                }
+                                val ttlNote = mem.expiresAt?.let { " • TTL" } ?: ""
                                 HudGlassCard(modifier = Modifier.fillMaxWidth()) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text("${mem.category.uppercase()} • ${mem.keyLabel}", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                                            Text("${mem.category.uppercase()} • $pLabel$ttlNote • ${mem.keyLabel}", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
                                             Spacer(Modifier.height(2.dp))
                                             Text(mem.value, style = MaterialTheme.typography.bodyLarge, color = JarvisArcWhite)
                                         }
@@ -376,25 +404,57 @@ fun MemoryCenterScreen(
     }
 
     if (showAddMemory) {
-        var cat by remember { mutableStateOf("Preference") }
+        var cat by remember { mutableStateOf("Preferences") }
         var key by remember { mutableStateOf("") }
         var value by remember { mutableStateOf("") }
+        var priority by remember { mutableIntStateOf(1) }
+        var ttlDays by remember { mutableStateOf("0") }
         AlertDialog(
             onDismissRequest = { showAddMemory = false },
-            title = { Text("Add Long-Term Memory") },
+            title = { Text("Add Long-Term Memory (Secret-Guarded)") },
             text = {
                 Column(
-                    modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text(
+                        "Categories: ${com.example.engine.UltronMemoryEngine.CATEGORIES.joinToString(", ")}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = JarvisTextMuted
+                    )
                     OutlinedTextField(value = cat, onValueChange = { cat = it }, label = { Text("Category") }, singleLine = true)
-                    OutlinedTextField(value = key, onValueChange = { key = it }, label = { Text("Key (e.g. Name)") }, singleLine = true)
+                    OutlinedTextField(value = key, onValueChange = { key = it }, label = { Text("Key (e.g. Workspace)") }, singleLine = true)
                     OutlinedTextField(value = value, onValueChange = { value = it }, label = { Text("Value") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0 to "Low", 1 to "Norm", 2 to "High", 3 to "Pin").forEach { (pVal, lbl) ->
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable { priority = pVal },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (priority == pVal) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
+                                border = BorderStroke(1.dp, if (priority == pVal) JarvisBorderBright else JarvisBorderSubtle)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(lbl, style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = ttlDays,
+                        onValueChange = { ttlDays = it },
+                        label = { Text("Expire after days (0 = permanent)") },
+                        singleLine = true
+                    )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.addMemory(cat, key, value)
+                    val days = ttlDays.toLongOrNull() ?: 0L
+                    val ttlMs = if (days > 0L) days * 86_400_000L else null
+                    viewModel.addMemory(cat, key, value, priority = priority, ttlMillis = ttlMs)
                     showAddMemory = false
                 }) { Text("SAVE", color = JarvisCyan) }
             },

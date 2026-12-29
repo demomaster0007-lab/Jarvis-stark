@@ -109,6 +109,7 @@ import com.example.ui.theme.LocalUltronMotionConfig
 import com.example.ui.theme.UltronAnimationIntensity
 import com.example.ui.theme.UltronMotionConfig
 import com.example.ui.screens.AiChatScreen
+import com.example.ui.screens.ApiAccountsScreen
 import com.example.ui.screens.AppLauncherScreen
 import com.example.ui.screens.AssistantToolsScreen
 import com.example.ui.screens.AutomationScreen
@@ -548,7 +549,16 @@ fun JarvisRootApp(
                                 VisionScreen(viewModel = viewModel)
                             }
                             composable("system") {
-                                SystemMonitorScreen(viewModel = viewModel)
+                                SystemMonitorScreen(
+                                    viewModel = viewModel,
+                                    onOpenApiHub = { navController.navigate("api_accounts") { launchSingleTop = true } }
+                                )
+                            }
+                            composable("api_accounts") {
+                                ApiAccountsScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
                             }
                             composable("deck") {
                                 CommandDeckScreen(onNavigate = ::handleRouteOrFloatingWindow)
@@ -865,6 +875,8 @@ fun JarvisRootApp(
             "Agents & Task Command Centre" to "task_manager",
             "Desktop Workspaces (Ctrl+1..4)" to "desktop_workspace",
             "Developer Studio & API Tester" to "developer_studio",
+            "ULTRON Control Center (Mode A/B/C)" to "system",
+            "API & Account Hub (OAuth 2.0 PKCE)" to "api_accounts",
             "Security & Privacy Command Centre" to "privacy"
         )
         AlertDialog(

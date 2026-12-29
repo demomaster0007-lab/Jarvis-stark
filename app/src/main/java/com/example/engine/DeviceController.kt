@@ -75,7 +75,8 @@ data class DeviceTelemetry(
     val orientationLabel: String = "Portrait",
     val isBatteryOptimizationIgnored: Boolean = false,
     val isShizukuInstalled: Boolean = false,
-    val isAccessibilityEnabled: Boolean = false
+    val isAccessibilityEnabled: Boolean = false,
+    val canDrawOverlays: Boolean = false
 )
 
 class DeviceController(private val context: Context) : SensorEventListener {
@@ -230,6 +231,9 @@ class DeviceController(private val context: Context) : SensorEventListener {
             true
         }.getOrDefault(false)
         val a11yEnabled = com.example.service.UltronAccessibilityService.isConnected.value
+        val canDrawOverlays = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+        } else true
 
         val current = _telemetry.value
         val updated = current.copy(
@@ -266,7 +270,8 @@ class DeviceController(private val context: Context) : SensorEventListener {
             locationSummary = locationSummary,
             isBatteryOptimizationIgnored = batteryIgnored,
             isShizukuInstalled = shizukuInstalled,
-            isAccessibilityEnabled = a11yEnabled
+            isAccessibilityEnabled = a11yEnabled,
+            canDrawOverlays = canDrawOverlays
         )
         _telemetry.value = updated
         return updated

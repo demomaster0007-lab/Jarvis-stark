@@ -31,9 +31,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         KnowledgeItemEntity::class,
         ClipboardSnippetEntity::class,
         AutomationLogEntity::class,
-        ResearchEntryEntity::class
+        ResearchEntryEntity::class,
+        OAuthConnectionEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -57,6 +58,7 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun clipboardSnippetDao(): ClipboardSnippetDao
     abstract fun automationLogDao(): AutomationLogDao
     abstract fun researchEntryDao(): ResearchEntryDao
+    abstract fun oAuthConnectionDao(): OAuthConnectionDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -262,6 +264,30 @@ abstract class JarvisDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE memories ADD COLUMN priority INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE memories ADD COLUMN expiresAt INTEGER")
+                db.execSQL("ALTER TABLE memories ADD COLUMN accessCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE memories ADD COLUMN lastAccessedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS oauth_connections (
+                        providerId TEXT NOT NULL PRIMARY KEY,
+                        displayName TEXT NOT NULL,
+                        accountEmail TEXT NOT NULL,
+                        scopes TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        connectedAt INTEGER NOT NULL,
+                        expiresAt INTEGER NOT NULL,
+                        lastVerifiedAt INTEGER NOT NULL,
+                        lastError TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: JarvisDatabase? = null
 
@@ -272,7 +298,7 @@ abstract class JarvisDatabase : RoomDatabase() {
                     JarvisDatabase::class.java,
                     "jarvis_core.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()
                     .also { instance = it }

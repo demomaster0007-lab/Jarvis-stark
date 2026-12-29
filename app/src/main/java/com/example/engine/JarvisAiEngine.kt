@@ -18,10 +18,19 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 private const val TAG = "JarvisAiEngine"
 private const val PRIMARY_TIMEOUT_MS = 12_000L
@@ -46,6 +55,13 @@ data class ParsedJarvisAction(
     val payload: String
 )
 
+data class SecondaryAiProviderConfig(
+    val providerType: String = "GEMINI_FIREBASE", // "GEMINI_FIREBASE" | "OPENAI_COMPATIBLE" | "OLLAMA_LOCAL"
+    val endpointUrl: String = "",
+    val modelName: String = "",
+    val apiKey: String = ""
+)
+
 data class JarvisAiResponse(
     val cleanText: String,
     val actions: List<ParsedJarvisAction>,
@@ -55,6 +71,14 @@ data class JarvisAiResponse(
 )
 
 class JarvisAiEngine {
+
+    private val externalHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(24, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val pingPrimaryModel by lazy {
         createGenerativeModel(MODEL_HYDROGEN, ThinkingLevel.LOW, null)
@@ -229,6 +253,7 @@ class JarvisAiEngine {
         liveContext: String? = null,
         agentRole: UltronAgentRole = UltronAgentRole.MAIN,
         reasoningAddendum: String? = null,
+        secondaryProvider: SecondaryAiProviderConfig? = null,
         onPartialText: (String) -> Unit
     ): JarvisAiResponse {
         val started = System.currentTimeMillis()
@@ -254,6 +279,37 @@ class JarvisAiEngine {
         var promptTok = 0
         var outputTok = 0
         val effectiveModel = MultiAgentOrchestrator.recommendModel(userMessage, preferredModel, agentRole)
+
+        val preferExternal = secondaryProvider != null &&
+            secondaryProvider.providerType != "GEMINI_FIREBASE" &&
+            secondaryProvider.endpointUrl.isNotBlank()
+
+        if (preferExternal && secondaryProvider != null) {
+            val externalAttempt = runCatching {
+                callOpenAiCompatibleEndpoint(
+                    config = secondaryProvider,
+                    systemPrompt = "You are ULTRON (${agentRole.displayName}). Address the user as $addressTitle. $telemetrySummary",
+                    historyMessages = historyMessages.takeLast(6),
+                    userMessage = userMessage
+                )
+            }
+            if (externalAttempt.isSuccess) {
+                val raw = externalAttempt.getOrThrow()
+                val visible = stripActionTags(raw)
+                onPartialText(visible)
+                val latency = (System.currentTimeMillis() - started).coerceAtLeast(1L)
+                val usedLabel = "${secondaryProvider.providerType}:${secondaryProvider.modelName.ifBlank { "custom" }}"
+                MultiAgentOrchestrator.recordRequest(usedLabel, agentRole, latency)
+                return JarvisAiResponse(
+                    cleanText = visible,
+                    actions = extractActions(raw),
+                    modelUsed = usedLabel,
+                    agentUsed = agentRole,
+                    latencyMs = latency
+                )
+            }
+            Log.w(TAG, "Preferred external AI endpoint failed; falling back to Firebase AI Logic Gemini", externalAttempt.exceptionOrNull())
+        }
 
         try {
             val (raw, usedModel) = runWithFallback(effectiveModel, sys) { model, used ->
@@ -295,9 +351,77 @@ class JarvisAiEngine {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (!preferExternal && secondaryProvider != null && secondaryProvider.endpointUrl.isNotBlank()) {
+                val fallbackExternal = runCatching {
+                    callOpenAiCompatibleEndpoint(
+                        config = secondaryProvider,
+                        systemPrompt = "You are ULTRON (${agentRole.displayName}). Address the user as $addressTitle.",
+                        historyMessages = historyMessages.takeLast(6),
+                        userMessage = userMessage
+                    )
+                }
+                if (fallbackExternal.isSuccess) {
+                    val raw = fallbackExternal.getOrThrow()
+                    val visible = stripActionTags(raw)
+                    onPartialText(visible)
+                    val latency = (System.currentTimeMillis() - started).coerceAtLeast(1L)
+                    return JarvisAiResponse(
+                        cleanText = visible,
+                        actions = extractActions(raw),
+                        modelUsed = "failover:${secondaryProvider.modelName.ifBlank { "custom" }}",
+                        agentUsed = agentRole,
+                        latencyMs = latency
+                    )
+                }
+            }
             val latency = (System.currentTimeMillis() - started).coerceAtLeast(1L)
             MultiAgentOrchestrator.recordRequest(effectiveModel, agentRole, latency, failed = true)
             throw e
+        }
+    }
+
+    private suspend fun callOpenAiCompatibleEndpoint(
+        config: SecondaryAiProviderConfig,
+        systemPrompt: String,
+        historyMessages: List<MessageEntity>,
+        userMessage: String
+    ): String = withContext(Dispatchers.IO) {
+        val base = config.endpointUrl.trim().trimEnd('/')
+        val fullUrl = when {
+            base.endsWith("/chat/completions") || base.endsWith("/api/chat") -> base
+            config.providerType == "OLLAMA_LOCAL" -> "$base/v1/chat/completions"
+            else -> "$base/v1/chat/completions"
+        }
+        val messagesJson = JSONArray().apply {
+            put(JSONObject().put("role", "system").put("content", systemPrompt))
+            historyMessages.forEach { msg ->
+                val role = if (msg.role == "model") "assistant" else "user"
+                put(JSONObject().put("role", role).put("content", msg.content))
+            }
+            put(JSONObject().put("role", "user").put("content", userMessage))
+        }
+        val payload = JSONObject().apply {
+            put("model", config.modelName.ifBlank { if (config.providerType == "OLLAMA_LOCAL") "llama3.1" else "gpt-4o-mini" })
+            put("messages", messagesJson)
+            put("stream", false)
+        }
+        val reqBuilder = Request.Builder()
+            .url(fullUrl)
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+        if (config.apiKey.isNotBlank()) {
+            reqBuilder.addHeader("Authorization", "Bearer ${config.apiKey}")
+        }
+        externalHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("External AI HTTP ${resp.code}: ${body.take(180)}")
+            val json = JSONObject(body)
+            val content = json.optJSONArray("choices")
+                ?.optJSONObject(0)
+                ?.optJSONObject("message")
+                ?.optString("content")
+                .orEmpty()
+            content.ifBlank { json.optJSONObject("message")?.optString("content").orEmpty() }
+                .ifBlank { error("External AI returned an empty response.") }
         }
     }
 

@@ -141,6 +141,16 @@ import com.example.engine.AutomationConditionEvaluator
 import com.example.engine.EqualizerState
 import com.example.engine.ResultSortMode
 import com.example.engine.SubtitleCue
+import com.example.data.local.OAuthConnectionEntity
+import com.example.engine.MemorySaveOutcome
+import com.example.engine.SecondaryAiProviderConfig
+import com.example.engine.SystemBridgeReport
+import com.example.engine.UltronApiIntegrationHub
+import com.example.engine.UltronAutonomousAgentLoop
+import com.example.engine.UltronMemoryEngine
+import com.example.engine.UltronOperatingMode
+import com.example.engine.UltronSecretSanitizer
+import com.example.engine.UltronSecureVault
 import kotlinx.coroutines.Job
 import java.util.UUID
 
@@ -308,6 +318,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     val apiProbeBusy: StateFlow<Boolean> = expansion.apiProbeBusy
     val apiProbeResult: StateFlow<ApiProbeResult?> = expansion.apiProbeResult
     val knowledgeAiBusy: StateFlow<Boolean> = expansion.knowledgeAiBusy
+    val oauthConnections: StateFlow<List<OAuthConnectionEntity>> = expansion.oauthConnections
+    val systemBridgeReport: StateFlow<SystemBridgeReport> = expansion.systemBridgeReport
+    val oauthBusy: StateFlow<Boolean> = expansion.oauthBusy
+    val lastApiOutput: StateFlow<String> = expansion.lastApiOutput
+    val secureVault: UltronSecureVault get() = expansion.secureVault
+    val apiHub: UltronApiIntegrationHub get() = expansion.apiHub
     val knowledgeAiOutput: StateFlow<String> = expansion.knowledgeAiOutput
     val researchBusy: StateFlow<Boolean> = expansion.researchBusy
     val researchCompareText: StateFlow<String> = expansion.researchCompareText
@@ -1192,6 +1208,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     riskAssessment = risk
                 )
 
+                val secondaryProvider = if (currentSettings.externalAiEndpoint.isNotBlank()) {
+                    SecondaryAiProviderConfig(
+                        providerType = currentSettings.externalAiProviderType,
+                        endpointUrl = currentSettings.externalAiEndpoint,
+                        modelName = currentSettings.externalAiModel,
+                        apiKey = expansion.secureVault.getSecret(UltronSecureVault.KEY_EXTERNAL_AI_API_KEY).orEmpty()
+                    )
+                } else null
+
                 val response = aiEngine.chatStream(
                     preferredModel = currentSettings.preferredModel,
                     addressTitle = currentSettings.preferredAddressTitle,
@@ -1203,6 +1228,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     liveContext = liveContext,
                     agentRole = selectedAgent,
                     reasoningAddendum = reasoningAddendum,
+                    secondaryProvider = secondaryProvider,
                     onPartialText = { partial ->
                         _streamingReply.value = partial
                         if (firstMs == 0L) firstMs = System.currentTimeMillis() - started
@@ -1720,6 +1746,66 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             }
             is LocalNativeCommand.AppSearchWorkflow -> {
                 executeAppSearchWorkflow(parsed.appTarget, parsed.query, parsed.openResult, addressTitle)
+            }
+            is LocalNativeCommand.CompoundFileRenameAndPlay -> {
+                val safList = _safFolderUri.value?.let { listOf(Uri.parse(it)) } ?: emptyList()
+                val report = UltronAutonomousAgentLoop.executeCompoundFileRenameAndPlay(
+                    context = appContext,
+                    fileManager = fileEngine,
+                    safGrantedTreeUris = safList,
+                    searchQuery = parsed.searchQuery,
+                    requestedNewName = parsed.newName,
+                    mediaHint = parsed.mediaHint,
+                    taskLogDao = db.taskLogDao(),
+                    onPlayFile = { item ->
+                        val track = MediaTrackEntity(
+                            id = item.id,
+                            title = item.name,
+                            artist = if (item.isInVault) "ULTRON Vault" else "Device SAF",
+                            sourceType = if (item.isInVault) "VAULT" else "SAF",
+                            mediaKind = if (item.category == "AUDIO") "AUDIO" else "VIDEO",
+                            uriString = item.uriString,
+                            isSaved = true
+                        )
+                        withContext(Dispatchers.Main) {
+                            playTrack(track)
+                        }
+                        true
+                    }
+                )
+                refreshVaultFiles()
+                report.blackboard.renamedFile?.let { renamed ->
+                    _selectedManagedFile.value = renamed
+                }
+                if (report.overallSuccess) {
+                    report.finalSummary to "WORKFLOW VERIFIED"
+                } else {
+                    report.finalSummary to "WORKFLOW BLOCKED"
+                }
+            }
+            is LocalNativeCommand.SocialPostInteraction -> {
+                val report = UltronAutonomousAgentLoop.executeSocialInteractionVerified(
+                    unlike = parsed.action == "UNLIKE",
+                    appHint = parsed.appHint,
+                    appLauncher = appLauncher,
+                    taskLogDao = db.taskLogDao()
+                )
+                report.finalSummary to if (report.overallSuccess) "UI ${parsed.action}" else "UI BLOCKED"
+            }
+            is LocalNativeCommand.OpenNavigationDirections -> {
+                val ok = appLauncher.openMapsNavigation(parsed.destination)
+                if (ok) "Opening turn-by-turn directions to ${parsed.destination}, $addressTitle." to "MAPS ROUTE"
+                else "Unable to open Maps navigation for ${parsed.destination}, $addressTitle." to "MAPS ERROR"
+            }
+            is LocalNativeCommand.LongPressUiElement -> {
+                if (!UltronAccessibilityService.isConnected.value) {
+                    appLauncher.openAccessibilitySettings()
+                    "Long-pressing screen items requires ULTRON Accessibility Service. Opening settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                } else if (UltronAccessibilityService.performLongPressText(parsed.label)) {
+                    "Long-pressed ${parsed.label}, $addressTitle." to "LONG PRESS"
+                } else {
+                    "Could not find long-pressable item \"${parsed.label}\" on screen, $addressTitle." to "NOT FOUND"
+                }
             }
             is LocalNativeCommand.OpenApp -> {
                 val matched = withContext(Dispatchers.IO) { appLauncher.findBestMatch(parsed.target) }
@@ -2326,16 +2412,32 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---- Memory / Notes / Reminders ----
 
-    fun addMemory(category: String, keyLabel: String, value: String) {
+    fun addMemory(category: String, keyLabel: String, value: String, priority: Int = 1, ttlMillis: Long? = null) {
         if (keyLabel.isBlank() || value.isBlank()) return
         viewModelScope.launch {
-            db.memoryDao().insert(MemoryEntity(category = category, keyLabel = keyLabel.trim(), value = value.trim()))
-            showBanner("Memory archived.")
+            when (val outcome = UltronMemoryEngine.saveMemoryChecked(db.memoryDao(), category, keyLabel, value, priority, ttlMillis)) {
+                is MemorySaveOutcome.Inserted -> showBanner("Memory archived (${outcome.entity.category}).")
+                is MemorySaveOutcome.MergedDuplicate -> showBanner("Merged with existing memory '${outcome.entity.keyLabel}'.")
+                is MemorySaveOutcome.RejectedSensitive -> showBanner(outcome.reason)
+            }
+        }
+    }
+
+    fun consolidateAndPruneMemories() {
+        viewModelScope.launch {
+            val (expired, merged) = UltronMemoryEngine.pruneAndConsolidate(db.memoryDao())
+            showBanner("Memory maintenance: removed $expired expired, merged $merged duplicate(s).")
         }
     }
 
     fun updateMemory(memory: MemoryEntity) {
-        viewModelScope.launch { db.memoryDao().update(memory.copy(updatedAt = System.currentTimeMillis())) }
+        viewModelScope.launch {
+            if (UltronSecretSanitizer.containsSensitiveSecret("${memory.keyLabel} ${memory.value}")) {
+                showBanner("Blocked storing plaintext password, OTP, or token inside Memory.")
+                return@launch
+            }
+            db.memoryDao().update(memory.copy(updatedAt = System.currentTimeMillis()))
+        }
     }
 
     fun deleteMemory(memory: MemoryEntity) {
@@ -2348,6 +2450,22 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             showBanner("All long-term memories deleted.")
         }
     }
+
+    fun refreshSystemBridgeReport() = expansion.refreshSystemBridgeReport()
+    fun setOperatingMode(mode: UltronOperatingMode, confirmRoot: Boolean = false) =
+        expansion.setOperatingMode(mode, confirmRoot)
+    fun runControlledRootProbe(command: String) = expansion.runControlledRootProbe(command)
+    fun startGoogleOAuthPkce(clientId: String) = expansion.startGoogleOAuthPkce(clientId)
+    fun saveDirectApiConnection(providerId: String, displayName: String, accountLabel: String, scopes: String, token: String) =
+        expansion.saveDirectApiConnection(providerId, displayName, accountLabel, scopes, token)
+    fun saveExternalAiProviderConfig(providerType: String, endpointUrl: String, modelName: String, apiKey: String) =
+        expansion.saveExternalAiProviderConfig(providerType, endpointUrl, modelName, apiKey)
+    fun verifyOAuthConnection(providerId: String) = expansion.verifyOAuthConnection(providerId)
+    fun disconnectOAuthProvider(providerId: String) = expansion.disconnectOAuthProvider(providerId)
+    fun fetchGoogleCalendarSample() = expansion.fetchGoogleCalendarSample()
+    fun fetchGoogleDriveSample() = expansion.fetchGoogleDriveSample()
+    fun syncEncryptedMemoriesToDrive(passphrase: String = "ultron-key") = expansion.syncEncryptedMemoriesToDrive(passphrase)
+    fun fetchOpenMeteoWeather(city: String) = expansion.fetchOpenMeteoWeather(city)
 
     fun addNote(kind: String, title: String, details: String = "", delayMinutes: Long? = null) {
         if (title.isBlank()) return
