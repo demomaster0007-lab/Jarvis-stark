@@ -36,6 +36,10 @@ data class AudioPlaybackUiState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val volume: Float = 1f,
+    val playbackSpeed: Float = 1f,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val eqPresetName: String = "Normal",
     val errorMessage: String? = null
 )
 
@@ -50,6 +54,8 @@ data class VideoPlaybackUiState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val volume: Float = 1f,
+    val playbackSpeed: Float = 1f,
+    val aspectMode: String = "FIT", // "FIT" | "FILL" | "ZOOM"
     val errorMessage: String? = null
 )
 
@@ -256,6 +262,77 @@ class UltronMediaPlayerManager(
         }
     }
 
+    fun seekAudioBy(deltaMs: Long) {
+        mainHandler.post {
+            val p = audioPlayer ?: return@post
+            val target = (p.currentPosition + deltaMs).coerceAtLeast(0L)
+            val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET }
+            p.seekTo(if (dur != null) target.coerceAtMost(dur) else target)
+            syncAudioTimeline()
+        }
+    }
+
+    fun cycleAudioSpeed(): Float {
+        val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        val cur = _audioState.value.playbackSpeed
+        val next = speeds[(speeds.indexOfFirst { it == cur } + 1) % speeds.size]
+        mainHandler.post {
+            audioPlayer?.setPlaybackSpeed(next)
+            _audioState.value = _audioState.value.copy(playbackSpeed = next)
+        }
+        return next
+    }
+
+    fun toggleShuffle(): Boolean {
+        val next = !_audioState.value.shuffleEnabled
+        mainHandler.post {
+            audioPlayer?.shuffleModeEnabled = next
+            _audioState.value = _audioState.value.copy(shuffleEnabled = next)
+        }
+        return next
+    }
+
+    fun cycleRepeatMode(): Int {
+        val next = when (_audioState.value.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        mainHandler.post {
+            audioPlayer?.repeatMode = next
+            _audioState.value = _audioState.value.copy(repeatMode = next)
+        }
+        return next
+    }
+
+    fun cycleEqualizerPreset(): String {
+        val presets = listOf("Normal", "Bass Boost", "Vocal", "Night")
+        val cur = _audioState.value.eqPresetName
+        val next = presets[(presets.indexOf(cur) + 1) % presets.size]
+        _audioState.value = _audioState.value.copy(eqPresetName = next)
+        runCatching {
+            val sessionId = (audioPlayer as? ExoPlayer)?.audioSessionId ?: return@runCatching
+            if (sessionId > 0) {
+                val eq = android.media.audiofx.Equalizer(0, sessionId)
+                eq.enabled = true
+                val range = eq.bandLevelRange
+                val lo = range[0]
+                val hi = range[1]
+                val bands = eq.numberOfBands
+                for (b in 0 until bands) {
+                    val level: Short = when (next) {
+                        "Bass Boost" -> if (b <= 1) (hi * 0.7f).toInt().toShort() else 0
+                        "Vocal" -> if (b in 1..(bands - 2)) (hi * 0.5f).toInt().toShort() else (lo * 0.15f).toInt().toShort()
+                        "Night" -> if (b == 0) (hi * 0.35f).toInt().toShort() else (lo * 0.25f).toInt().toShort()
+                        else -> 0
+                    }
+                    eq.setBandLevel(b.toShort(), level)
+                }
+            }
+        }
+        return next
+    }
+
     fun playVideoResult(
         video: VideoSearchResult,
         queue: List<VideoSearchResult> = _videoState.value.videoQueue
@@ -384,6 +461,34 @@ class UltronMediaPlayerManager(
             videoExoPlayer?.volume = v
             _videoState.value = _videoState.value.copy(volume = v)
         }
+    }
+
+    fun seekVideoBy(deltaMs: Long) {
+        mainHandler.post {
+            val p = videoExoPlayer ?: return@post
+            val target = (p.currentPosition + deltaMs).coerceAtLeast(0L)
+            val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET }
+            p.seekTo(if (dur != null) target.coerceAtMost(dur) else target)
+            syncVideoTimeline()
+        }
+    }
+
+    fun cycleVideoSpeed(): Float {
+        val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        val cur = _videoState.value.playbackSpeed
+        val next = speeds[(speeds.indexOfFirst { it == cur } + 1) % speeds.size]
+        mainHandler.post {
+            videoExoPlayer?.setPlaybackSpeed(next)
+            _videoState.value = _videoState.value.copy(playbackSpeed = next)
+        }
+        return next
+    }
+
+    fun cycleVideoAspectMode(): String {
+        val modes = listOf("FIT", "FILL", "ZOOM")
+        val next = modes[(modes.indexOf(_videoState.value.aspectMode) + 1) % modes.size]
+        _videoState.value = _videoState.value.copy(aspectMode = next)
+        return next
     }
 
     fun stopVideo() {

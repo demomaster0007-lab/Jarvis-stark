@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.engine.VoiceCoreState
 import com.example.ui.theme.JarvisArcWhite
@@ -106,36 +108,47 @@ fun HudBackdrop(
             .background(JarvisVoid)
     ) {
         if (visualEffects != "MINIMAL") {
-            Image(
-                painter = painterResource(id = R.drawable.jarvis_hud_backdrop_1797771686090),
+            val previewPainter = if (LocalInspectionMode.current) {
+                painterResource(id = R.drawable.img_ultron_cockpit_bg_1798528984419)
+            } else null
+            AsyncImage(
+                model = R.drawable.img_ultron_cockpit_bg_1798528984419,
                 contentDescription = null,
+                placeholder = previewPainter,
+                error = previewPainter,
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(if (visualEffects == "FULL") 0.34f else 0.18f),
+                    .alpha(if (visualEffects == "FULL") 0.62f else 0.34f),
                 contentScale = ContentScale.Crop
             )
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val center = Offset(size.width / 2f, size.height * 0.28f)
+                val center = Offset(size.width / 2f, size.height * 0.34f)
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             JarvisCyan.copy(alpha = 0.14f),
-                            UltronCrimson.copy(alpha = 0.045f),
-                            JarvisVoid.copy(alpha = 0.58f),
-                            JarvisVoid.copy(alpha = 0.94f)
+                            UltronCrimson.copy(alpha = 0.04f),
+                            JarvisVoid.copy(alpha = 0.42f),
+                            JarvisVoid.copy(alpha = 0.86f)
                         ),
                         center = center,
-                        radius = size.maxDimension * 0.70f
+                        radius = size.maxDimension * 0.72f
                     )
                 )
-                // Futuristic metallic cockpit frame bevel at top
+                // Futuristic metallic cockpit frame bevel at top (cyan + subtle crimson edge streaks)
                 drawLine(
                     brush = Brush.horizontalGradient(
-                        listOf(Color.Transparent, JarvisCyan.copy(alpha = 0.35f), UltronCrimson.copy(alpha = 0.25f), JarvisCyan.copy(alpha = 0.35f), Color.Transparent)
+                        listOf(
+                            UltronCrimson.copy(alpha = 0.55f),
+                            JarvisCyan.copy(alpha = 0.70f),
+                            JarvisCyan.copy(alpha = 0.25f),
+                            JarvisCyan.copy(alpha = 0.70f),
+                            UltronCrimson.copy(alpha = 0.55f)
+                        )
                     ),
-                    start = Offset(16.dp.toPx(), 2.dp.toPx()),
-                    end = Offset(size.width - 16.dp.toPx(), 2.dp.toPx()),
-                    strokeWidth = 1.4.dp.toPx()
+                    start = Offset(0f, 1.5.dp.toPx()),
+                    end = Offset(size.width, 1.5.dp.toPx()),
+                    strokeWidth = 2.dp.toPx()
                 )
                 if (visualEffects == "FULL") {
                     val step = 44.dp.toPx()
@@ -470,45 +483,74 @@ fun HolographicPedestalCanvas(
         val w = size.width
         val h = size.height
         val cx = w / 2f
-        val cy = h * 0.56f
-        val levelBoost = if (isActive) 0.18f + audioLevel.coerceIn(0f, 1f) * 0.32f else 0.08f
+        val cy = h * 0.70f
+        val levelBoost = if (isActive) 0.18f + audioLevel.coerceIn(0f, 1f) * 0.32f else 0.10f
+
+        // Subtle glowing holographic cityscape silhouette rising from emitter platform
+        val barHeights = floatArrayOf(
+            0.22f, 0.42f, 0.28f, 0.56f, 0.34f, 0.72f, 0.46f, 0.85f, 0.52f, 0.94f,
+            0.60f, 0.78f, 0.44f, 0.68f, 0.36f, 0.54f, 0.26f, 0.40f, 0.20f
+        )
+        val citySpan = w * 0.62f
+        val startX = cx - citySpan / 2f
+        val slotW = citySpan / barHeights.size
+        barHeights.forEachIndexed { idx, frac ->
+            val bh = h * 0.58f * frac * (0.94f + 0.06f * shimmer)
+            val bx = startX + idx * slotW + slotW * 0.12f
+            val bw = (slotW * 0.74f).coerceAtLeast(2f)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(primaryColor.copy(alpha = 0.65f * shimmer), primaryColor.copy(alpha = 0.06f)),
+                    startY = cy - bh,
+                    endY = cy
+                ),
+                topLeft = Offset(bx, cy - bh),
+                size = Size(bw, bh)
+            )
+            drawLine(
+                color = JarvisArcWhite.copy(alpha = 0.6f * shimmer),
+                start = Offset(bx, cy - bh),
+                end = Offset(bx + bw, cy - bh),
+                strokeWidth = 1.dp.toPx()
+            )
+        }
 
         // Projection emitter glow disc
         drawOval(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    primaryColor.copy(alpha = (0.36f + levelBoost) * shimmer),
-                    accentColor.copy(alpha = 0.18f),
+                    primaryColor.copy(alpha = (0.44f + levelBoost) * shimmer),
+                    accentColor.copy(alpha = 0.22f),
                     Color.Transparent
                 ),
                 center = Offset(cx, cy),
-                radius = w * 0.44f
+                radius = w * 0.46f
             ),
-            topLeft = Offset(w * 0.06f, cy - h * 0.42f),
-            size = Size(w * 0.88f, h * 0.84f)
+            topLeft = Offset(w * 0.04f, cy - h * 0.28f),
+            size = Size(w * 0.92f, h * 0.56f)
         )
         // Outer metallic cyan ellipse ring
         drawOval(
-            color = primaryColor.copy(alpha = 0.75f * shimmer),
-            topLeft = Offset(w * 0.10f, cy - h * 0.28f),
-            size = Size(w * 0.80f, h * 0.56f),
-            style = Stroke(width = 1.8.dp.toPx())
+            color = primaryColor.copy(alpha = 0.85f * shimmer),
+            topLeft = Offset(w * 0.08f, cy - h * 0.22f),
+            size = Size(w * 0.84f, h * 0.44f),
+            style = Stroke(width = 2.dp.toPx())
         )
         // Inner crimson diagnostic arc
         drawOval(
-            color = accentColor.copy(alpha = 0.65f),
-            topLeft = Offset(w * 0.22f, cy - h * 0.18f),
-            size = Size(w * 0.56f, h * 0.36f),
-            style = Stroke(width = 1.4.dp.toPx())
+            color = accentColor.copy(alpha = 0.78f),
+            topLeft = Offset(w * 0.20f, cy - h * 0.14f),
+            size = Size(w * 0.60f, h * 0.28f),
+            style = Stroke(width = 1.5.dp.toPx())
         )
         // Horizon emitter beam line
         drawLine(
             brush = Brush.horizontalGradient(
                 listOf(Color.Transparent, primaryColor, Color.White, primaryColor, Color.Transparent)
             ),
-            start = Offset(w * 0.04f, cy),
-            end = Offset(w * 0.96f, cy),
-            strokeWidth = 1.6.dp.toPx()
+            start = Offset(w * 0.02f, cy),
+            end = Offset(w * 0.98f, cy),
+            strokeWidth = 1.8.dp.toPx()
         )
     }
 }

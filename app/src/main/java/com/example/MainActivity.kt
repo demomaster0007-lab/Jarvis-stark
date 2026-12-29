@@ -38,18 +38,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.AutoMode
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +71,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -75,6 +79,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -88,6 +93,7 @@ import com.example.service.UltronBootReceiver
 import com.example.ui.components.HudBackdrop
 import com.example.ui.components.UltronAvatarCanvas
 import com.example.ui.components.UltronFloatingDesktopOverlay
+import com.example.ui.components.UltronHexEmblemCanvas
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.AppLauncherScreen
 import com.example.ui.screens.AssistantToolsScreen
@@ -109,9 +115,13 @@ import com.example.ui.screens.TaskManagerScreen
 import com.example.ui.screens.VisionScreen
 import com.example.ui.screens.VoiceInteractionScreen
 import com.example.ui.theme.JarvisArcWhite
+import com.example.ui.theme.JarvisAmber
 import com.example.ui.theme.JarvisBorderBright
 import com.example.ui.theme.JarvisBorderSubtle
+import com.example.ui.theme.JarvisCyan
+import com.example.ui.theme.JarvisEmerald
 import com.example.ui.theme.JarvisGlassStrong
+import com.example.ui.theme.JarvisIce
 import com.example.ui.theme.JarvisObsidian
 import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTheme
@@ -201,17 +211,24 @@ private data class PrimaryNavTab(
     val icon: ImageVector
 )
 
-private val primaryTabs = listOf(
+private val leftDockTabs = listOf(
     PrimaryNavTab("core", "Home", Icons.Default.Home),
     PrimaryNavTab("chat", "Chat", Icons.AutoMirrored.Filled.Chat),
-    PrimaryNavTab("device_control", "Control", Icons.Default.Tune),
-    PrimaryNavTab("app_launcher", "Apps", Icons.Default.Apps),
-    PrimaryNavTab("file_manager", "Files", Icons.Default.FolderOpen),
-    PrimaryNavTab("automations", "Auto", Icons.Default.AutoMode),
+    PrimaryNavTab("device_control", "Control", Icons.Default.SportsEsports),
+    PrimaryNavTab("media_player", "Media", Icons.Default.PlayArrow),
+    PrimaryNavTab("file_manager", "Files", Icons.Default.FolderOpen)
+)
+
+private val rightDockTabs = listOf(
+    PrimaryNavTab("assistant_tools", "Tools", Icons.Default.Build),
+    PrimaryNavTab("automations", "Automation", Icons.Default.SmartToy),
     PrimaryNavTab("memory_center", "Memory", Icons.Default.Memory),
     PrimaryNavTab("privacy", "Security", Icons.Default.Security),
-    PrimaryNavTab("settings", "Settings", Icons.Default.Settings)
+    PrimaryNavTab("action_themes", "Themes", Icons.Default.Palette),
+    PrimaryNavTab("action_power", "Power", Icons.Default.PowerSettingsNew)
 )
+
+private val primaryTabs = leftDockTabs + rightDockTabs
 
 @Composable
 fun JarvisRootApp(
@@ -226,9 +243,15 @@ fun JarvisRootApp(
     val banner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val pendingAction by viewModel.pendingAction.collectAsStateWithLifecycle()
 
-    val primaryRoutes = remember { primaryTabs.map { it.route }.toSet() }
+    val primaryRoutes = remember {
+        setOf("core", "chat", "device_control", "file_manager", "automations", "memory_center", "privacy", "settings", "app_launcher", "assistant_tools")
+    }
     val showPrimaryNav = currentRoute in primaryRoutes
     var showBootSequence by remember { mutableStateOf(settings.cinematicStartup) }
+    var showThemesDialog by remember { mutableStateOf(false) }
+    var showPowerDialog by remember { mutableStateOf(false) }
+    val isWakeServiceRunning by viewModel.isWakeServiceRunning.collectAsStateWithLifecycle()
+    val isWakePrivacyMuted by viewModel.isWakePrivacyMuted.collectAsStateWithLifecycle()
 
     LaunchedEffect(autoArmWake) {
         if (autoArmWake) {
@@ -260,6 +283,8 @@ fun JarvisRootApp(
 
     fun handleRouteOrFloatingWindow(route: String) {
         when (route) {
+            "action_themes" -> showThemesDialog = true
+            "action_power" -> showPowerDialog = true
             "music_studio" -> viewModel.openFloatingWindow(UltronFloatingWindowType.AI_MUSIC_STUDIO)
             "media_player" -> viewModel.openFloatingWindow(UltronFloatingWindowType.MEDIA_PLAYER)
             "video_player" -> viewModel.openFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
@@ -295,7 +320,7 @@ fun JarvisRootApp(
                             val selected = currentRoute == tab.route
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { navigatePrimary(tab.route) },
+                                onClick = { handleRouteOrFloatingWindow(tab.route) },
                                 icon = { Icon(tab.icon, contentDescription = tab.label, modifier = Modifier.size(20.dp)) },
                                 label = { Text(tab.label.uppercase(), style = MaterialTheme.typography.labelSmall) },
                                 modifier = Modifier.testTag("rail_nav_${tab.route}"),
@@ -318,10 +343,12 @@ fun JarvisRootApp(
                     bottomBar = {
                         if (!useRail && showPrimaryNav) {
                             UltronBottomNavDock(
-                                tabs = primaryTabs,
+                                leftTabs = leftDockTabs,
+                                rightTabs = rightDockTabs,
                                 currentRoute = currentRoute,
                                 compactLandscape = compactLandscape,
-                                onSelectTab = ::navigatePrimary
+                                onSelectTab = ::handleRouteOrFloatingWindow,
+                                onCenterClick = { navController.navigate("deck") { launchSingleTop = true } }
                             )
                         }
                     }
@@ -529,14 +556,147 @@ fun JarvisRootApp(
             }
         )
     }
+    if (showThemesDialog) {
+        AlertDialog(
+            onDismissRequest = { showThemesDialog = false },
+            containerColor = JarvisObsidian,
+            title = { Text("ULTRON HUD THEMES", color = JarvisArcWhite, style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        Triple("CYAN", "Electric Cyan (Default)", JarvisCyan),
+                        Triple("CRIMSON", "Ultron Crimson", UltronCrimson),
+                        Triple("AMBER", "Reactor Amber", JarvisAmber),
+                        Triple("EMERALD", "Tactical Emerald", JarvisEmerald)
+                    ).forEach { (id, label, color) ->
+                        val active = settings.hudTheme.equals(id, ignoreCase = true)
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clickable {
+                                    viewModel.updateSettings { it.copy(hudTheme = id) }
+                                    showThemesDialog = false
+                                }
+                                .testTag("theme_pick_$id"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) color.copy(alpha = 0.20f) else JarvisTitanium.copy(alpha = 0.6f),
+                            border = BorderStroke(1.2.dp, if (active) color else JarvisBorderSubtle)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(color)
+                                )
+                                Text(label, color = JarvisArcWhite, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                if (active) Text("ACTIVE", color = color, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showThemesDialog = false
+                    navigatePrimary("settings")
+                }) { Text("FULL SETTINGS", color = JarvisCyan) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showThemesDialog = false }) { Text("CLOSE") }
+            }
+        )
+    }
+
+    if (showPowerDialog) {
+        AlertDialog(
+            onDismissRequest = { showPowerDialog = false },
+            containerColor = JarvisObsidian,
+            title = { Text("POWER & STANDBY CONTROL", color = JarvisArcWhite, style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clickable {
+                                viewModel.setWakeServiceEnabled(!isWakeServiceRunning)
+                                showPowerDialog = false
+                            },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isWakeServiceRunning) UltronCrimson.copy(alpha = 0.16f) else JarvisEmerald.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, if (isWakeServiceRunning) UltronCrimson else JarvisEmerald)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                if (isWakeServiceRunning) "STOP ALWAYS-ON WAKE SERVICE" else "START ALWAYS-ON WAKE SERVICE",
+                                color = JarvisArcWhite,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clickable {
+                                viewModel.toggleWakePrivacyMute()
+                                showPowerDialog = false
+                            },
+                        shape = RoundedCornerShape(10.dp),
+                        color = JarvisTitanium.copy(alpha = 0.7f),
+                        border = BorderStroke(1.dp, JarvisBorderSubtle)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                if (isWakePrivacyMuted) "UNMUTE MICROPHONE" else "PRIVACY MUTE MICROPHONE",
+                                color = JarvisIce,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clickable {
+                                viewModel.stopSpeaking()
+                                viewModel.mediaManager.stopAudio()
+                                viewModel.mediaManager.stopVideo()
+                                viewModel.closeAllFloatingWindows()
+                                viewModel.showBanner("Stopped media & closed all floating windows.")
+                                showPowerDialog = false
+                            },
+                        shape = RoundedCornerShape(10.dp),
+                        color = UltronCrimson.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, UltronCrimson.copy(alpha = 0.7f))
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("STOP ALL MEDIA & CLOSE WINDOWS", color = UltronCrimson, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPowerDialog = false }) { Text("DONE", color = JarvisCyan) }
+            }
+        )
+    }
 }
 
 @Composable
 private fun UltronBottomNavDock(
-    tabs: List<PrimaryNavTab>,
+    leftTabs: List<PrimaryNavTab>,
+    rightTabs: List<PrimaryNavTab>,
     currentRoute: String,
     compactLandscape: Boolean,
-    onSelectTab: (String) -> Unit
+    onSelectTab: (String) -> Unit,
+    onCenterClick: () -> Unit
 ) {
     val activeAccent = MaterialTheme.colorScheme.primary
     Surface(
@@ -548,83 +708,155 @@ private fun UltronBottomNavDock(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(1.5.dp)
+                    .height(1.8.dp)
                     .background(
                         Brush.horizontalGradient(
-                            listOf(Color.Transparent, activeAccent, UltronCrimson.copy(alpha = 0.7f), activeAccent, Color.Transparent)
+                            listOf(
+                                UltronCrimson.copy(alpha = 0.65f),
+                                activeAccent,
+                                JarvisIce,
+                                activeAccent,
+                                UltronCrimson.copy(alpha = 0.65f)
+                            )
                         )
                     )
             )
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = if (compactLandscape) 3.dp else 6.dp)
-                    .testTag("bottom_nav_dock"),
-                horizontalArrangement = if (compactLandscape) Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally) else Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 4.dp, vertical = if (compactLandscape) 2.dp else 4.dp)
+                    .testTag("bottom_nav_dock")
             ) {
-                tabs.forEach { tab ->
-                    val selected = currentRoute == tab.route
-                    val itemAccent = if (tab.route == "privacy" && selected) UltronCrimson else activeAccent
-                    Surface(
-                        modifier = Modifier
-                            .widthIn(min = if (compactLandscape) 78.dp else 66.dp)
-                            .height(if (compactLandscape) 48.dp else 54.dp)
-                            .clickable { onSelectTab(tab.route) }
-                            .testTag("bottom_nav_${tab.route}"),
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) itemAccent.copy(alpha = 0.18f) else JarvisTitanium.copy(alpha = 0.55f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) itemAccent else Color.Transparent
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    leftTabs.forEach { tab ->
+                        DockTabItem(
+                            tab = tab,
+                            selected = currentRoute == tab.route,
+                            compactLandscape = compactLandscape,
+                            activeAccent = activeAccent,
+                            onClick = { onSelectTab(tab.route) }
                         )
+                    }
+
+                    // Center raised glowing original ULTRON Hex Emblem button (no copyrighted logos)
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .size(if (compactLandscape) 48.dp else 56.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(activeAccent.copy(alpha = 0.30f), JarvisObsidian)
+                                )
+                            )
+                            .clickable(onClick = onCenterClick)
+                            .testTag("bottom_nav_center_ultron"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        if (compactLandscape) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.label,
-                                    tint = if (selected) itemAccent else JarvisTextMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = tab.label.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) JarvisArcWhite else JarvisTextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        } else {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.label,
-                                    tint = if (selected) itemAccent else JarvisTextMuted,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = tab.label.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) JarvisArcWhite else JarvisTextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                        Surface(
+                            modifier = Modifier.fillMaxSize().padding(1.dp),
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.8.dp, activeAccent.copy(alpha = 0.9f))
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                UltronHexEmblemCanvas(
+                                    modifier = Modifier.size(if (compactLandscape) 34.dp else 40.dp),
+                                    primaryColor = activeAccent,
+                                    accentColor = UltronCrimson
                                 )
                             }
                         }
                     }
+
+                    rightTabs.forEach { tab ->
+                        DockTabItem(
+                            tab = tab,
+                            selected = currentRoute == tab.route,
+                            compactLandscape = compactLandscape,
+                            activeAccent = activeAccent,
+                            onClick = { onSelectTab(tab.route) }
+                        )
+                    }
                 }
             }
+
+            // Reference cockpit footer strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(JarvisVoid.copy(alpha = 0.92f))
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "THINK  •  ANALYZE  •  EXECUTE",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, letterSpacing = 1.4.sp),
+                    color = JarvisTextMuted,
+                    maxLines = 1
+                )
+                Text(
+                    text = "ULTRON - YOUR PERSONAL AI COMPANION",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, letterSpacing = 1.2.sp),
+                    color = JarvisTextMuted,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockTabItem(
+    tab: PrimaryNavTab,
+    selected: Boolean,
+    compactLandscape: Boolean,
+    activeAccent: Color,
+    onClick: () -> Unit
+) {
+    val itemAccent = when {
+        tab.route == "privacy" && selected -> UltronCrimson
+        tab.route == "action_power" -> UltronCrimson.copy(alpha = 0.9f)
+        else -> activeAccent
+    }
+    Surface(
+        modifier = Modifier
+            .widthIn(min = if (compactLandscape) 56.dp else 58.dp)
+            .height(48.dp)
+            .clickable(onClick = onClick)
+            .testTag("bottom_nav_${tab.route}"),
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) itemAccent.copy(alpha = 0.24f) else Color.Transparent,
+        border = if (selected) BorderStroke(1.4.dp, itemAccent) else null
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = tab.icon,
+                contentDescription = tab.label,
+                tint = if (selected) JarvisArcWhite else JarvisIce.copy(alpha = 0.85f),
+                modifier = Modifier.size(if (compactLandscape) 18.dp else 20.dp)
+            )
+            Text(
+                text = tab.label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (selected) JarvisArcWhite else JarvisTextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

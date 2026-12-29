@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -187,9 +188,12 @@ fun DesktopWorkspaceScreen(
 
         Spacer(Modifier.height(4.dp))
 
-        // Direct launch bar for ULTRON floating multimedia & search windows
+        // Direct launch bar for all 10 ULTRON floating multimedia, browser, search & desktop utility windows
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf(
@@ -197,11 +201,15 @@ fun DesktopWorkspaceScreen(
                 UltronFloatingWindowType.MEDIA_PLAYER to "+ Player",
                 UltronFloatingWindowType.VIDEO_PLAYER to "+ Video",
                 UltronFloatingWindowType.UNIVERSAL_SEARCH to "+ Search",
-                UltronFloatingWindowType.WEB_BROWSER to "+ Browser"
+                UltronFloatingWindowType.WEB_BROWSER to "+ Browser",
+                UltronFloatingWindowType.CALCULATOR to "+ Calc",
+                UltronFloatingWindowType.TEXT_EDITOR to "+ Editor",
+                UltronFloatingWindowType.CLIPBOARD_MANAGER to "+ Clipboard",
+                UltronFloatingWindowType.SYSTEM_INFO to "+ SysInfo",
+                UltronFloatingWindowType.IMAGE_VIEWER to "+ Photos"
             ).forEach { (winType, label) ->
                 Surface(
                     modifier = Modifier
-                        .weight(1f)
                         .height(48.dp)
                         .clickable { viewModel.openFloatingWindow(winType) }
                         .testTag("desktop_launch_${winType.name}"),
@@ -209,7 +217,7 @@ fun DesktopWorkspaceScreen(
                     color = JarvisCyan.copy(alpha = 0.14f),
                     border = BorderStroke(1.dp, JarvisBorderSubtle)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                         Text(label, style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

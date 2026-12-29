@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Launch
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -225,6 +226,16 @@ fun AppLauncherScreen(
                                     color = JarvisTextMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.launchAppInFloatingMode(app) },
+                                modifier = Modifier.testTag("float_app_${app.packageName}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PictureInPictureAlt,
+                                    contentDescription = "Open ${app.label} floating",
+                                    tint = JarvisIce
                                 )
                             }
                             Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = "Launch ${app.label}", tint = JarvisCyan)

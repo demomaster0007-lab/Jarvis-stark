@@ -21,8 +21,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -52,6 +57,7 @@ import com.example.ui.theme.JarvisCyan
 import com.example.ui.theme.JarvisElectricBlue
 import com.example.ui.theme.JarvisEmerald
 import com.example.ui.theme.JarvisGlassStrong
+import com.example.ui.theme.JarvisIce
 import com.example.ui.theme.UltronCrimson
 import com.example.viewmodel.JarvisViewModel
 
@@ -63,7 +69,9 @@ fun UltronFloatingDesktopOverlay(
 ) {
     val windowsMap by viewModel.floatingWindows.collectAsStateWithLifecycle()
     val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
-    val openVisible = windowsMap.values.filter { it.isOpen && !it.isMinimized }.sortedBy { it.zOrder }
+    val openVisible = windowsMap.values
+        .filter { it.isOpen && !it.isMinimized }
+        .sortedBy { if (it.alwaysOnTop) it.zOrder + 500f else it.zOrder }
     val minimized = windowsMap.values.filter { it.isOpen && it.isMinimized }
 
     val topMost = openVisible.lastOrNull()
@@ -85,8 +93,8 @@ fun UltronFloatingDesktopOverlay(
                 val density = LocalDensity.current
                 val areaWidthPx = with(density) { maxWidth.toPx() }
                 val areaHeightPx = with(density) { maxHeight.toPx() }
-                val areaWidthDp = maxWidth.value.toInt().coerceAtLeast(280)
-                val areaHeightDp = maxHeight.value.toInt().coerceAtLeast(200)
+                val areaWidthDp = maxWidth.value.toInt().coerceAtLeast(260)
+                val areaHeightDp = maxHeight.value.toInt().coerceAtLeast(190)
 
                 openVisible.forEach { win ->
                     val accent = accentForWindowType(win.type)
@@ -100,11 +108,19 @@ fun UltronFloatingDesktopOverlay(
                         onFocus = { viewModel.focusFloatingWindow(win.type) },
                         onMove = { nx, ny -> viewModel.moveFloatingWindow(win.type, nx, ny) },
                         onResize = { nw, nh -> viewModel.resizeFloatingWindow(win.type, nw, nh) },
+                        onSetBounds = { nx, ny, nw, nh ->
+                            viewModel.updateFloatingWindowBounds(win.type, nx, ny, nw, nh)
+                        },
+                        onSnap = { mode -> viewModel.snapFloatingWindow(win.type, mode) },
+                        onToggleAlwaysOnTop = { viewModel.toggleFloatingWindowPin(win.type) },
+                        onOpacityChange = { alpha -> viewModel.setFloatingWindowOpacity(win.type, alpha) },
                         onMinimize = { viewModel.minimizeFloatingWindow(win.type) },
                         onToggleMaximize = { viewModel.toggleMaximizeFloatingWindow(win.type) },
                         onClose = {
                             if (win.type == UltronFloatingWindowType.VIDEO_PLAYER) {
-                                viewModel.mediaManager.pauseVideo()
+                                viewModel.mediaManager.stopVideo()
+                            } else if (win.type == UltronFloatingWindowType.MEDIA_PLAYER) {
+                                viewModel.mediaManager.stopAudio()
                             }
                             viewModel.closeFloatingWindow(win.type)
                         }
@@ -115,6 +131,11 @@ fun UltronFloatingDesktopOverlay(
                             UltronFloatingWindowType.VIDEO_PLAYER -> VideoTheaterWindowBody(viewModel, onRequestPip)
                             UltronFloatingWindowType.UNIVERSAL_SEARCH -> UniversalSearchWindowBody(viewModel, onOpenFilesRoute)
                             UltronFloatingWindowType.WEB_BROWSER -> WebBrowserWindowBody(viewModel)
+                            UltronFloatingWindowType.CALCULATOR -> CalculatorWindowBody()
+                            UltronFloatingWindowType.TEXT_EDITOR -> TextEditorWindowBody(viewModel)
+                            UltronFloatingWindowType.CLIPBOARD_MANAGER -> ClipboardManagerWindowBody(viewModel)
+                            UltronFloatingWindowType.SYSTEM_INFO -> SystemInfoWindowBody(viewModel)
+                            UltronFloatingWindowType.IMAGE_VIEWER -> ImageViewerWindowBody()
                         }
                     }
                 }
@@ -195,7 +216,11 @@ fun UltronFloatingDesktopOverlay(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            IconButton(onClick = { viewModel.closeFloatingWindow(win.type) }) {
+                            IconButton(onClick = {
+                                if (win.type == UltronFloatingWindowType.VIDEO_PLAYER) viewModel.mediaManager.stopVideo()
+                                else if (win.type == UltronFloatingWindowType.MEDIA_PLAYER) viewModel.mediaManager.stopAudio()
+                                viewModel.closeFloatingWindow(win.type)
+                            }) {
                                 Icon(Icons.Default.Close, contentDescription = "Close minimized window", tint = UltronCrimson, modifier = Modifier.size(16.dp))
                             }
                         }
@@ -212,6 +237,11 @@ private fun accentForWindowType(type: UltronFloatingWindowType): Color = when (t
     UltronFloatingWindowType.VIDEO_PLAYER -> UltronCrimson
     UltronFloatingWindowType.UNIVERSAL_SEARCH -> JarvisAmber
     UltronFloatingWindowType.WEB_BROWSER -> JarvisElectricBlue
+    UltronFloatingWindowType.CALCULATOR -> JarvisIce
+    UltronFloatingWindowType.TEXT_EDITOR -> JarvisEmerald
+    UltronFloatingWindowType.CLIPBOARD_MANAGER -> JarvisAmber
+    UltronFloatingWindowType.SYSTEM_INFO -> JarvisCyan
+    UltronFloatingWindowType.IMAGE_VIEWER -> JarvisElectricBlue
 }
 
 private fun iconForWindowType(type: UltronFloatingWindowType) = when (type) {
@@ -220,4 +250,9 @@ private fun iconForWindowType(type: UltronFloatingWindowType) = when (type) {
     UltronFloatingWindowType.VIDEO_PLAYER -> Icons.Default.SmartDisplay
     UltronFloatingWindowType.UNIVERSAL_SEARCH -> Icons.Default.Search
     UltronFloatingWindowType.WEB_BROWSER -> Icons.Default.Public
+    UltronFloatingWindowType.CALCULATOR -> Icons.Default.Calculate
+    UltronFloatingWindowType.TEXT_EDITOR -> Icons.Default.Description
+    UltronFloatingWindowType.CLIPBOARD_MANAGER -> Icons.Default.ContentPaste
+    UltronFloatingWindowType.SYSTEM_INFO -> Icons.Default.Memory
+    UltronFloatingWindowType.IMAGE_VIEWER -> Icons.Default.Image
 }

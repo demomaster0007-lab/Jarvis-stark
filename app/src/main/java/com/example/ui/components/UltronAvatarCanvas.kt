@@ -142,7 +142,7 @@ fun UltronAvatarCanvas(
     val drawableRes = if (feminineProfile) {
         R.drawable.img_ultron_avatar_female_1798521781819
     } else {
-        R.drawable.img_ultron_avatar_male_1798521781095
+        R.drawable.img_ultron_avatar_3d_1798528984119
     }
     val previewPainter = if (LocalInspectionMode.current) painterResource(drawableRes) else null
 
@@ -151,7 +151,7 @@ fun UltronAvatarCanvas(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(20.dp)
+                .padding(14.dp)
                 .clip(CircleShape)
                 .background(JarvisVoid),
             contentAlignment = Alignment.Center
@@ -193,15 +193,15 @@ fun UltronAvatarCanvas(
                 center = c
             )
 
-            // Reactive glowing eyes overlay aligned with bust optics (blendMode Plus)
-            val eyeY = c.y - r * 0.175f
-            val eyeXOffset = r * 0.155f
+            // Reactive glowing eyes overlay aligned with new 3D bust optics (blendMode Plus)
+            val eyeY = c.y - r * if (feminineProfile) 0.175f else 0.21f
+            val eyeXOffset = r * if (feminineProfile) 0.155f else 0.145f
             val eyeIntensity = when (state) {
-                VoiceCoreState.SPEAKING -> 0.58f + clampedVoice * 0.40f
-                VoiceCoreState.LISTENING -> 0.52f + clampedVoice * 0.42f
-                VoiceCoreState.THINKING -> 0.65f + (pulse - 0.88f)
-                else -> 0.36f + (pulse - 0.88f) * 0.6f
-            }.coerceIn(0.2f, 0.98f)
+                VoiceCoreState.SPEAKING -> 0.62f + clampedVoice * 0.36f
+                VoiceCoreState.LISTENING -> 0.56f + clampedVoice * 0.40f
+                VoiceCoreState.THINKING -> 0.68f + (pulse - 0.88f)
+                else -> 0.40f + (pulse - 0.88f) * 0.55f
+            }.coerceIn(0.22f, 0.98f)
 
             listOf(-1f, 1f).forEach { side ->
                 val ex = c.x + side * eyeXOffset

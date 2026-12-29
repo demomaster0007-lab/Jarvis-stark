@@ -84,6 +84,23 @@ class LiveWebIntelligence {
         }
     }
 
+    suspend fun fetchWeatherByIpFallback(): Result<WeatherReport> = withContext(Dispatchers.IO) {
+        runCatching {
+            val geoJson = JSONObject(executeGet("https://get.geojs.io/v1/ip/geo.json"))
+            val lat = geoJson.getString("latitude").toDouble()
+            val lon = geoJson.getString("longitude").toDouble()
+            val city = geoJson.optString("city", "")
+            val region = geoJson.optString("region", "")
+            val country = geoJson.optString("country", "")
+            val place = listOf(city, region.takeIf { it != city }, country)
+                .filterNotNull()
+                .filter { it.isNotBlank() }
+                .joinToString(", ")
+                .ifBlank { "Detected Location" }
+            fetchWeatherByCoords(lat, lon, place).getOrThrow()
+        }
+    }
+
     suspend fun convertCurrency(
         amount: Double,
         fromCurrency: String,

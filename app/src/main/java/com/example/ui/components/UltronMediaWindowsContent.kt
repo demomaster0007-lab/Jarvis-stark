@@ -46,11 +46,19 @@ import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.media3.common.Player
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -441,7 +449,7 @@ fun MediaPlayerWindowBody(viewModel: JarvisViewModel) {
                         modifier = Modifier.weight(1f).padding(start = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.VolumeUp, contentDescription = "Volume", tint = JarvisIce, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Volume", tint = JarvisIce, modifier = Modifier.size(16.dp))
                         Slider(
                             value = audioState.volume,
                             onValueChange = { viewModel.mediaManager.setAudioVolume(it) },
@@ -449,6 +457,43 @@ fun MediaPlayerWindowBody(viewModel: JarvisViewModel) {
                             modifier = Modifier.weight(1f),
                             colors = SliderDefaults.colors(thumbColor = JarvisIce, activeTrackColor = JarvisIce)
                         )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(onClick = { viewModel.mediaManager.seekAudioBy(-10_000L) }) {
+                        Icon(Icons.Default.Replay10, contentDescription = "Rewind 10 seconds", tint = JarvisIce, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = { viewModel.mediaManager.seekAudioBy(10_000L) }) {
+                        Icon(Icons.Default.Forward10, contentDescription = "Forward 10 seconds", tint = JarvisIce, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = { viewModel.mediaManager.toggleShuffle() }) {
+                        Icon(
+                            Icons.Default.Shuffle,
+                            contentDescription = "Toggle shuffle",
+                            tint = if (audioState.shuffleEnabled) JarvisEmerald else JarvisTextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(onClick = { viewModel.mediaManager.cycleRepeatMode() }) {
+                        Icon(
+                            if (audioState.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                            contentDescription = "Repeat mode",
+                            tint = if (audioState.repeatMode != Player.REPEAT_MODE_OFF) JarvisEmerald else JarvisTextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    SelectableStudioChip(label = "${audioState.playbackSpeed}x", selected = audioState.playbackSpeed != 1f) {
+                        viewModel.mediaManager.cycleAudioSpeed()
+                    }
+                    SelectableStudioChip(label = "EQ: ${audioState.eqPresetName}", selected = audioState.eqPresetName != "Normal") {
+                        viewModel.mediaManager.cycleEqualizerPreset()
+                    }
+                    IconButton(onClick = { viewModel.mediaManager.stopAudio() }) {
+                        Icon(Icons.Default.Stop, contentDescription = "Stop audio", tint = UltronCrimson, modifier = Modifier.size(18.dp))
                     }
                 }
                 audioState.errorMessage?.let {
@@ -659,18 +704,27 @@ fun VideoTheaterWindowBody(
                 )
             } else {
                 val player = remember { viewModel.mediaManager.getOrCreateVideoPlayer() }
+                val resizeMode = when (videoState.aspectMode) {
+                    "FILL" -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                    "ZOOM" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
                 AndroidView(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
                             this.player = player
                             useController = true
+                            this.resizeMode = resizeMode
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
                         }
                     },
-                    update = { pv -> if (pv.player !== player) pv.player = player },
+                    update = { pv ->
+                        if (pv.player !== player) pv.player = player
+                        if (pv.resizeMode != resizeMode) pv.resizeMode = resizeMode
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -682,6 +736,9 @@ fun VideoTheaterWindowBody(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(onClick = { viewModel.mediaManager.seekVideoBy(-10_000L) }) {
+                Icon(Icons.Default.Replay10, contentDescription = "Rewind 10s", tint = JarvisIce)
+            }
             IconButton(onClick = { viewModel.mediaManager.toggleVideoPlayPause() }) {
                 Icon(
                     if (videoState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -689,8 +746,17 @@ fun VideoTheaterWindowBody(
                     tint = JarvisArcWhite
                 )
             }
+            IconButton(onClick = { viewModel.mediaManager.seekVideoBy(10_000L) }) {
+                Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = JarvisIce)
+            }
             IconButton(onClick = { viewModel.mediaManager.playNextVideo() }) {
                 Icon(Icons.Default.SkipNext, contentDescription = "Next video", tint = JarvisArcWhite)
+            }
+            SelectableStudioChip(label = "${videoState.playbackSpeed}x", selected = videoState.playbackSpeed != 1f) {
+                viewModel.mediaManager.cycleVideoSpeed()
+            }
+            SelectableStudioChip(label = videoState.aspectMode, selected = videoState.aspectMode != "FIT") {
+                viewModel.mediaManager.cycleVideoAspectMode()
             }
             IconButton(onClick = { viewModel.toggleMaximizeFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER) }) {
                 Icon(Icons.Default.Fullscreen, contentDescription = "Fullscreen theater", tint = JarvisCyan)

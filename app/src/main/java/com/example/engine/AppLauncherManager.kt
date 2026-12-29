@@ -126,7 +126,7 @@ object AutonomousCommandParser {
         RegexOption.IGNORE_CASE
     )
     private val TYPE_UI_REGEX = Regex(
-        "^(?:please\\s+)?(?:type|enter\\s+text|write|input)\\s+(.+?)$|^(.+?)\\s+(?:type\\s+karo|type\\s+koro|likho)$",
+        "^(?:please\\s+)?(?:type|enter\\s+text|input)\\s+(.+?)$|^(.+?)\\s+(?:type\\s+karo|type\\s+koro|likho)$",
         RegexOption.IGNORE_CASE
     )
     private val MUSIC_GENERATE_REGEX = Regex(

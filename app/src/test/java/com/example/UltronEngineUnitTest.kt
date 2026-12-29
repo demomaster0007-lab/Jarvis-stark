@@ -508,5 +508,27 @@ class UltronEngineUnitTest {
         assertEquals("PLAY_VIDEO" to "Iron Man trailer", mediaTags[1].type to mediaTags[1].payload)
         assertEquals("BROWSER_OPEN" to "github.com", mediaTags[2].type to mediaTags[2].payload)
     }
-}
 
+    @Test
+    fun `writing prompts route to ai instead of accessibility keyboard typer`() {
+        assertNull(AutonomousCommandParser.parse("Write an email to my boss"))
+        assertNull(AutonomousCommandParser.parse("Write this summary neatly"))
+        assertNull(AutonomousCommandParser.parse("Write a romantic song in Bengali"))
+        assertEquals(
+            LocalNativeCommand.TypeUiText("hello ultron"),
+            AutonomousCommandParser.parse("hello ultron likho")
+        )
+    }
+
+    @Test
+    fun `all ten floating window types define sane minimum dimensions`() {
+        val types = com.example.engine.UltronFloatingWindowType.entries
+        assertEquals(10, types.size)
+        types.forEach { t ->
+            assertTrue("${t.name} minWidthDp invalid", t.minWidthDp in 180..400)
+            assertTrue("${t.name} minHeightDp invalid", t.minHeightDp in 150..360)
+            assertTrue("${t.name} defaultWidthDp >= minWidthDp", t.defaultWidthDp >= t.minWidthDp)
+            assertTrue("${t.name} defaultHeightDp >= minHeightDp", t.defaultHeightDp >= t.minHeightDp)
+        }
+    }
+}

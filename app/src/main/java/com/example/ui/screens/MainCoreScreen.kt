@@ -4,11 +4,15 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,21 +39,22 @@ import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SignalCellularAlt
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Icon
@@ -60,34 +65,48 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.engine.DeviceTelemetry
 import com.example.engine.VoiceCoreState
+import com.example.engine.WeatherReport
 import com.example.ui.components.ArcCoreCanvas
 import com.example.ui.components.FloatingHudPanelOverlay
 import com.example.ui.components.HolographicPedestalCanvas
 import com.example.ui.components.HudGlassCard
 import com.example.ui.components.LiveWaveformCanvas
-import com.example.ui.components.StatusPill
 import com.example.ui.components.UltronAvatarCanvas
 import com.example.ui.components.UltronHexEmblemCanvas
 import com.example.ui.theme.JarvisArcWhite
-import com.example.ui.theme.JarvisBorderBright
 import com.example.ui.theme.JarvisBorderSubtle
 import com.example.ui.theme.JarvisCyan
 import com.example.ui.theme.JarvisEmerald
@@ -99,11 +118,13 @@ import com.example.ui.theme.JarvisTextPrimary
 import com.example.ui.theme.JarvisTextSecondary
 import com.example.ui.theme.JarvisVoid
 import com.example.ui.theme.UltronCrimson
-import com.example.viewmodel.FloatingHudPanel
 import com.example.viewmodel.JarvisViewModel
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private val GoldStar = Color(0xFFFFD54F)
 
 @Composable
 fun MainCoreScreen(
@@ -117,8 +138,6 @@ fun MainCoreScreen(
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
-    val notes by viewModel.notes.collectAsStateWithLifecycle()
-    val taskLogs by viewModel.taskLogs.collectAsStateWithLifecycle()
     val notificationsLog by viewModel.notificationsLog.collectAsStateWithLifecycle()
     val streamingReply by viewModel.streamingReply.collectAsStateWithLifecycle()
     val isThinking by viewModel.isThinking.collectAsStateWithLifecycle()
@@ -131,7 +150,7 @@ fun MainCoreScreen(
     val geminiStatus by viewModel.geminiHealthStatus.collectAsStateWithLifecycle()
     val activeAgent by viewModel.activeAgent.collectAsStateWithLifecycle()
     val proactiveHint by viewModel.proactiveHint.collectAsStateWithLifecycle()
-    val a11yConnected by viewModel.accessibilityConnected.collectAsStateWithLifecycle()
+    val weatherReport by viewModel.weatherReport.collectAsStateWithLifecycle()
     val isWakeServiceRunning by viewModel.isWakeServiceRunning.collectAsStateWithLifecycle()
     val isWakeMicMonitoring by viewModel.isWakeMicMonitoring.collectAsStateWithLifecycle()
     val isWakePrivacyMuted by viewModel.isWakePrivacyMuted.collectAsStateWithLifecycle()
@@ -139,13 +158,28 @@ fun MainCoreScreen(
     val liveWakeRms by viewModel.liveWakeRms.collectAsStateWithLifecycle()
 
     var inputText by remember { mutableStateOf("") }
-    val currentTime = remember { SimpleDateFormat("hh:mm a  •  EEE, MMM d", Locale.getDefault()).format(Date()) }
-    val pendingNotesCount = remember(notes) { notes.count { !it.isCompleted } }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshWorldInfoWeather()
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(15_000L)
+        }
+    }
+
+    val dateString = remember(nowMillis) {
+        SimpleDateFormat("EEE, MMM d, yyyy", Locale.getDefault()).format(Date(nowMillis))
+    }
+    val timeString = remember(nowMillis) {
+        SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(nowMillis))
+    }
     val ramUsedPct = remember(telemetry.ramTotalGb, telemetry.ramAvailableGb) {
         if (telemetry.ramTotalGb > 0.0) {
             (((telemetry.ramTotalGb - telemetry.ramAvailableGb) / telemetry.ramTotalGb) * 100.0).toInt().coerceIn(0, 100)
         } else 0
     }
+    val cpuCores = remember { Runtime.getRuntime().availableProcessors() }
     val latestReplyText = remember(messages, streamingReply) {
         streamingReply.ifBlank { messages.lastOrNull { it.role == "model" }?.content.orEmpty() }
     }
@@ -158,107 +192,74 @@ fun MainCoreScreen(
         else viewModel.showBanner("Microphone permission is required for voice commands.")
     }
 
-    val coreLabel = when (coreState) {
-        VoiceCoreState.IDLE -> if (isWakeMicMonitoring) "HEY ULTRON" else "STANDBY"
-        VoiceCoreState.LISTENING -> "LISTENING"
-        VoiceCoreState.THINKING -> "ANALYZING"
-        VoiceCoreState.SPEAKING -> "VOCALIZING"
-        VoiceCoreState.ERROR -> "ALERT"
-    }
+    val primaryAccent = MaterialTheme.colorScheme.primary
     val coreColor = when (coreState) {
         VoiceCoreState.LISTENING -> JarvisEmerald
         VoiceCoreState.THINKING -> UltronCrimson
         VoiceCoreState.SPEAKING -> JarvisIce
         VoiceCoreState.ERROR -> UltronCrimson
-        else -> MaterialTheme.colorScheme.primary
+        else -> primaryAccent
     }
     val effectiveLevel = when {
-        isSpeaking -> 0.62f
+        isSpeaking -> 0.65f
         isListening -> rms
-        isWakeMicMonitoring -> liveWakeRms * 0.50f
-        else -> rms
+        isWakeMicMonitoring -> liveWakeRms * 0.55f
+        else -> rms.coerceAtLeast(0.16f)
+    }
+
+    val voiceTitle = when {
+        isListening -> "Listening..."
+        isThinking -> "Analyzing..."
+        isSpeaking -> "Speaking..."
+        isWakePrivacyMuted -> "Mic Muted"
+        isWakeMicMonitoring -> "Listening..."
+        voiceError != null -> "Voice Alert"
+        else -> "Standing By"
+    }
+    val voiceSubtitle = when {
+        isListening && partialTranscript.isNotBlank() -> partialTranscript
+        isWakePrivacyMuted -> "Tap mic to unmute"
+        isWakeMicMonitoring -> "Say \"Hey ULTRON\""
+        isWakeServiceRunning -> wakeStandbyStatus
+        else -> "Tap mic or say Hey ULTRON"
+    }
+
+    val heroSubtitle = when {
+        voiceError != null -> voiceError.orEmpty()
+        aiError != null -> aiError.orEmpty()
+        isListening && partialTranscript.isNotBlank() -> "\"$partialTranscript\""
+        isListening -> recognitionStatus
+        isThinking -> "Processing via ${activeAgent.displayName}..."
+        latestReplyText.isNotBlank() -> latestReplyText
+        else -> "I am here. How can I help you?"
+    }
+
+    val triggerMic = {
+        when {
+            isSpeaking -> viewModel.stopSpeaking()
+            isListening -> viewModel.stopVoiceInput()
+            telemetry.hasMicPermission -> viewModel.startVoiceInput()
+            else -> micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 8.dp)
         ) {
-            // Futuristic Cockpit Top Status Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    UltronHexEmblemCanvas(
-                        modifier = Modifier.size(34.dp),
-                        primaryColor = MaterialTheme.colorScheme.primary,
-                        accentColor = UltronCrimson
-                    )
-                    Column {
-                        Text(
-                            text = "ULTRON",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = JarvisArcWhite
-                        )
-                        Text(
-                            text = "INTELLIGENT OPERATING SYSTEM",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+            // === REFERENCE TOP HEADER BAR ===
+            ReferenceTopHeaderBar(
+                telemetry = telemetry,
+                dateString = dateString,
+                timeString = timeString,
+                primaryAccent = primaryAccent,
+                onOpenDeck = { onNavigate("deck") },
+                onNewChat = { viewModel.startNewConversation() }
+            )
 
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(
-                        imageVector = if (telemetry.isOnline) Icons.Default.Wifi else Icons.Default.WifiOff,
-                        contentDescription = "Network status",
-                        tint = if (telemetry.isOnline) JarvisCyan else UltronCrimson,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Icon(
-                        imageVector = Icons.Default.Bluetooth,
-                        contentDescription = "Bluetooth status",
-                        tint = if (telemetry.bluetoothEnabled) JarvisCyan else JarvisTextMuted,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Icon(
-                        imageVector = if (telemetry.isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
-                        contentDescription = "Battery",
-                        tint = if (telemetry.isCharging) JarvisEmerald else JarvisArcWhite,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = if (telemetry.batteryPercent >= 0) "${telemetry.batteryPercent}%" else "--",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = JarvisArcWhite
-                    )
-                    IconButton(
-                        onClick = { onNavigate("deck") },
-                        modifier = Modifier.testTag("home_deck_button")
-                    ) {
-                        Icon(Icons.Default.Dashboard, contentDescription = "Open Command Deck", tint = JarvisIce)
-                    }
-                    IconButton(
-                        onClick = { viewModel.startNewConversation() },
-                        modifier = Modifier.testTag("new_session_button")
-                    ) {
-                        Icon(Icons.Default.AddComment, contentDescription = "New session", tint = JarvisCyan)
-                    }
-                }
-            }
-
-            // Responsive Cockpit Main Stage (3-column on tablet/landscape, Flanking Wings + Dual-Column Panels on phone)
+            // === MAIN 3-COLUMN COCKPIT HUD ===
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
@@ -266,413 +267,323 @@ fun MainCoreScreen(
             ) {
                 val wideLayout = maxWidth >= 600.dp
                 val compactHeight = maxHeight < 340.dp
-                val heroAvatarSize = if (compactHeight) {
-                    (maxHeight * 0.43f).coerceIn(104.dp, 152.dp)
-                } else {
-                    208.dp
-                }
 
                 if (wideLayout) {
+                    val avatarSize = (maxHeight * 0.54f).coerceIn(124.dp, 210.dp)
                     Row(
                         modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // LEFT COLUMN: SYSTEM STATUS, QUICK ACCESS (3x2), ACTIVE TASKS
                         Column(
                             modifier = Modifier
-                                .weight(0.95f)
+                                .weight(0.92f)
+                                .fillMaxSize()
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            LeftSystemStatusPanel(telemetry, ramUsedPct, geminiStatus, isWakeServiceRunning) {
-                                onNavigate("diagnostics")
-                            }
-                            LeftQuickAccessPanel(onNavigate = onNavigate) {
-                                viewModel.openInInternalBrowser("https://duckduckgo.com")
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .weight(1.3f)
-                                .verticalScroll(rememberScrollState()),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            CentralHeroAvatarStage(
-                                avatarStyle = settings.avatarStyle,
-                                coreState = coreState,
-                                effectiveLevel = effectiveLevel,
-                                visualEffects = settings.visualEffects,
-                                coreColor = coreColor,
-                                coreLabel = coreLabel,
-                                avatarSize = heroAvatarSize,
-                                compact = compactHeight,
-                                onTapAvatar = {
-                                    when {
-                                        isSpeaking -> viewModel.stopSpeaking()
-                                        isListening -> viewModel.stopVoiceInput()
-                                        telemetry.hasMicPermission -> viewModel.startVoiceInput()
-                                        else -> micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
-                                },
-                                statusHeadline = when {
-                                    isListening && partialTranscript.isNotBlank() -> "\"$partialTranscript\""
-                                    isListening -> recognitionStatus
-                                    isThinking -> "Analyzing via ${activeAgent.displayName}..."
-                                    latestReplyText.isNotBlank() -> latestReplyText
-                                    isWakeMicMonitoring -> "Say \"Hey ULTRON\" — Ready to assist"
-                                    else -> "Say \"Hey ULTRON\" or tap core • $currentTime"
-                                },
-                                isErrorStatus = voiceError != null || aiError != null
+                            SystemStatusHudPanel(
+                                telemetry = telemetry,
+                                ramUsedPct = ramUsedPct,
+                                cpuCores = cpuCores,
+                                geminiStatus = geminiStatus,
+                                primaryAccent = primaryAccent,
+                                onClick = { onNavigate("diagnostics") }
+                            )
+                            QuickAccessGridPanel(
+                                primaryAccent = primaryAccent,
+                                onNavigate = onNavigate,
+                                onOpenBrowser = { viewModel.openInInternalBrowser("https://duckduckgo.com") }
+                            )
+                            ActiveTasksHudPanel(
+                                notifCount = notificationsLog.size,
+                                isWakeRunning = isWakeServiceRunning,
+                                isBusy = isThinking || isSpeaking,
+                                primaryAccent = primaryAccent,
+                                onClick = { onNavigate("task_manager") }
                             )
                         }
 
+                        // CENTER COLUMN: RADAR RETICLE, 3D AVATAR + RINGS, ULTRON TITLE, WAVEFORM, PEDESTAL, COMPACT INPUT
+                        Box(
+                            modifier = Modifier
+                                .weight(1.36f)
+                                .fillMaxSize()
+                        ) {
+                            // Subtle tactical radar crosshair in upper-left matching reference cockpit
+                            RadarReticleCanvas(
+                                primaryAccent = primaryAccent,
+                                modifier = Modifier
+                                    .size(if (compactHeight) 42.dp else 56.dp)
+                                    .align(Alignment.TopStart)
+                                    .padding(4.dp)
+                            )
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    CentralAvatarViewport(
+                                        avatarStyle = settings.avatarStyle,
+                                        coreState = coreState,
+                                        effectiveLevel = effectiveLevel,
+                                        visualEffects = settings.visualEffects,
+                                        avatarSize = avatarSize,
+                                        onTapAvatar = triggerMic
+                                    )
+
+                                    Text(
+                                        text = "ULTRON",
+                                        style = (if (compactHeight) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineLarge)
+                                            .copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontStyle = FontStyle.Italic,
+                                                letterSpacing = 3.sp
+                                            ),
+                                        color = primaryAccent
+                                    )
+                                    Text(
+                                        text = heroSubtitle,
+                                        style = if (compactHeight) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                                        color = if (voiceError != null || aiError != null) UltronCrimson else JarvisArcWhite,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.92f)
+                                            .clickable { if (latestReplyText.isNotBlank()) onNavigate("chat") }
+                                    )
+                                    LiveWaveformCanvas(
+                                        audioLevel = effectiveLevel,
+                                        isActive = isListening || isSpeaking || isThinking || isWakeMicMonitoring,
+                                        accentColor = coreColor,
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.86f)
+                                            .height(if (compactHeight) 18.dp else 28.dp)
+                                    )
+                                    HolographicPedestalCanvas(
+                                        audioLevel = effectiveLevel,
+                                        isActive = isListening || isSpeaking || isThinking,
+                                        primaryColor = primaryAccent,
+                                        accentColor = UltronCrimson,
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.92f)
+                                            .height(if (compactHeight) 30.dp else 46.dp)
+                                    )
+                                }
+
+                                // Sleek translucent command strip anchored at bottom of hero stage
+                                CompactCommandInputRow(
+                                    inputText = inputText,
+                                    onInputChange = { inputText = it },
+                                    isListening = isListening,
+                                    isSpeaking = isSpeaking,
+                                    primaryAccent = primaryAccent,
+                                    onMicClick = triggerMic,
+                                    onSend = {
+                                        if (inputText.isNotBlank()) {
+                                            viewModel.sendUserMessage(inputText)
+                                            inputText = ""
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        // RIGHT COLUMN: LISTENING + RESPONSE, WORLD INFO (3D EARTH + REAL WEATHER), TOP FEATURES
                         Column(
                             modifier = Modifier
-                                .weight(0.95f)
+                                .weight(0.96f)
+                                .fillMaxSize()
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            RightVoiceStatusPanel(
-                                isListening = isListening,
-                                isWakeRunning = isWakeServiceRunning,
-                                isWakeMonitoring = isWakeMicMonitoring,
+                            VoiceListeningAndResponseCard(
+                                voiceTitle = voiceTitle,
+                                voiceSubtitle = voiceSubtitle,
                                 isPrivacyMuted = isWakePrivacyMuted,
-                                wakeStandbyStatus = wakeStandbyStatus,
+                                isActive = isListening || isSpeaking || isThinking || isWakeMicMonitoring,
+                                audioLevel = effectiveLevel,
+                                transcriptText = when {
+                                    isListening && partialTranscript.isNotBlank() -> partialTranscript
+                                    latestReplyText.isNotBlank() -> latestReplyText
+                                    else -> "I'm ready to assist you."
+                                },
+                                coreColor = coreColor,
+                                primaryAccent = primaryAccent,
                                 onOpenVoice = onOpenVoice,
                                 onToggleMute = { viewModel.toggleWakePrivacyMute() }
                             )
-                            RightIntelligenceTasksPanel(
-                                activeAgentName = activeAgent.displayName,
-                                pendingNotesCount = pendingNotesCount,
-                                recentTaskCount = taskLogs.size,
-                                a11yConnected = a11yConnected,
-                                notifCount = notificationsLog.size,
-                                isBusy = isThinking || isSpeaking,
-                                onCancelActive = { viewModel.cancelOngoingTask(spokenFeedback = false) },
-                                onOpenTasks = { onNavigate("task_manager") },
-                                onOpenVision = onOpenVision,
-                                onOpenNotifications = { onNavigate("notifications") }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                WorldInfoHudCard(
+                                    weatherReport = weatherReport,
+                                    localTime = timeString,
+                                    primaryAccent = primaryAccent,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onNavigate("assistant_tools") }
+                                )
+                            }
+
+                            TopFeaturesHudCard(
+                                primaryAccent = primaryAccent,
+                                onNavigate = onNavigate,
+                                onOpenVision = onOpenVision
                             )
                         }
                     }
                 } else {
-                    // Phone Portrait Futuristic HUD Cockpit
+                    // Responsive Portrait Fallback
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState()),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Flanking Left Wing + Center 3D Humanoid AI Core + Right Wing
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            // Compact Left Flanking Telemetry Wing
-                            HudGlassCard(
-                                modifier = Modifier
-                                    .weight(0.74f)
-                                    .clickable { viewModel.toggleFloatingPanel(FloatingHudPanel.TELEMETRY_MATRIX) }
-                                    .testTag("hero_left_wing"),
-                                borderColor = JarvisBorderSubtle,
-                                cornerAccent = MaterialTheme.colorScheme.primary
-                            ) {
-                                Text("SYS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                Text("RAM $ramUsedPct%", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite, maxLines = 1)
-                                Text("${telemetry.batteryTempC.toInt()}°C", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald, maxLines = 1)
-                                Text(telemetry.networkType.uppercase(), style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-
-                            // Center 3D Humanoid AI Avatar + Holographic Rings
-                            CentralAvatarOrbOnly(
-                                avatarStyle = settings.avatarStyle,
-                                coreState = coreState,
-                                effectiveLevel = effectiveLevel,
-                                visualEffects = settings.visualEffects,
-                                avatarSize = 186.dp,
-                                onTapAvatar = {
-                                    when {
-                                        isSpeaking -> viewModel.stopSpeaking()
-                                        isListening -> viewModel.stopVoiceInput()
-                                        telemetry.hasMicPermission -> viewModel.startVoiceInput()
-                                        else -> micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
-                                }
-                            )
-
-                            // Compact Right Flanking Voice & Agent Wing
-                            HudGlassCard(
-                                modifier = Modifier
-                                    .weight(0.74f)
-                                    .clickable { onOpenVoice() }
-                                    .testTag("hero_right_wing"),
-                                borderColor = if (isWakeMicMonitoring) JarvisEmerald.copy(alpha = 0.65f) else JarvisBorderSubtle,
-                                cornerAccent = if (isThinking || isWakePrivacyMuted) UltronCrimson else MaterialTheme.colorScheme.primary
-                            ) {
-                                Text(coreLabel, style = MaterialTheme.typography.labelSmall, color = coreColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(activeAgent.code, style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite, maxLines = 1)
-                                Text(
-                                    text = if (isWakePrivacyMuted) "MUTED" else if (isWakeMicMonitoring) "HEY ULTRON" else "VOICE",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isWakePrivacyMuted) UltronCrimson else JarvisEmerald,
-                                    maxLines = 1
-                                )
-                                Text("${pendingNotesCount} TASKS", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary, maxLines = 1)
-                            }
-                        }
-
-                        // Hero ULTRON Identity, Natural Response Readout, Live Waveform & Holographic Pedestal
+                        CentralAvatarViewport(
+                            avatarStyle = settings.avatarStyle,
+                            coreState = coreState,
+                            effectiveLevel = effectiveLevel,
+                            visualEffects = settings.visualEffects,
+                            avatarSize = 196.dp,
+                            onTapAvatar = triggerMic
+                        )
                         Text(
                             text = "ULTRON",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                            color = JarvisArcWhite
+                            style = MaterialTheme.typography.headlineLarge.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontStyle = FontStyle.Italic,
+                                letterSpacing = 3.sp
+                            ),
+                            color = primaryAccent
                         )
                         Text(
-                            text = when {
-                                voiceError != null -> voiceError.orEmpty()
-                                aiError != null -> aiError.orEmpty()
-                                isListening && partialTranscript.isNotBlank() -> "\"$partialTranscript\""
-                                isListening -> recognitionStatus
-                                isThinking -> "Processing via ${activeAgent.displayName}..."
-                                latestReplyText.isNotBlank() -> latestReplyText
-                                isWakeMicMonitoring -> "Listening for \"Hey ULTRON\" • Ready to assist"
-                                else -> "I am online, ${settings.preferredAddressTitle}. Ready for commands."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (voiceError != null || aiError != null) UltronCrimson else JarvisTextSecondary,
+                            text = heroSubtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (voiceError != null || aiError != null) UltronCrimson else JarvisArcWhite,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 2.dp)
-                                .clickable { if (latestReplyText.isNotBlank()) onNavigate("chat") }
+                            overflow = TextOverflow.Ellipsis
                         )
-
                         LiveWaveformCanvas(
                             audioLevel = effectiveLevel,
                             isActive = isListening || isSpeaking || isThinking || isWakeMicMonitoring,
                             accentColor = coreColor,
-                            modifier = Modifier
-                                .fillMaxWidth(0.76f)
-                                .height(26.dp)
+                            modifier = Modifier.fillMaxWidth(0.84f).height(26.dp)
                         )
                         HolographicPedestalCanvas(
                             audioLevel = effectiveLevel,
                             isActive = isListening || isSpeaking || isThinking,
-                            primaryColor = MaterialTheme.colorScheme.primary,
+                            primaryColor = primaryAccent,
                             accentColor = UltronCrimson,
-                            modifier = Modifier
-                                .fillMaxWidth(0.72f)
-                                .height(22.dp)
+                            modifier = Modifier.fillMaxWidth(0.88f).height(42.dp)
                         )
-
+                        VoiceListeningAndResponseCard(
+                            voiceTitle = voiceTitle,
+                            voiceSubtitle = voiceSubtitle,
+                            isPrivacyMuted = isWakePrivacyMuted,
+                            isActive = isListening || isSpeaking || isThinking || isWakeMicMonitoring,
+                            audioLevel = effectiveLevel,
+                            transcriptText = latestReplyText.ifBlank { "I'm ready to assist you." },
+                            coreColor = coreColor,
+                            primaryAccent = primaryAccent,
+                            onOpenVoice = onOpenVoice,
+                            onToggleMute = { viewModel.toggleWakePrivacyMute() }
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SystemStatusHudPanel(
+                                telemetry = telemetry,
+                                ramUsedPct = ramUsedPct,
+                                cpuCores = cpuCores,
+                                geminiStatus = geminiStatus,
+                                primaryAccent = primaryAccent,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onNavigate("diagnostics") }
+                            )
+                            WorldInfoHudCard(
+                                weatherReport = weatherReport,
+                                localTime = timeString,
+                                primaryAccent = primaryAccent,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onNavigate("assistant_tools") }
+                            )
+                        }
+                        QuickAccessGridPanel(
+                            primaryAccent = primaryAccent,
+                            onNavigate = onNavigate,
+                            onOpenBrowser = { viewModel.openInInternalBrowser("https://duckduckgo.com") }
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ActiveTasksHudPanel(
+                                notifCount = notificationsLog.size,
+                                isWakeRunning = isWakeServiceRunning,
+                                isBusy = isThinking || isSpeaking,
+                                primaryAccent = primaryAccent,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onNavigate("task_manager") }
+                            )
+                            TopFeaturesHudCard(
+                                primaryAccent = primaryAccent,
+                                modifier = Modifier.weight(1f),
+                                onNavigate = onNavigate,
+                                onOpenVision = onOpenVision
+                            )
+                        }
+                        CompactCommandInputRow(
+                            inputText = inputText,
+                            onInputChange = { inputText = it },
+                            isListening = isListening,
+                            isSpeaking = isSpeaking,
+                            primaryAccent = primaryAccent,
+                            onMicClick = triggerMic,
+                            onSend = {
+                                if (inputText.isNotBlank()) {
+                                    viewModel.sendUserMessage(inputText)
+                                    inputText = ""
+                                }
+                            }
+                        )
                         Spacer(Modifier.height(6.dp))
+                    }
+                }
 
-                        // Proactive Intelligence Pill (when enabled)
-                        proactiveHint?.let { hint ->
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 6.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, JarvisBorderSubtle)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 10.dp, end = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "PROACTIVE: $hint",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = JarvisIce,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    IconButton(onClick = { viewModel.dismissProactiveHint() }) {
-                                        Icon(Icons.Default.Close, contentDescription = "Dismiss hint", tint = JarvisIce, modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                            }
-                        }
-
-                        // Dual-Column Left & Right Interactive Holographic Dashboard Panels
+                // Dismissible Proactive Intelligence Pill (top-center overlay when active)
+                proactiveHint?.let { hint ->
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 2.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = JarvisObsidianOrGlass(),
+                        border = BorderStroke(1.dp, primaryAccent.copy(alpha = 0.6f))
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.Top
+                            modifier = Modifier.padding(start = 10.dp, end = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                LeftSystemStatusPanel(telemetry, ramUsedPct, geminiStatus, isWakeServiceRunning) {
-                                    onNavigate("diagnostics")
-                                }
-                                LeftQuickAccessPanel(onNavigate = onNavigate) {
-                                    viewModel.openInInternalBrowser("https://duckduckgo.com")
-                                }
+                            Text(
+                                text = hint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = JarvisIce,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            IconButton(onClick = { viewModel.dismissProactiveHint() }) {
+                                Icon(Icons.Default.Close, contentDescription = "Dismiss hint", tint = JarvisIce, modifier = Modifier.size(14.dp))
                             }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                RightVoiceStatusPanel(
-                                    isListening = isListening,
-                                    isWakeRunning = isWakeServiceRunning,
-                                    isWakeMonitoring = isWakeMicMonitoring,
-                                    isPrivacyMuted = isWakePrivacyMuted,
-                                    wakeStandbyStatus = wakeStandbyStatus,
-                                    onOpenVoice = onOpenVoice,
-                                    onToggleMute = { viewModel.toggleWakePrivacyMute() }
-                                )
-                                RightIntelligenceTasksPanel(
-                                    activeAgentName = activeAgent.displayName,
-                                    pendingNotesCount = pendingNotesCount,
-                                    recentTaskCount = taskLogs.size,
-                                    a11yConnected = a11yConnected,
-                                    notifCount = notificationsLog.size,
-                                    isBusy = isThinking || isSpeaking,
-                                    onCancelActive = { viewModel.cancelOngoingTask(spokenFeedback = false) },
-                                    onOpenTasks = { onNavigate("task_manager") },
-                                    onOpenVision = onOpenVision,
-                                    onOpenNotifications = { onNavigate("notifications") }
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                }
-            }
-
-            // Quick Multilingual Suggestion Chips + Voice/Text Command Bar
-            val suggestions = listOf(
-                "ULTRON, ekta gaan banao",
-                "Play relaxing music",
-                "Search for latest technology news",
-                "Battery aur storage check karo",
-                "Daily briefing"
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                suggestions.forEach { chipText ->
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = JarvisGlass,
-                        border = BorderStroke(1.dp, JarvisBorderSubtle),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .clickable { viewModel.sendUserMessage(chipText) }
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                            Text(chipText, style = MaterialTheme.typography.labelMedium, color = JarvisIce, maxLines = 1)
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    placeholder = {
-                        Text(
-                            "Speak or ask ULTRON...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = JarvisTextMuted
-                        )
-                    },
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("command_input_field"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = JarvisBorderSubtle,
-                        focusedContainerColor = JarvisGlassStrong,
-                        unfocusedContainerColor = JarvisGlass,
-                        focusedTextColor = JarvisArcWhite,
-                        unfocusedTextColor = JarvisTextPrimary,
-                        cursorColor = MaterialTheme.colorScheme.primary
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = {
-                        if (inputText.isNotBlank()) {
-                            viewModel.sendUserMessage(inputText)
-                            inputText = ""
-                        }
-                    })
-                )
-
-                Surface(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable {
-                            when {
-                                isSpeaking -> viewModel.stopSpeaking()
-                                isListening -> viewModel.stopVoiceInput()
-                                telemetry.hasMicPermission -> viewModel.startVoiceInput()
-                                else -> micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        }
-                        .testTag("core_mic_button"),
-                    shape = CircleShape,
-                    color = when {
-                        isListening -> JarvisEmerald.copy(alpha = 0.25f)
-                        isSpeaking -> UltronCrimson.copy(alpha = 0.25f)
-                        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                    },
-                    border = BorderStroke(1.5.dp, if (isListening) JarvisEmerald else if (isSpeaking) UltronCrimson else MaterialTheme.colorScheme.primary)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = when {
-                                isSpeaking -> Icons.Default.Stop
-                                isListening -> Icons.Default.MicOff
-                                else -> Icons.Default.Mic
-                            },
-                            contentDescription = if (isListening) "Stop listening" else "Speak to Ultron",
-                            tint = if (isListening) JarvisEmerald else if (isSpeaking) UltronCrimson else JarvisArcWhite,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-
-                AnimatedVisibility(visible = inputText.isNotBlank()) {
-                    Surface(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                viewModel.sendUserMessage(inputText)
-                                inputText = ""
-                            }
-                            .testTag("send_command_button"),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send command", tint = JarvisVoid, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -693,12 +604,155 @@ fun MainCoreScreen(
 }
 
 @Composable
-private fun CentralAvatarOrbOnly(
+private fun JarvisObsidianOrGlass(): Color = JarvisGlassStrong.copy(alpha = 0.92f)
+
+@Composable
+private fun ReferenceTopHeaderBar(
+    telemetry: DeviceTelemetry,
+    dateString: String,
+    timeString: String,
+    primaryAccent: Color,
+    onOpenDeck: () -> Unit,
+    onNewChat: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Left: Original ULTRON Hex Emblem + Identity
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            UltronHexEmblemCanvas(
+                modifier = Modifier.size(32.dp),
+                primaryColor = primaryAccent,
+                accentColor = UltronCrimson
+            )
+            Column {
+                Text(
+                    text = "ULTRON",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.6.sp
+                    ),
+                    color = primaryAccent
+                )
+                Text(
+                    text = "Advanced AI Assistant",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = JarvisArcWhite,
+                    maxLines = 1
+                )
+            }
+        }
+
+        // Center: Reference Tagline Banner with glowing chevrons
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "<<<  ",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = primaryAccent,
+                maxLines = 1
+            )
+            Text(
+                text = "JARVIS-Style Intelligent Operating System",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp),
+                color = JarvisArcWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "  >>>",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = primaryAccent,
+                maxLines = 1
+            )
+        }
+
+        // Right: Telemetry icons + Battery + Date/Time + Quick Deck & New Chat
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = if (telemetry.isOnline) Icons.Default.Wifi else Icons.Default.WifiOff,
+                contentDescription = "Wi-Fi status",
+                tint = if (telemetry.isOnline) JarvisArcWhite else UltronCrimson,
+                modifier = Modifier.size(14.dp)
+            )
+            Icon(
+                imageVector = Icons.Default.Bluetooth,
+                contentDescription = "Bluetooth status",
+                tint = if (telemetry.bluetoothEnabled) primaryAccent else JarvisTextMuted,
+                modifier = Modifier.size(14.dp)
+            )
+            Icon(
+                imageVector = Icons.Default.SignalCellularAlt,
+                contentDescription = "Signal status",
+                tint = if (telemetry.isOnline) primaryAccent else JarvisTextMuted,
+                modifier = Modifier.size(14.dp)
+            )
+            Icon(
+                imageVector = if (telemetry.isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
+                contentDescription = "Battery",
+                tint = if (telemetry.isCharging) JarvisEmerald else primaryAccent,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = if (telemetry.batteryPercent >= 0) "${telemetry.batteryPercent}%" else "--",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = JarvisArcWhite
+            )
+            Column(
+                modifier = Modifier.padding(start = 4.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                Text(
+                    text = dateString,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                    color = JarvisTextSecondary,
+                    maxLines = 1
+                )
+                Text(
+                    text = timeString,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = JarvisArcWhite,
+                    maxLines = 1
+                )
+            }
+            IconButton(
+                onClick = onOpenDeck,
+                modifier = Modifier.testTag("home_deck_button")
+            ) {
+                Icon(Icons.Default.Dashboard, contentDescription = "Open Command Deck", tint = JarvisIce, modifier = Modifier.size(18.dp))
+            }
+            IconButton(
+                onClick = onNewChat,
+                modifier = Modifier.testTag("new_session_button")
+            ) {
+                Icon(Icons.Default.AddComment, contentDescription = "New session", tint = primaryAccent, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CentralAvatarViewport(
     avatarStyle: String,
     coreState: VoiceCoreState,
     effectiveLevel: Float,
     visualEffects: String,
-    avatarSize: androidx.compose.ui.unit.Dp,
+    avatarSize: Dp,
     onTapAvatar: () -> Unit
 ) {
     val coreMod = Modifier
@@ -726,93 +780,107 @@ private fun CentralAvatarOrbOnly(
 }
 
 @Composable
-private fun CentralHeroAvatarStage(
-    avatarStyle: String,
-    coreState: VoiceCoreState,
-    effectiveLevel: Float,
-    visualEffects: String,
-    coreColor: Color,
-    coreLabel: String,
-    avatarSize: androidx.compose.ui.unit.Dp,
-    compact: Boolean,
-    statusHeadline: String,
-    isErrorStatus: Boolean,
-    onTapAvatar: () -> Unit
+private fun RadarReticleCanvas(
+    primaryAccent: Color,
+    modifier: Modifier = Modifier
 ) {
-    CentralAvatarOrbOnly(
-        avatarStyle = avatarStyle,
-        coreState = coreState,
-        effectiveLevel = effectiveLevel,
-        visualEffects = visualEffects,
-        avatarSize = avatarSize,
-        onTapAvatar = onTapAvatar
+    val transition = rememberInfiniteTransition(label = "radar")
+    val deg by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing)),
+        label = "radarSweep"
     )
-    StatusPill(label = coreLabel, color = coreColor)
-    Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
-    Text(
-        text = "ULTRON",
-        style = (if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge)
-            .copy(fontWeight = FontWeight.Bold),
-        color = JarvisArcWhite
-    )
-    Text(
-        text = statusHeadline,
-        style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-        color = if (isErrorStatus) UltronCrimson else JarvisTextSecondary,
-        textAlign = TextAlign.Center,
-        maxLines = if (compact) 1 else 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(horizontal = 8.dp)
-    )
-    Spacer(Modifier.height(if (compact) 2.dp else 6.dp))
-    LiveWaveformCanvas(
-        audioLevel = effectiveLevel,
-        isActive = coreState != VoiceCoreState.IDLE,
-        accentColor = coreColor,
-        modifier = Modifier
-            .fillMaxWidth(0.85f)
-            .height(if (compact) 16.dp else 28.dp)
-    )
-    HolographicPedestalCanvas(
-        audioLevel = effectiveLevel,
-        isActive = coreState != VoiceCoreState.IDLE,
-        primaryColor = MaterialTheme.colorScheme.primary,
-        accentColor = UltronCrimson,
-        modifier = Modifier
-            .fillMaxWidth(0.80f)
-            .height(if (compact) 14.dp else 24.dp)
-    )
-}
-
-@Composable
-private fun LeftSystemStatusPanel(
-    telemetry: com.example.engine.DeviceTelemetry,
-    ramUsedPct: Int,
-    geminiStatus: String,
-    isWakeRunning: Boolean,
-    onOpenDiagnostics: () -> Unit
-) {
-    HudGlassCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpenDiagnostics)
-            .testTag("panel_system_status"),
-        borderColor = JarvisBorderSubtle,
-        cornerAccent = MaterialTheme.colorScheme.primary
-    ) {
-        Text("SYSTEM STATUS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(4.dp))
-        HudStatLine("AI Core", if ("Online" in geminiStatus || "Ready" in geminiStatus) "Online" else "Local", JarvisEmerald)
-        HudStatLine("Voice Engine", if (telemetry.hasMicPermission) "Ready" else "Mic Needed", if (telemetry.hasMicPermission) JarvisEmerald else UltronCrimson)
-        HudStatLine("Network", telemetry.networkType, if (telemetry.isOnline) JarvisEmerald else UltronCrimson)
-        HudStatLine("Battery", if (telemetry.batteryPercent >= 0) "${telemetry.batteryPercent}%" else "--", JarvisCyan)
-        HudStatLine("RAM / Temp", "$ramUsedPct% • ${telemetry.batteryTempC.toInt()}°C", JarvisIce)
-        HudStatLine("Standby", if (isWakeRunning) "Active" else "Off", if (isWakeRunning) JarvisEmerald else JarvisTextMuted)
+    Canvas(modifier = modifier) {
+        val c = center
+        val r = size.minDimension * 0.44f
+        drawCircle(primaryAccent.copy(alpha = 0.4f), r, c, style = Stroke(1.2.dp.toPx()))
+        drawCircle(primaryAccent.copy(alpha = 0.25f), r * 0.62f, c, style = Stroke(1.dp.toPx()))
+        drawLine(primaryAccent.copy(alpha = 0.35f), Offset(c.x - r, c.y), Offset(c.x + r, c.y), 1.dp.toPx())
+        drawLine(primaryAccent.copy(alpha = 0.35f), Offset(c.x, c.y - r), Offset(c.x, c.y + r), 1.dp.toPx())
+        rotate(deg, c) {
+            drawArc(
+                color = UltronCrimson.copy(alpha = 0.85f),
+                startAngle = 0f,
+                sweepAngle = 55f,
+                useCenter = false,
+                topLeft = Offset(c.x - r * 0.85f, c.y - r * 0.85f),
+                size = Size(r * 1.7f, r * 1.7f),
+                style = Stroke(2.dp.toPx())
+            )
+        }
+        drawCircle(JarvisArcWhite, 2.dp.toPx(), c)
     }
 }
 
 @Composable
-private fun LeftQuickAccessPanel(
+private fun SystemStatusHudPanel(
+    telemetry: DeviceTelemetry,
+    ramUsedPct: Int,
+    cpuCores: Int,
+    geminiStatus: String,
+    primaryAccent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    HudGlassCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("panel_system_status"),
+        borderColor = primaryAccent.copy(alpha = 0.55f),
+        cornerAccent = primaryAccent
+    ) {
+        Text(
+            "SYSTEM STATUS",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+            color = primaryAccent
+        )
+        Spacer(Modifier.height(4.dp))
+        CheckStatRow("AI Core", if ("Online" in geminiStatus || "Ready" in geminiStatus) "Online" else "Local", JarvisEmerald)
+        CheckStatRow("Voice Engine", if (telemetry.hasMicPermission) "Ready" else "Permission", if (telemetry.hasMicPermission) JarvisEmerald else UltronCrimson)
+        CheckStatRow("Internet", if (telemetry.isOnline) "Connected" else "Offline", if (telemetry.isOnline) JarvisEmerald else UltronCrimson)
+        CheckStatRow("Battery", if (telemetry.batteryPercent >= 0) "${telemetry.batteryPercent}%" else "--", JarvisEmerald)
+        CheckStatRow("RAM Usage", "$ramUsedPct%", if (ramUsedPct > 85) UltronCrimson else JarvisEmerald)
+        CheckStatRow("CPU / Temp", "${cpuCores}C • ${telemetry.batteryTempC.toInt()}°C", JarvisEmerald)
+    }
+}
+
+@Composable
+private fun CheckStatRow(label: String, value: String, color: Color) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 1.5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Default.CheckCircle,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(12.dp)
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = JarvisArcWhite,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = ": $value",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+            color = color,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun QuickAccessGridPanel(
+    primaryAccent: Color,
     onNavigate: (String) -> Unit,
     onOpenBrowser: () -> Unit
 ) {
@@ -820,162 +888,34 @@ private fun LeftQuickAccessPanel(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("panel_quick_access"),
-        borderColor = JarvisBorderSubtle,
-        cornerAccent = MaterialTheme.colorScheme.primary
+        borderColor = primaryAccent.copy(alpha = 0.55f),
+        cornerAccent = primaryAccent
     ) {
-        Text("QUICK ACCESS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(6.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            QuickTileButton(Icons.Default.Apps, "Apps", Modifier.weight(1f)) { onNavigate("app_launcher") }
-            QuickTileButton(Icons.Default.FolderOpen, "Files", Modifier.weight(1f)) { onNavigate("file_manager") }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            QuickTileButton(Icons.Default.CameraAlt, "Camera", Modifier.weight(1f)) { onNavigate("vision") }
-            QuickTileButton(Icons.Default.Public, "Browser", Modifier.weight(1f), onOpenBrowser)
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            QuickTileButton(Icons.Default.LibraryMusic, "AI Music", Modifier.weight(1f)) { onNavigate("music_studio") }
-            QuickTileButton(Icons.Default.SmartDisplay, "Video", Modifier.weight(1f)) { onNavigate("video_player") }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            QuickTileButton(Icons.Default.MusicNote, "Player", Modifier.weight(1f)) { onNavigate("media_player") }
-            QuickTileButton(Icons.Default.Search, "AI Search", Modifier.weight(1f)) { onNavigate("universal_search") }
-        }
-    }
-}
-
-@Composable
-private fun RightVoiceStatusPanel(
-    isListening: Boolean,
-    isWakeRunning: Boolean,
-    isWakeMonitoring: Boolean,
-    isPrivacyMuted: Boolean,
-    wakeStandbyStatus: String,
-    onOpenVoice: () -> Unit,
-    onToggleMute: () -> Unit
-) {
-    HudGlassCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpenVoice)
-            .testTag("panel_voice_status"),
-        borderColor = if (isPrivacyMuted) UltronCrimson.copy(alpha = 0.65f) else JarvisBorderSubtle,
-        cornerAccent = if (isPrivacyMuted) UltronCrimson else MaterialTheme.colorScheme.primary
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(Icons.Default.GraphicEq, contentDescription = null, tint = if (isWakeMonitoring) JarvisEmerald else MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-            Text("VOICE & WAKE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        }
-        Spacer(Modifier.height(4.dp))
         Text(
-            text = when {
-                isListening -> "Listening to command..."
-                isPrivacyMuted -> "Privacy Mute Active"
-                isWakeMonitoring -> "Listening: \"Hey ULTRON\""
-                isWakeRunning -> wakeStandbyStatus
-                else -> "Tap to speak or arm standby"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = if (isPrivacyMuted) UltronCrimson else JarvisArcWhite,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            "QUICK ACCESS",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+            color = primaryAccent
         )
-        Spacer(Modifier.height(6.dp))
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .clickable(onClick = onToggleMute)
-                .testTag("core_wake_mute_btn"),
-            shape = RoundedCornerShape(10.dp),
-            color = if (isPrivacyMuted) JarvisEmerald.copy(alpha = 0.16f) else UltronCrimson.copy(alpha = 0.14f),
-            border = BorderStroke(1.dp, if (isPrivacyMuted) JarvisEmerald else UltronCrimson.copy(alpha = 0.7f))
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            ) {
-                Icon(
-                    imageVector = if (isPrivacyMuted) Icons.Default.Mic else Icons.Default.MicOff,
-                    contentDescription = if (isPrivacyMuted) "Unmute wake mic" else "Mute wake mic",
-                    tint = if (isPrivacyMuted) JarvisEmerald else UltronCrimson,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = if (isPrivacyMuted) "UNMUTE MIC" else "MUTE MIC",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isPrivacyMuted) JarvisEmerald else UltronCrimson,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RightIntelligenceTasksPanel(
-    activeAgentName: String,
-    pendingNotesCount: Int,
-    recentTaskCount: Int,
-    a11yConnected: Boolean,
-    notifCount: Int,
-    isBusy: Boolean,
-    onCancelActive: () -> Unit,
-    onOpenTasks: () -> Unit,
-    onOpenVision: () -> Unit,
-    onOpenNotifications: () -> Unit
-) {
-    HudGlassCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("panel_ai_tasks"),
-        borderColor = if (isBusy) UltronCrimson.copy(alpha = 0.7f) else JarvisBorderSubtle,
-        cornerAccent = if (isBusy) UltronCrimson else MaterialTheme.colorScheme.primary
-    ) {
-        Text("AI & OPERATIONS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(4.dp))
-        HudStatLine("Agent", activeAgentName.substringBefore(" "), JarvisCyan)
-        HudStatLine("Tasks", "$pendingNotesCount open • $recentTaskCount runs", JarvisArcWhite)
-        HudStatLine("Screen", if (a11yConnected) "Ready" else "Setup", if (a11yConnected) JarvisEmerald else JarvisTextMuted)
-        HudStatLine("Alerts", "$notifCount logged", JarvisIce)
-
-        Spacer(Modifier.height(6.dp))
-        if (isBusy) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clickable(onClick = onCancelActive)
-                    .testTag("core_cancel_task_btn"),
-                shape = RoundedCornerShape(10.dp),
-                color = UltronCrimson.copy(alpha = 0.22f),
-                border = BorderStroke(1.dp, UltronCrimson)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(Icons.Default.Stop, contentDescription = "Cancel active task", tint = UltronCrimson, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("CANCEL TASK", style = MaterialTheme.typography.labelSmall, color = UltronCrimson)
-                }
-            }
-        } else {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                QuickTileButton(Icons.Default.Hub, "Tasks", Modifier.weight(1f), onOpenTasks)
-                QuickTileButton(Icons.Default.CenterFocusStrong, "Screen", Modifier.weight(1f), onOpenVision)
-                QuickTileButton(Icons.Default.NotificationsActive, "Alerts", Modifier.weight(1f), onOpenNotifications)
-            }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            NeonQuickTile(Icons.Default.Apps, "Apps", primaryAccent, Modifier.weight(1f)) { onNavigate("app_launcher") }
+            NeonQuickTile(Icons.Default.FolderOpen, "Files", primaryAccent, Modifier.weight(1f)) { onNavigate("file_manager") }
+            NeonQuickTile(Icons.Default.Settings, "Settings", primaryAccent, Modifier.weight(1f)) { onNavigate("settings") }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            NeonQuickTile(Icons.Default.CameraAlt, "Camera", primaryAccent, Modifier.weight(1f)) { onNavigate("vision") }
+            NeonQuickTile(Icons.Default.Public, "Browser", primaryAccent, Modifier.weight(1f), onOpenBrowser)
+            NeonQuickTile(Icons.Default.GridView, "More", primaryAccent, Modifier.weight(1f)) { onNavigate("deck") }
         }
     }
 }
 
 @Composable
-private fun QuickTileButton(
+private fun NeonQuickTile(
     icon: ImageVector,
     label: String,
+    accent: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -984,28 +924,410 @@ private fun QuickTileButton(
             .height(48.dp)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
-        color = JarvisGlassStrong,
-        border = BorderStroke(1.dp, JarvisBorderSubtle)
+        color = accent.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.48f))
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 4.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.padding(2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(icon, contentDescription = label, tint = JarvisArcWhite, modifier = Modifier.size(18.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                color = JarvisArcWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 @Composable
-private fun HudStatLine(label: String, value: String, valueColor: Color) {
+private fun ActiveTasksHudPanel(
+    notifCount: Int,
+    isWakeRunning: Boolean,
+    isBusy: Boolean,
+    primaryAccent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    HudGlassCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("panel_active_tasks"),
+        borderColor = primaryAccent.copy(alpha = 0.55f),
+        cornerAccent = primaryAccent
+    ) {
+        Text(
+            "ACTIVE TASKS",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+            color = primaryAccent
+        )
+        Spacer(Modifier.height(3.dp))
+        TaskDotRow("Monitoring Notifs ($notifCount)", if (notifCount > 0) JarvisEmerald else primaryAccent)
+        TaskDotRow(if (isBusy) "Executing Task..." else "Ready for Commands", primaryAccent)
+        TaskDotRow(if (isWakeRunning) "Background Service Active" else "Wake Standby Off", if (isWakeRunning) JarvisEmerald else JarvisTextMuted)
+    }
+}
+
+@Composable
+private fun TaskDotRow(label: String, dotColor: Color) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 1.5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary, maxLines = 1)
-        Text(value, style = MaterialTheme.typography.labelSmall, color = valueColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = dotColor, modifier = Modifier.size(11.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            color = JarvisArcWhite,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+    }
+}
+
+@Composable
+private fun VoiceListeningAndResponseCard(
+    voiceTitle: String,
+    voiceSubtitle: String,
+    isPrivacyMuted: Boolean,
+    isActive: Boolean,
+    audioLevel: Float,
+    transcriptText: String,
+    coreColor: Color,
+    primaryAccent: Color,
+    onOpenVoice: () -> Unit,
+    onToggleMute: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Upper Voice Assistant Listening Box
+        HudGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenVoice)
+                .testTag("panel_voice_status"),
+            borderColor = if (isPrivacyMuted) UltronCrimson.copy(alpha = 0.65f) else primaryAccent.copy(alpha = 0.6f),
+            cornerAccent = if (isPrivacyMuted) UltronCrimson else primaryAccent
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IconButton(
+                    onClick = onToggleMute,
+                    modifier = Modifier.testTag("core_wake_mute_btn")
+                ) {
+                    Icon(
+                        imageVector = if (isPrivacyMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                        contentDescription = if (isPrivacyMuted) "Unmute wake mic" else "Mute wake mic",
+                        tint = if (isPrivacyMuted) UltronCrimson else JarvisArcWhite,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = voiceTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (isPrivacyMuted) UltronCrimson else JarvisArcWhite,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = voiceSubtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = primaryAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        // Waveform & Live Response Box
+        HudGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderColor = primaryAccent.copy(alpha = 0.5f),
+            cornerAccent = primaryAccent
+        ) {
+            LiveWaveformCanvas(
+                audioLevel = audioLevel,
+                isActive = isActive,
+                accentColor = coreColor,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Hey ULTRON...",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = JarvisArcWhite,
+                maxLines = 1
+            )
+            Text(
+                text = transcriptText,
+                style = MaterialTheme.typography.labelSmall,
+                color = JarvisIce,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorldInfoHudCard(
+    weatherReport: WeatherReport?,
+    localTime: String,
+    primaryAccent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val infinite = rememberInfiniteTransition(label = "earthOrbit")
+    val spinDeg by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing)),
+        label = "earthSpin"
+    )
+    val previewPainter = if (LocalInspectionMode.current) {
+        painterResource(id = R.drawable.img_ultron_holo_earth_1798528984637)
+    } else null
+
+    HudGlassCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("panel_world_info"),
+        borderColor = primaryAccent.copy(alpha = 0.55f),
+        cornerAccent = primaryAccent
+    ) {
+        Text(
+            "WORLD INFO",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+            color = primaryAccent
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(66.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = R.drawable.img_ultron_holo_earth_1798528984637,
+                    contentDescription = "Holographic Earth",
+                    placeholder = previewPainter,
+                    error = previewPainter,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    rotate(spinDeg, center) {
+                        drawOval(
+                            color = primaryAccent.copy(alpha = 0.65f),
+                            topLeft = Offset(2.dp.toPx(), size.height * 0.34f),
+                            size = Size(size.width - 4.dp.toPx(), size.height * 0.32f),
+                            style = Stroke(1.2.dp.toPx())
+                        )
+                    }
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.Default.WbSunny, contentDescription = null, tint = GoldStar, modifier = Modifier.size(13.dp))
+                    Text(
+                        text = if (weatherReport != null) {
+                            "${weatherReport.temperatureC.toInt()}°C  ${weatherReport.condition}"
+                        } else {
+                            "Tap to fetch weather"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = JarvisArcWhite,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.Default.LocationOn, contentDescription = null, tint = primaryAccent, modifier = Modifier.size(13.dp))
+                    Text(
+                        text = weatherReport?.locationName ?: "Detecting location...",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = JarvisIce,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.Default.Schedule, contentDescription = null, tint = primaryAccent, modifier = Modifier.size(13.dp))
+                    Text(
+                        text = localTime,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = JarvisArcWhite,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopFeaturesHudCard(
+    primaryAccent: Color,
+    modifier: Modifier = Modifier,
+    onNavigate: (String) -> Unit,
+    onOpenVision: () -> Unit
+) {
+    val features = listOf(
+        "Voice Control" to { onNavigate("voice") },
+        "Screen Analysis" to onOpenVision,
+        "Android Automation" to { onNavigate("automations") },
+        "Smart Memory" to { onNavigate("memory_center") },
+        "Multi-Language" to { onNavigate("settings") }
+    )
+    HudGlassCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("panel_top_features"),
+        borderColor = primaryAccent.copy(alpha = 0.55f),
+        cornerAccent = primaryAccent
+    ) {
+        Text(
+            "TOP FEATURES",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+            color = primaryAccent
+        )
+        Spacer(Modifier.height(3.dp))
+        features.forEach { (label, action) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = action)
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Default.Star, contentDescription = null, tint = GoldStar, modifier = Modifier.size(12.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = JarvisArcWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactCommandInputRow(
+    inputText: String,
+    onInputChange: (String) -> Unit,
+    isListening: Boolean,
+    isSpeaking: Boolean,
+    primaryAccent: Color,
+    onMicClick: () -> Unit,
+    onSend: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        OutlinedTextField(
+            value = inputText,
+            onValueChange = onInputChange,
+            placeholder = {
+                Text(
+                    "Ask or command ULTRON...",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = JarvisTextMuted
+                )
+            },
+            singleLine = true,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("command_input_field"),
+            shape = RoundedCornerShape(24.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = primaryAccent,
+                unfocusedBorderColor = primaryAccent.copy(alpha = 0.45f),
+                focusedContainerColor = JarvisGlassStrong.copy(alpha = 0.85f),
+                unfocusedContainerColor = JarvisGlass.copy(alpha = 0.72f),
+                focusedTextColor = JarvisArcWhite,
+                unfocusedTextColor = JarvisTextPrimary,
+                cursorColor = primaryAccent
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { onSend() })
+        )
+        Surface(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onMicClick)
+                .testTag("core_mic_button"),
+            shape = CircleShape,
+            color = when {
+                isListening -> JarvisEmerald.copy(alpha = 0.25f)
+                isSpeaking -> UltronCrimson.copy(alpha = 0.25f)
+                else -> primaryAccent.copy(alpha = 0.16f)
+            },
+            border = BorderStroke(1.5.dp, if (isListening) JarvisEmerald else if (isSpeaking) UltronCrimson else primaryAccent)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = when {
+                        isSpeaking -> Icons.Default.Stop
+                        isListening -> Icons.Default.MicOff
+                        else -> Icons.Default.Mic
+                    },
+                    contentDescription = if (isListening) "Stop listening" else "Speak to ULTRON",
+                    tint = if (isListening) JarvisEmerald else if (isSpeaking) UltronCrimson else JarvisArcWhite,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        AnimatedVisibility(visible = inputText.isNotBlank()) {
+            Surface(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onSend)
+                    .testTag("send_command_button"),
+                shape = CircleShape,
+                color = primaryAccent
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = "Send command",
+                        tint = JarvisVoid,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
     }
 }

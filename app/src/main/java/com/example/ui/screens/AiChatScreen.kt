@@ -31,13 +31,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddComment
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -256,18 +261,43 @@ fun AiChatScreen(
                     contentPadding = PaddingValues(vertical = 4.dp)
                 ) {
                     items(messages, key = { it.id }) { msg ->
-                        ChatBubbleCard(msg, bubbleFraction)
+                        val msgIdx = messages.indexOf(msg)
+                        val prevUserPrompt = if (msg.role == "model" && msgIdx > 0) {
+                            messages.take(msgIdx).lastOrNull { it.role == "user" }?.content
+                        } else null
+                        ChatBubbleCard(
+                            msg = msg,
+                            widthFraction = bubbleFraction,
+                            onCopy = {
+                                viewModel.deviceController.copyToClipboard("ULTRON Chat", msg.content)
+                                viewModel.showBanner("Copied message to clipboard.")
+                            },
+                            onEdit = {
+                                inputText = msg.content
+                            },
+                            onSaveNote = {
+                                viewModel.addNote("AI_NOTE", msg.content.take(80), msg.content)
+                                viewModel.showBanner("Saved to ULTRON Notes.")
+                            },
+                            onRegenerate = if (prevUserPrompt != null) {
+                                { viewModel.sendUserMessage(prevUserPrompt) }
+                            } else null
+                        )
                     }
                     if (streamingReply.isNotBlank()) {
                         item(key = "chat_streaming") {
                             ChatBubbleCard(
-                                MessageEntity(
+                                msg = MessageEntity(
                                     conversationId = 0,
                                     role = "model",
                                     content = streamingReply,
                                     actionBadge = "STREAMING"
                                 ),
-                                bubbleFraction
+                                widthFraction = bubbleFraction,
+                                onCopy = {
+                                    viewModel.deviceController.copyToClipboard("ULTRON Chat", streamingReply)
+                                    viewModel.showBanner("Copied reply.")
+                                }
                             )
                         }
                     }
@@ -292,8 +322,9 @@ fun AiChatScreen(
             OutlinedTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
-                placeholder = { Text("Message ULTRON (${settings.preferredAddressTitle})...", color = JarvisTextMuted) },
-                singleLine = true,
+                placeholder = { Text("Ask or tell ULTRON to write, analyze, code...", color = JarvisTextMuted) },
+                singleLine = false,
+                maxLines = 4,
                 modifier = Modifier.weight(1f).testTag("chat_input_field"),
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -366,7 +397,14 @@ fun AiChatScreen(
 }
 
 @Composable
-private fun ChatBubbleCard(msg: MessageEntity, widthFraction: Float = 0.90f) {
+private fun ChatBubbleCard(
+    msg: MessageEntity,
+    widthFraction: Float = 0.90f,
+    onCopy: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null,
+    onSaveNote: (() -> Unit)? = null,
+    onRegenerate: (() -> Unit)? = null
+) {
     val isUser = msg.role == "user"
     val isSystem = msg.role == "system"
     Column(
@@ -393,7 +431,7 @@ private fun ChatBubbleCard(msg: MessageEntity, widthFraction: Float = 0.90f) {
                     },
                     RoundedCornerShape(14.dp)
                 )
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 2.dp)
         ) {
             Column {
                 Row(
@@ -423,7 +461,49 @@ private fun ChatBubbleCard(msg: MessageEntity, widthFraction: Float = 0.90f) {
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(msg.content, style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                SelectionContainer {
+                    Text(msg.content, style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                }
+                if (onCopy != null || onEdit != null || onSaveNote != null || onRegenerate != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (onCopy != null) {
+                            IconButton(
+                                onClick = onCopy,
+                                modifier = Modifier.testTag("chat_copy_${msg.id}")
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy message", tint = JarvisTextSecondary, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        if (onEdit != null) {
+                            IconButton(
+                                onClick = onEdit,
+                                modifier = Modifier.testTag("chat_edit_${msg.id}")
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit in input", tint = JarvisTextSecondary, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        if (onSaveNote != null) {
+                            IconButton(
+                                onClick = onSaveNote,
+                                modifier = Modifier.testTag("chat_save_${msg.id}")
+                            ) {
+                                Icon(Icons.Default.BookmarkAdd, contentDescription = "Save to Notes", tint = JarvisIce, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        if (onRegenerate != null) {
+                            IconButton(
+                                onClick = onRegenerate,
+                                modifier = Modifier.testTag("chat_regen_${msg.id}")
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Regenerate reply", tint = JarvisCyan, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
             }
         }
     }

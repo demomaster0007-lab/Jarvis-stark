@@ -335,10 +335,12 @@ class UltronPlatformRobolectricTest {
 
     @Test
     @Config(qualifiers = "w840dp-h380dp-land")
-    fun `floating desktop window chrome triggers minimize, maximize, and close`() {
+    fun `floating desktop window chrome triggers minimize, maximize, pin, opacity, snap, and close`() {
         var minimized = false
         var maximized = false
         var closed = false
+        var pinned = false
+        var snapped: String? = null
         val winState = com.example.engine.UltronFloatingWindowState(
             type = com.example.engine.UltronFloatingWindowType.MEDIA_PLAYER,
             isOpen = true
@@ -354,6 +356,8 @@ class UltronPlatformRobolectricTest {
                     onFocus = {},
                     onMove = { _, _ -> },
                     onResize = { _, _ -> },
+                    onSnap = { snapped = it },
+                    onToggleAlwaysOnTop = { pinned = true },
                     onMinimize = { minimized = true },
                     onToggleMaximize = { maximized = true },
                     onClose = { closed = true }
@@ -364,13 +368,34 @@ class UltronPlatformRobolectricTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("floating_win_MEDIA_PLAYER").assertIsDisplayed()
+        composeRule.onNodeWithTag("win_resize_br_MEDIA_PLAYER", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("win_pin_MEDIA_PLAYER").performClick()
+        composeRule.onNodeWithTag("win_opacity_MEDIA_PLAYER").performClick()
+        composeRule.onNodeWithTag("win_snap_MEDIA_PLAYER").performClick()
         composeRule.onNodeWithTag("win_min_MEDIA_PLAYER").performClick()
         composeRule.onNodeWithTag("win_max_MEDIA_PLAYER").performClick()
         composeRule.onNodeWithTag("win_close_MEDIA_PLAYER").performClick()
+        assertTrue(pinned)
+        assertNotNull(snapped)
         assertTrue(minimized)
         assertTrue(maximized)
         assertTrue(closed)
     }
+
+    @Test
+    @Config(qualifiers = "w840dp-h380dp-land")
+    fun `calculator floating window evaluates expression cleanly`() {
+        composeRule.setContent {
+            JarvisTheme(hudTheme = "CYAN") {
+                com.example.ui.components.CalculatorWindowBody()
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calc_btn_7").performClick()
+        composeRule.onNodeWithTag("calc_btn_+").performClick()
+        composeRule.onNodeWithTag("calc_btn_8").performClick()
+        composeRule.onNodeWithTag("calc_btn_=").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("15", substring = true).assertIsDisplayed()
+    }
 }
-
-

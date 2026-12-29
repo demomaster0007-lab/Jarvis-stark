@@ -86,6 +86,7 @@ import com.example.engine.DiagnosticsEngine
 import com.example.engine.DuplicateFileGroup
 import com.example.engine.FileManagerEngine
 import com.example.engine.FileSortMode
+import com.example.engine.FreeformWindowHelper
 import com.example.engine.GeneratedMusicResult
 import com.example.engine.ManagedFileItem
 import com.example.engine.MediaCatalogEngine
@@ -2696,13 +2697,40 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---- Floating Multi-Window, AI Music Studio, Video Theater, Universal Search & Browser ----
 
+    private val windowLayoutPrefs by lazy {
+        appContext.getSharedPreferences("ultron_window_layout", android.content.Context.MODE_PRIVATE)
+    }
+
+    private fun restoreWindowLayout(type: UltronFloatingWindowType): UltronFloatingWindowState {
+        val base = UltronFloatingWindowState(type)
+        val p = "win_${type.name}_"
+        return base.copy(
+            xPx = windowLayoutPrefs.getFloat("${p}x", base.xPx),
+            yPx = windowLayoutPrefs.getFloat("${p}y", base.yPx),
+            widthDp = windowLayoutPrefs.getInt("${p}w", base.widthDp).coerceIn(type.minWidthDp, 1100),
+            heightDp = windowLayoutPrefs.getInt("${p}h", base.heightDp).coerceIn(type.minHeightDp, 720),
+            opacity = windowLayoutPrefs.getFloat("${p}op", base.opacity).coerceIn(0.45f, 1f)
+        )
+    }
+
+    private fun persistWindowLayout(state: UltronFloatingWindowState) {
+        val p = "win_${state.type.name}_"
+        windowLayoutPrefs.edit()
+            .putFloat("${p}x", state.xPx)
+            .putFloat("${p}y", state.yPx)
+            .putInt("${p}w", state.widthDp)
+            .putInt("${p}h", state.heightDp)
+            .putFloat("${p}op", state.opacity)
+            .apply()
+    }
+
     fun openFloatingWindow(type: UltronFloatingWindowType) {
         topFloatingZ += 1f
         val curMap = _floatingWindows.value.toMutableMap()
-        val existing = curMap[type] ?: UltronFloatingWindowState(type)
+        val existing = curMap[type] ?: restoreWindowLayout(type)
         val openSiblings = curMap.values.count { it.isOpen && !it.isMinimized && it.type != type }
-        val defaultX = if (existing.isOpen) existing.xPx else 24f + (openSiblings % 3) * 190f
-        val defaultY = if (existing.isOpen) existing.yPx else 16f + (openSiblings % 2) * 32f
+        val defaultX = if (existing.isOpen) existing.xPx else (24f + (openSiblings % 3) * 140f)
+        val defaultY = if (existing.isOpen) existing.yPx else (16f + (openSiblings % 2) * 32f)
         curMap[type] = existing.copy(
             isOpen = true,
             isMinimized = false,
@@ -2724,7 +2752,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun minimizeFloatingWindow(type: UltronFloatingWindowType) {
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
-        curMap[type] = existing.copy(isOpen = true, isMinimized = true, isMaximized = false)
+        curMap[type] = existing.copy(isOpen = true, isMinimized = true, isMaximized = false, snapMode = "NONE")
         _floatingWindows.value = curMap
     }
 
@@ -2732,10 +2760,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         topFloatingZ += 1f
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
+        val nextMax = !(existing.isMaximized || existing.snapMode == "MAX")
         curMap[type] = existing.copy(
             isOpen = true,
             isMinimized = false,
-            isMaximized = !existing.isMaximized,
+            isMaximized = nextMax,
+            snapMode = if (nextMax) "MAX" else "NONE",
             zOrder = topFloatingZ
         )
         _floatingWindows.value = curMap
@@ -2745,45 +2775,134 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         topFloatingZ += 1f
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
-        curMap[type] = existing.copy(
+        val updated = existing.copy(
             isOpen = true,
             isMinimized = false,
             isMaximized = false,
+            snapMode = "NONE",
             widthDp = type.defaultWidthDp,
             heightDp = type.defaultHeightDp,
             zOrder = topFloatingZ
         )
+        curMap[type] = updated
         _floatingWindows.value = curMap
+        persistWindowLayout(updated)
     }
 
     fun closeFloatingWindow(type: UltronFloatingWindowType) {
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
-        curMap[type] = existing.copy(isOpen = false, isMinimized = false, isMaximized = false)
+        persistWindowLayout(existing)
+        curMap[type] = existing.copy(isOpen = false, isMinimized = false, isMaximized = false, snapMode = "NONE")
         _floatingWindows.value = curMap
     }
 
     fun moveFloatingWindow(type: UltronFloatingWindowType, newX: Float, newY: Float) {
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
-        curMap[type] = existing.copy(xPx = newX, yPx = newY)
+        val updated = existing.copy(xPx = newX, yPx = newY)
+        curMap[type] = updated
         _floatingWindows.value = curMap
+        persistWindowLayout(updated)
     }
 
     fun resizeFloatingWindow(type: UltronFloatingWindowType, newWidthDp: Int, newHeightDp: Int) {
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
+        val updated = existing.copy(
+            widthDp = newWidthDp.coerceIn(type.minWidthDp, 1200),
+            heightDp = newHeightDp.coerceIn(type.minHeightDp, 760),
+            isMaximized = false,
+            snapMode = "NONE"
+        )
+        curMap[type] = updated
+        _floatingWindows.value = curMap
+        persistWindowLayout(updated)
+    }
+
+    fun updateFloatingWindowBounds(
+        type: UltronFloatingWindowType,
+        newX: Float,
+        newY: Float,
+        newWidthDp: Int,
+        newHeightDp: Int
+    ) {
+        val curMap = _floatingWindows.value.toMutableMap()
+        val existing = curMap[type] ?: return
+        val updated = existing.copy(
+            xPx = newX,
+            yPx = newY,
+            widthDp = newWidthDp.coerceIn(type.minWidthDp, 1200),
+            heightDp = newHeightDp.coerceIn(type.minHeightDp, 760),
+            isMaximized = false,
+            snapMode = "NONE"
+        )
+        curMap[type] = updated
+        _floatingWindows.value = curMap
+        persistWindowLayout(updated)
+    }
+
+    fun snapFloatingWindow(type: UltronFloatingWindowType, snapMode: String) {
+        val curMap = _floatingWindows.value.toMutableMap()
+        val existing = curMap[type] ?: return
+        topFloatingZ += 1f
         curMap[type] = existing.copy(
-            widthDp = newWidthDp.coerceIn(260, 760),
-            heightDp = newHeightDp.coerceIn(190, 560),
-            isMaximized = false
+            snapMode = snapMode,
+            isMaximized = snapMode == "MAX",
+            zOrder = topFloatingZ
         )
         _floatingWindows.value = curMap
     }
 
+    fun toggleFloatingWindowPin(type: UltronFloatingWindowType) {
+        val curMap = _floatingWindows.value.toMutableMap()
+        val existing = curMap[type] ?: return
+        topFloatingZ += 1f
+        curMap[type] = existing.copy(alwaysOnTop = !existing.alwaysOnTop, zOrder = topFloatingZ)
+        _floatingWindows.value = curMap
+    }
+
+    fun setFloatingWindowOpacity(type: UltronFloatingWindowType, opacity: Float) {
+        val curMap = _floatingWindows.value.toMutableMap()
+        val existing = curMap[type] ?: return
+        val updated = existing.copy(opacity = opacity.coerceIn(0.45f, 1f))
+        curMap[type] = updated
+        _floatingWindows.value = curMap
+        persistWindowLayout(updated)
+    }
+
+    fun launchAppInFloatingMode(app: InstalledAppInfo) {
+        val report = FreeformWindowHelper.launchAppFloatingOrFallback(
+            context = appContext,
+            packageName = app.packageName,
+            appLabel = app.label,
+            offsetIndex = _floatingWindows.value.count { it.value.isOpen }
+        )
+        if (report.launched) {
+            viewModelScope.launch {
+                recordAppUsage(app.packageName, app.label)
+            }
+        }
+        showBanner(report.message)
+    }
+
+    fun refreshWorldInfoWeather() {
+        viewModelScope.launch {
+            if (_weatherReport.value != null) return@launch
+            val coords = deviceController.getLastCoordinates()
+            val result = if (coords != null) {
+                webIntel.fetchWeatherByCoords(coords.first, coords.second, "Current Location")
+            } else {
+                webIntel.fetchWeatherByIpFallback()
+            }
+            result.onSuccess { _weatherReport.value = it }
+        }
+    }
+
     fun closeAllFloatingWindows() {
         _floatingWindows.value = _floatingWindows.value.mapValues { (_, st) ->
-            st.copy(isOpen = false, isMinimized = false, isMaximized = false)
+            persistWindowLayout(st)
+            st.copy(isOpen = false, isMinimized = false, isMaximized = false, snapMode = "NONE")
         }
     }
 
