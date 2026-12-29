@@ -423,7 +423,65 @@ class DeviceController(private val context: Context) : SensorEventListener {
         }.getOrDefault(false)
     }
 
+    fun adjustScreenBrightness(command: String): Pair<Boolean, String> {
+        if (!Settings.System.canWrite(context)) {
+            return false to "Modify System Settings permission is required to adjust brightness."
+        }
+        val current = runCatching {
+            Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+        }.getOrDefault(_telemetry.value.screenBrightness)
+        val target = computeTargetBrightness(current, command)
+            ?: return false to "Could not interpret brightness level \"$command\"."
+        val wrote = setScreenBrightness(target)
+        if (!wrote) return false to "Failed to apply screen brightness."
+        val verified = runCatching {
+            Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+        }.getOrDefault(target)
+        val pct = ((verified / 255f) * 100f).roundToInt().coerceIn(4, 100)
+        return true to "Screen brightness set to $pct% ($verified/255)."
+    }
+
+    fun openWifiQuickPanel(): Boolean {
+        return runCatching {
+            val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Settings.Panel.ACTION_WIFI
+            } else {
+                Settings.ACTION_WIFI_SETTINGS
+            }
+            val intent = Intent(action).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
     private fun isGranted(permission: String): Boolean {
         return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    companion object {
+        fun computeTargetBrightness(current: Int, command: String): Int? {
+            val clean = command.trim().uppercase()
+            return when {
+                clean == "UP" || clean == "INCREASE" || clean == "HIGHER" || clean == "BRIGHTER" ->
+                    (current + 45).coerceIn(15, 255)
+                clean == "DOWN" || clean == "DECREASE" || clean == "LOWER" || clean == "DIM" ->
+                    (current - 45).coerceIn(15, 255)
+                clean == "MAX" || clean == "FULL" -> 255
+                clean == "MIN" || clean == "LOW" -> 25
+                clean == "HALF" || clean == "MEDIUM" -> 128
+                "%" in command -> {
+                    val pct = command.filter { it.isDigit() }.toIntOrNull()?.coerceIn(4, 100) ?: return null
+                    ((pct / 100f) * 255f).roundToInt().coerceIn(10, 255)
+                }
+                else -> {
+                    val num = command.filter { it.isDigit() }.toIntOrNull() ?: return null
+                    if (num <= 100 && !clean.contains("/255")) {
+                        ((num.coerceIn(4, 100) / 100f) * 255f).roundToInt().coerceIn(10, 255)
+                    } else {
+                        num.coerceIn(10, 255)
+                    }
+                }
+            }
+        }
     }
 }

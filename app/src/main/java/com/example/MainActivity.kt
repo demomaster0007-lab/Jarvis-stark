@@ -1,42 +1,58 @@
 package com.example
 
+import android.app.PictureInPictureParams
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.CenterFocusStrong
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.MonitorHeart
-import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.AutoMode
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -47,10 +63,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -59,12 +82,22 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.configureAppCheck
+import com.example.engine.UltronFloatingWindowType
+import com.example.engine.VoiceCoreState
+import com.example.service.UltronBootReceiver
 import com.example.ui.components.HudBackdrop
+import com.example.ui.components.UltronAvatarCanvas
+import com.example.ui.components.UltronFloatingDesktopOverlay
+import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.AppLauncherScreen
 import com.example.ui.screens.AssistantToolsScreen
 import com.example.ui.screens.AutomationScreen
 import com.example.ui.screens.CommandDeckScreen
+import com.example.ui.screens.DesktopWorkspaceScreen
+import com.example.ui.screens.DeveloperStudioScreen
 import com.example.ui.screens.DeviceControlScreen
+import com.example.ui.screens.DiagnosticsCenterScreen
+import com.example.ui.screens.FileManagerScreen
 import com.example.ui.screens.MainCoreScreen
 import com.example.ui.screens.MemoryCenterScreen
 import com.example.ui.screens.NotificationsScreen
@@ -72,45 +105,35 @@ import com.example.ui.screens.PrivacyCenterScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmartHomeScreen
 import com.example.ui.screens.SystemMonitorScreen
+import com.example.ui.screens.TaskManagerScreen
 import com.example.ui.screens.VisionScreen
 import com.example.ui.screens.VoiceInteractionScreen
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisBorderBright
-import com.example.ui.theme.JarvisCyan
+import com.example.ui.theme.JarvisBorderSubtle
 import com.example.ui.theme.JarvisGlassStrong
 import com.example.ui.theme.JarvisObsidian
 import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTheme
+import com.example.ui.theme.JarvisTitanium
 import com.example.ui.theme.JarvisVoid
+import com.example.ui.theme.UltronCrimson
 import com.example.viewmodel.JarvisViewModel
 import com.example.viewmodel.PendingSensitiveAction
 import kotlinx.coroutines.delay
-
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.font.FontWeight
-import com.example.ui.components.ArcCoreCanvas
-import com.example.engine.VoiceCoreState
-import com.example.ui.screens.DesktopWorkspaceScreen
-import com.example.ui.screens.DeveloperStudioScreen
-import com.example.ui.screens.DiagnosticsCenterScreen
-import com.example.ui.screens.FileManagerScreen
-import com.example.ui.screens.TaskManagerScreen
-
-import android.content.Intent
-import com.example.service.UltronBootReceiver
 
 class MainActivity : ComponentActivity() {
     private var vmRef: JarvisViewModel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 
         // STEP 1: Configure Firebase App Check with launch intent before UI/ViewModels/Firebase calls
         configureAppCheck(this, intent)
 
         enableEdgeToEdge()
+        applyImmersiveLandscapeMode()
 
         val autoArmWake = intent?.getBooleanExtra(UltronBootReceiver.EXTRA_AUTO_ARM_WAKE, false) == true
 
@@ -119,7 +142,21 @@ class MainActivity : ComponentActivity() {
             vmRef = vm
             val settings by vm.settings.collectAsStateWithLifecycle()
             JarvisTheme(hudTheme = settings.hudTheme) {
-                JarvisRootApp(vm, autoArmWake = autoArmWake)
+                JarvisRootApp(
+                    viewModel = vm,
+                    autoArmWake = autoArmWake,
+                    onRequestPip = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            runCatching {
+                                enterPictureInPictureMode(
+                                    PictureInPictureParams.Builder()
+                                        .setAspectRatio(Rational(16, 9))
+                                        .build()
+                                )
+                            }
+                        }
+                    }
+                )
             }
         }
     }
@@ -131,6 +168,31 @@ class MainActivity : ComponentActivity() {
             vmRef?.autoArmStandbyIfEligible()
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        applyImmersiveLandscapeMode()
+        vmRef?.refreshTelemetry()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyImmersiveLandscapeMode()
+        }
+    }
+
+    private fun applyImmersiveLandscapeMode() {
+        runCatching {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
 }
 
 private data class PrimaryNavTab(
@@ -140,17 +202,22 @@ private data class PrimaryNavTab(
 )
 
 private val primaryTabs = listOf(
-    PrimaryNavTab("core", "Core", Icons.Default.Radar),
-    PrimaryNavTab("voice", "Voice", Icons.Default.GraphicEq),
-    PrimaryNavTab("vision", "Vision", Icons.Default.CenterFocusStrong),
-    PrimaryNavTab("system", "System", Icons.Default.MonitorHeart),
-    PrimaryNavTab("deck", "Deck", Icons.Default.Apps)
+    PrimaryNavTab("core", "Home", Icons.Default.Home),
+    PrimaryNavTab("chat", "Chat", Icons.AutoMirrored.Filled.Chat),
+    PrimaryNavTab("device_control", "Control", Icons.Default.Tune),
+    PrimaryNavTab("app_launcher", "Apps", Icons.Default.Apps),
+    PrimaryNavTab("file_manager", "Files", Icons.Default.FolderOpen),
+    PrimaryNavTab("automations", "Auto", Icons.Default.AutoMode),
+    PrimaryNavTab("memory_center", "Memory", Icons.Default.Memory),
+    PrimaryNavTab("privacy", "Security", Icons.Default.Security),
+    PrimaryNavTab("settings", "Settings", Icons.Default.Settings)
 )
 
 @Composable
 fun JarvisRootApp(
     viewModel: JarvisViewModel,
-    autoArmWake: Boolean = false
+    autoArmWake: Boolean = false,
+    onRequestPip: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
@@ -159,7 +226,8 @@ fun JarvisRootApp(
     val banner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val pendingAction by viewModel.pendingAction.collectAsStateWithLifecycle()
 
-    val showPrimaryNav = currentRoute in primaryTabs.map { it.route }
+    val primaryRoutes = remember { primaryTabs.map { it.route }.toSet() }
+    val showPrimaryNav = currentRoute in primaryRoutes
     var showBootSequence by remember { mutableStateOf(settings.cinematicStartup) }
 
     LaunchedEffect(autoArmWake) {
@@ -182,37 +250,61 @@ fun JarvisRootApp(
         }
     }
 
+    fun navigatePrimary(route: String) {
+        navController.navigate(route) {
+            popUpTo("core") { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun handleRouteOrFloatingWindow(route: String) {
+        when (route) {
+            "music_studio" -> viewModel.openFloatingWindow(UltronFloatingWindowType.AI_MUSIC_STUDIO)
+            "media_player" -> viewModel.openFloatingWindow(UltronFloatingWindowType.MEDIA_PLAYER)
+            "video_player" -> viewModel.openFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+            "universal_search" -> viewModel.openFloatingWindow(UltronFloatingWindowType.UNIVERSAL_SEARCH)
+            "web_browser" -> viewModel.openInInternalBrowser("https://duckduckgo.com")
+            in primaryRoutes -> navigatePrimary(route)
+            else -> navController.navigate(route) { launchSingleTop = true }
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.voiceNavigationEvents.collect { route ->
+            handleRouteOrFloatingWindow(route)
+        }
+    }
+
     HudBackdrop(visualEffects = settings.visualEffects) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 600.dp
+            val useRail = maxWidth >= 840.dp && maxHeight >= 520.dp
+            val compactLandscape = maxHeight < 520.dp
+            val bootAvatarSize = if (compactLandscape) 120.dp else 188.dp
 
             Row(modifier = Modifier.fillMaxSize()) {
                 if (useRail && showPrimaryNav) {
                     NavigationRail(
-                        containerColor = JarvisObsidian.copy(alpha = 0.92f),
+                        containerColor = JarvisTitanium.copy(alpha = 0.94f),
                         modifier = Modifier
                             .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
                             .windowInsetsPadding(WindowInsets.safeDrawing)
                     ) {
                         primaryTabs.forEach { tab ->
                             val selected = currentRoute == tab.route
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = {
-                                    navController.navigate(tab.route) {
-                                        popUpTo("core") { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = { Icon(tab.icon, contentDescription = tab.label, modifier = Modifier.size(22.dp)) },
+                                onClick = { navigatePrimary(tab.route) },
+                                icon = { Icon(tab.icon, contentDescription = tab.label, modifier = Modifier.size(20.dp)) },
                                 label = { Text(tab.label.uppercase(), style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.testTag("rail_nav_${tab.route}"),
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = JarvisCyan,
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
                                     selectedTextColor = JarvisArcWhite,
                                     unselectedIconColor = JarvisTextMuted,
                                     unselectedTextColor = JarvisTextMuted,
-                                    indicatorColor = JarvisCyan.copy(alpha = 0.16f)
+                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                                 )
                             )
                         }
@@ -225,33 +317,12 @@ fun JarvisRootApp(
                     contentWindowInsets = WindowInsets.safeDrawing,
                     bottomBar = {
                         if (!useRail && showPrimaryNav) {
-                            NavigationBar(
-                                containerColor = JarvisObsidian.copy(alpha = 0.95f),
-                                modifier = Modifier.navigationBarsPadding()
-                            ) {
-                                primaryTabs.forEach { tab ->
-                                    val selected = currentRoute == tab.route
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = {
-                                            navController.navigate(tab.route) {
-                                                popUpTo("core") { saveState = true }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        },
-                                        icon = { Icon(tab.icon, contentDescription = tab.label, modifier = Modifier.size(22.dp)) },
-                                        label = { Text(tab.label.uppercase(), style = MaterialTheme.typography.labelSmall) },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = JarvisCyan,
-                                            selectedTextColor = JarvisArcWhite,
-                                            unselectedIconColor = JarvisTextMuted,
-                                            unselectedTextColor = JarvisTextMuted,
-                                            indicatorColor = JarvisCyan.copy(alpha = 0.16f)
-                                        )
-                                    )
-                                }
-                            }
+                            UltronBottomNavDock(
+                                tabs = primaryTabs,
+                                currentRoute = currentRoute,
+                                compactLandscape = compactLandscape,
+                                onSelectTab = ::navigatePrimary
+                            )
                         }
                     }
                 ) { innerPadding ->
@@ -270,7 +341,14 @@ fun JarvisRootApp(
                                     viewModel = viewModel,
                                     onOpenVoice = { navController.navigate("voice") },
                                     onOpenVision = { navController.navigate("vision") },
-                                    onNavigate = { route -> navController.navigate(route) }
+                                    onNavigate = ::handleRouteOrFloatingWindow
+                                )
+                            }
+                            composable("chat") {
+                                AiChatScreen(
+                                    viewModel = viewModel,
+                                    onOpenVoice = { navController.navigate("voice") },
+                                    onOpenVision = { navController.navigate("vision") }
                                 )
                             }
                             composable("voice") {
@@ -283,23 +361,19 @@ fun JarvisRootApp(
                                 SystemMonitorScreen(viewModel = viewModel)
                             }
                             composable("deck") {
-                                CommandDeckScreen(onNavigate = { route -> navController.navigate(route) })
+                                CommandDeckScreen(onNavigate = ::handleRouteOrFloatingWindow)
                             }
                             composable("device_control") {
-                                DeviceControlScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                                DeviceControlScreen(viewModel = viewModel, onBack = { navigatePrimary("core") })
                             }
                             composable("app_launcher") {
-                                AppLauncherScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                                AppLauncherScreen(viewModel = viewModel, onBack = { navigatePrimary("core") })
                             }
                             composable("memory_center") {
                                 MemoryCenterScreen(
                                     viewModel = viewModel,
-                                    onBack = { navController.popBackStack() },
-                                    onOpenCore = {
-                                        navController.navigate("core") {
-                                            popUpTo("core") { inclusive = true }
-                                        }
-                                    }
+                                    onBack = { navigatePrimary("core") },
+                                    onOpenCore = { navigatePrimary("core") }
                                 )
                             }
                             composable("assistant_tools") {
@@ -312,16 +386,20 @@ fun JarvisRootApp(
                                 SmartHomeScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
                             }
                             composable("automations") {
-                                AutomationScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                                AutomationScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navigatePrimary("core") },
+                                    onOpenTaskManager = { navController.navigate("task_manager") }
+                                )
                             }
                             composable("privacy") {
-                                PrivacyCenterScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                                PrivacyCenterScreen(viewModel = viewModel, onBack = { navigatePrimary("core") })
                             }
                             composable("settings") {
-                                SettingsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                                SettingsScreen(viewModel = viewModel, onBack = { navigatePrimary("core") })
                             }
                             composable("file_manager") {
-                                FileManagerScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                                FileManagerScreen(viewModel = viewModel, onBack = { navigatePrimary("core") })
                             }
                             composable("task_manager") {
                                 TaskManagerScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
@@ -336,6 +414,13 @@ fun JarvisRootApp(
                                 DiagnosticsCenterScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
                             }
                         }
+
+                        // Persistent Multi-Window Floating Media, Video, Search & Browser Overlay
+                        UltronFloatingDesktopOverlay(
+                            viewModel = viewModel,
+                            onRequestPip = onRequestPip,
+                            onOpenFilesRoute = { navigatePrimary("file_manager") }
+                        )
 
                         // Floating holographic status banner
                         androidx.compose.animation.AnimatedVisibility(
@@ -362,6 +447,7 @@ fun JarvisRootApp(
                                 )
                             }
                         }
+
                         // Skippable Holographic Boot Sequence Overlay
                         androidx.compose.animation.AnimatedVisibility(
                             visible = showBootSequence,
@@ -376,21 +462,24 @@ fun JarvisRootApp(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    ArcCoreCanvas(
+                                    UltronAvatarCanvas(
                                         state = VoiceCoreState.THINKING,
                                         audioLevel = 0.45f,
+                                        feminineProfile = settings.avatarStyle == "AVATAR_FEMALE",
+                                        accentPrimary = MaterialTheme.colorScheme.primary,
                                         visualEffects = settings.visualEffects,
-                                        modifier = Modifier.size(168.dp)
+                                        modifier = Modifier.size(bootAvatarSize)
                                     )
                                     Text(
                                         text = "ULTRON NEURAL OS",
-                                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                                        style = (if (compactLandscape) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineLarge)
+                                            .copy(fontWeight = FontWeight.Bold),
                                         color = JarvisArcWhite
                                     )
                                     Text(
-                                        text = "INITIALIZING MULTI-AGENT SUBSYSTEMS • TAP TO SKIP",
+                                        text = "INITIALIZING AUTONOMOUS SUBSYSTEMS • TAP TO SKIP",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = JarvisCyan
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
@@ -401,7 +490,7 @@ fun JarvisRootApp(
         }
     }
 
-    // Confirmation dialog for sensitive AI-initiated call/SMS/Email actions
+    // Confirmation dialog for sensitive outbound actions and file deletions
     pendingAction?.let { action ->
         AlertDialog(
             onDismissRequest = { viewModel.dismissPendingAction() },
@@ -411,6 +500,7 @@ fun JarvisRootApp(
                         is PendingSensitiveAction.DialCall -> "Confirm Dialer Action"
                         is PendingSensitiveAction.SendSms -> "Confirm SMS Draft"
                         is PendingSensitiveAction.DraftEmail -> "Confirm Email Draft"
+                        is PendingSensitiveAction.DeleteFile -> "Confirm File Deletion"
                     }
                 )
             },
@@ -420,12 +510,16 @@ fun JarvisRootApp(
                         is PendingSensitiveAction.DialCall -> "Open the Android dialer for ${action.target}?"
                         is PendingSensitiveAction.SendSms -> "Open your messaging app with a draft to ${action.recipient}:\n\"${action.body}\""
                         is PendingSensitiveAction.DraftEmail -> "Open your email client for ${action.recipient}\nSubject: ${action.subject}\n\n${action.body}"
+                        is PendingSensitiveAction.DeleteFile -> "Permanently delete \"${action.item.name}\"?"
                     }
                 )
             },
             confirmButton = {
                 TextButton(onClick = { viewModel.confirmPendingAction() }) {
-                    Text("PROCEED", color = JarvisCyan)
+                    Text(
+                        text = if (action is PendingSensitiveAction.DeleteFile) "DELETE" else "PROCEED",
+                        color = if (action is PendingSensitiveAction.DeleteFile) UltronCrimson else MaterialTheme.colorScheme.primary
+                    )
                 }
             },
             dismissButton = {
@@ -434,5 +528,103 @@ fun JarvisRootApp(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun UltronBottomNavDock(
+    tabs: List<PrimaryNavTab>,
+    currentRoute: String,
+    compactLandscape: Boolean,
+    onSelectTab: (String) -> Unit
+) {
+    val activeAccent = MaterialTheme.colorScheme.primary
+    Surface(
+        color = JarvisObsidian.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, JarvisBorderSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.navigationBarsPadding()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.5.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color.Transparent, activeAccent, UltronCrimson.copy(alpha = 0.7f), activeAccent, Color.Transparent)
+                        )
+                    )
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = if (compactLandscape) 3.dp else 6.dp)
+                    .testTag("bottom_nav_dock"),
+                horizontalArrangement = if (compactLandscape) Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally) else Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEach { tab ->
+                    val selected = currentRoute == tab.route
+                    val itemAccent = if (tab.route == "privacy" && selected) UltronCrimson else activeAccent
+                    Surface(
+                        modifier = Modifier
+                            .widthIn(min = if (compactLandscape) 78.dp else 66.dp)
+                            .height(if (compactLandscape) 48.dp else 54.dp)
+                            .clickable { onSelectTab(tab.route) }
+                            .testTag("bottom_nav_${tab.route}"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) itemAccent.copy(alpha = 0.18f) else JarvisTitanium.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) itemAccent else Color.Transparent
+                        )
+                    ) {
+                        if (compactLandscape) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = if (selected) itemAccent else JarvisTextMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = tab.label.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) JarvisArcWhite else JarvisTextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = if (selected) itemAccent else JarvisTextMuted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = tab.label.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) JarvisArcWhite else JarvisTextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

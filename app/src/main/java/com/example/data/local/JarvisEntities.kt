@@ -130,3 +130,69 @@ data class CustomCommandEntity(
     val isEnabled: Boolean = true,
     val createdAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "media_tracks")
+data class MediaTrackEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val artist: String = "ULTRON Audio",
+    val album: String = "",
+    val sourceType: String, // "GENERATED" | "LOCAL" | "VAULT" | "SAF" | "ONLINE"
+    val mediaKind: String, // "AUDIO" | "VIDEO"
+    val uriString: String,
+    val artworkUrl: String = "",
+    val lyrics: String = "",
+    val genre: String = "",
+    val mood: String = "",
+    val bpm: Int = 100,
+    val durationMs: Long = 0L,
+    val lastPositionMs: Long = 0L,
+    val isSaved: Boolean = true,
+    val playCount: Int = 0,
+    val lastPlayedAt: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val description: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "playlist_items")
+data class PlaylistItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val playlistId: Long,
+    val trackId: String,
+    val sortOrder: Int = 0,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "browser_bookmarks")
+data class BrowserBookmarkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val url: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "browser_history")
+data class BrowserHistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val url: String,
+    val visitedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "search_history")
+data class SearchHistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val query: String,
+    val intentKind: String, // "WEB" | "VIDEO" | "MUSIC" | "IMAGE" | "FILE" | "APP"
+    val summary: String = "",
+    val topResultUrl: String = "",
+    val searchedAt: Long = System.currentTimeMillis()
+)
+

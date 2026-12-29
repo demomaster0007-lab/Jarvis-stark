@@ -16,18 +16,52 @@ data class InstalledAppInfo(
 sealed interface LocalNativeCommand {
     data class OpenApp(val target: String) : LocalNativeCommand
     data class SetFlashlight(val turnOn: Boolean) : LocalNativeCommand
-    data class AdjustVolume(val mode: String) : LocalNativeCommand // UP | DOWN | MUTE | MAX
+    data class AdjustVolume(val mode: String) : LocalNativeCommand // UP | DOWN | MUTE | MAX | %
+    data class AdjustBrightness(val mode: String) : LocalNativeCommand // UP | DOWN | MAX | MIN | %
     data class SetTimer(val seconds: Int, val label: String) : LocalNativeCommand
     data class OpenSettingsPanel(val action: String, val label: String) : LocalNativeCommand
     data class MediaControl(val key: String) : LocalNativeCommand // PLAY_PAUSE | NEXT | PREVIOUS | STOP
     data class SearchYouTube(val query: String) : LocalNativeCommand
     data class SearchWeb(val query: String) : LocalNativeCommand
+    data class ScrollScreen(val direction: String) : LocalNativeCommand // UP | DOWN | LEFT | RIGHT
+    data class TapUiElement(val label: String) : LocalNativeCommand
+    data class TypeUiText(val text: String) : LocalNativeCommand
+    data class OpenFileCategory(val query: String) : LocalNativeCommand
+    data class NavigateUltron(val route: String, val label: String) : LocalNativeCommand
+    data class ControlFloatingPanel(val panel: String) : LocalNativeCommand
+    data class SetHudTheme(val themeId: String) : LocalNativeCommand
+    data class SetAvatarStyle(val styleId: String) : LocalNativeCommand
+    data class ContextualFollowUp(val action: String) : LocalNativeCommand // REPEAT_LAST | CLOSE_LAST | OPEN_LAST
+    data class AppSearchWorkflow(
+        val appTarget: String,
+        val query: String,
+        val openResult: Boolean
+    ) : LocalNativeCommand
+
+    data object NavigateBack : LocalNativeCommand
+    data object GoHomeScreen : LocalNativeCommand
+    data object OpenRecents : LocalNativeCommand
+    data object OpenNotificationsShade : LocalNativeCommand
+    data object TakeScreenshot : LocalNativeCommand
+    data object DeleteSelectedFile : LocalNativeCommand
+    data object ReadTaskHistory : LocalNativeCommand
     data object ReadDeviceStatus : LocalNativeCommand
     data object CheckNotifications : LocalNativeCommand
     data object AnalyzeScreen : LocalNativeCommand
     data object FindDuplicates : LocalNativeCommand
     data object CancelActiveTask : LocalNativeCommand
     data object StopVoiceOutput : LocalNativeCommand
+
+    // AI Music, Video Theater, Universal Search, Internal Browser & Floating Windows
+    data class GenerateAiMusic(val prompt: String, val instrumental: Boolean = false) : LocalNativeCommand
+    data class PlayMusicQuery(val query: String, val keepBackground: Boolean = false) : LocalNativeCommand
+    data class MediaSessionAction(val target: String, val action: String) : LocalNativeCommand // target: MUSIC|VIDEO|MEDIA_WINDOW|BROWSER|SEARCH|STUDIO
+    data class SearchAndPlayVideo(val query: String) : LocalNativeCommand
+    data class PlaySearchResultIndex(val index: Int) : LocalNativeCommand
+    data class UniversalSearchCommand(val query: String, val forcedIntent: SearchIntentType? = null) : LocalNativeCommand
+    data class OpenInternalBrowser(val urlOrQuery: String = "") : LocalNativeCommand
+    data object SaveCurrentSong : LocalNativeCommand
+    data object ShowRecentSearches : LocalNativeCommand
 }
 
 object AutonomousCommandParser {
@@ -43,9 +77,30 @@ object AutonomousCommandParser {
         "^(?:please\\s+)?(?:turn\\s+off|disable|switch\\s+off|stop)\\s+(?:the\\s+)?(?:flashlight|torch)|^(?:flashlight|torch)\\s+(?:off|bondho|bandho|off koro|band karo|bujhao)$",
         RegexOption.IGNORE_CASE
     )
-    private val VOLUME_UP_REGEX = Regex("^(?:turn\\s+up|increase|raise)\\s+(?:the\\s+)?volume$|^volume\\s+up$|^awaz\\s+badhao$", RegexOption.IGNORE_CASE)
-    private val VOLUME_DOWN_REGEX = Regex("^(?:turn\\s+down|decrease|lower)\\s+(?:the\\s+)?volume$|^volume\\s+down$|^awaz\\s+kam\\s+karo$", RegexOption.IGNORE_CASE)
-    private val VOLUME_MUTE_REGEX = Regex("^(?:mute|silence)\\s*(?:the\\s*)?(?:volume|audio|media)?$|^volume\\s+mute$", RegexOption.IGNORE_CASE)
+    private val VOLUME_UP_REGEX = Regex(
+        "^(?:turn\\s+up|increase|raise)\\s+(?:the\\s+)?volume$|^volume\\s+up$|^awaz\\s+badhao$|^volume\\s+barao$",
+        RegexOption.IGNORE_CASE
+    )
+    private val VOLUME_DOWN_REGEX = Regex(
+        "^(?:turn\\s+down|decrease|lower)\\s+(?:the\\s+)?volume$|^volume\\s+down$|^awaz\\s+kam\\s+karo$|^volume\\s+komao$",
+        RegexOption.IGNORE_CASE
+    )
+    private val VOLUME_MUTE_REGEX = Regex(
+        "^(?:mute|silence)\\s*(?:the\\s*)?(?:volume|audio|media)?$|^volume\\s+mute$",
+        RegexOption.IGNORE_CASE
+    )
+    private val BRIGHTNESS_UP_REGEX = Regex(
+        "^(?:increase|raise|turn\\s+up)\\s+(?:the\\s+)?brightness$|^brightness\\s+(?:up|badhao|barao)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val BRIGHTNESS_DOWN_REGEX = Regex(
+        "^(?:decrease|lower|turn\\s+down|dim)\\s+(?:the\\s+)?(?:screen\\s+)?brightness$|^brightness\\s+(?:down|kam\\s+karo|komao)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val BRIGHTNESS_PCT_REGEX = Regex(
+        "^(?:set\\s+)?brightness\\s+(?:to\\s+|at\\s+)?(\\d{1,3}%?|max|full|min|low|half|medium)$",
+        RegexOption.IGNORE_CASE
+    )
     private val TIMER_REGEX = Regex(
         "^(?:set\\s+(?:a\\s+)?)?timer\\s+(?:for\\s+)?(\\d+)\\s*(sec|secs|second|seconds|min|mins|minute|minutes|hr|hour|hours)(?:\\s+(?:for|named)\\s+(.+))?$",
         RegexOption.IGNORE_CASE
@@ -58,6 +113,65 @@ object AutonomousCommandParser {
         "^(?:google\\s+(?:par|pe)?\\s*)?search\\s+(?:for\\s+)?(.+?)$",
         RegexOption.IGNORE_CASE
     )
+    private val APP_SEARCH_WORKFLOW_REGEX = Regex(
+        "^(?:please\\s+)?(?:open|launch)\\s+([A-Za-z0-9 ._-]{2,24})[\\s,]+(?:and\\s+(?:then\\s+)?)?(?:search\\s+(?:for\\s+)?|find\\s+|look\\s+up\\s+)(.+?)(?:\\s*(?:,|and|then)\\s+(?:open|click|tap|visit|select)\\s+(?:its\\s+|the\\s+|first\\s+)?(?:profile|account|channel|page|result))?$",
+        RegexOption.IGNORE_CASE
+    )
+    private val HINDI_APP_SEARCH_REGEX = Regex(
+        "^([A-Za-z0-9 ._-]{2,24})\\s+(?:par|pe|me|mein|te)\\s+(.+?)\\s+(?:search\\s+(?:karo|koro)|dhoondo|khujo)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val TAP_UI_REGEX = Regex(
+        "^(?:please\\s+)?(?:tap|click|press|select)\\s+(?:on\\s+)?(?:the\\s+)?(.+?)(?:\\s+button)?$|^(.+?)\\s+(?:par|pe|te)\\s+(?:tap|click)\\s+(?:karo|koro)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val TYPE_UI_REGEX = Regex(
+        "^(?:please\\s+)?(?:type|enter\\s+text|write|input)\\s+(.+?)$|^(.+?)\\s+(?:type\\s+karo|type\\s+koro|likho)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val MUSIC_GENERATE_REGEX = Regex(
+        "(?:make|create|generate|compose|banao|banau|তৈরি\\s+করো|বানাও|बनाओ).*(?:song|music|track|gaan|gaana|beat|dj|instrumental|tune|গান|गाना)|(?:ekta|ek)\\s+(?:[a-zA-Z\\s]{0,30})?(?:gaan|gaana|song)\\s+(?:banao|banau|likho)|(?:gaan|song|music)\\s+banao",
+        RegexOption.IGNORE_CASE
+    )
+    private val MUSIC_PLAY_REGEX = Regex(
+        "^(?:please\\s+)?(?:play|chalao|bajao|shunao|listen\\s+to|শোনাও|बजाओ|चलाओ)\\s+(.+)|^(?:ekta|ek)\\s+(.+?)\\s+(?:gaan|gaana|song|music)\\s+(?:chalao|bajao|shunao)$|^(?:background\\s+(?:mein|me|e)?\\s*)?(?:music|song|gaan|gaana)\\s+(?:chalao|bajao|play)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val VIDEO_PLAY_SEARCH_REGEX = Regex(
+        "(?:play|watch|open|search\\s+(?:for)?|find|chalao|dekhao|দেখাও|चलाओ).*?(?:video|trailer|clip|ভিডিও|वीडियो)|^(?:ekta|ek)\\s+(?:video|ভিডিও)\\s+(?:chalao|dekhao)$|^(?:play\\s+this\\s+video|next\\s+video|open\\s+the\\s+next\\s+video)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val BROWSER_NAV_REGEX = Regex(
+        "^(?:please\\s+)?(?:open|launch)\\s+(?:internal\\s+|ultron\\s+)?(?:web\\s+)?browser(?:\\s+(?:and\\s+)?(?:open|go\\s+to|visit|search)\\s+(.+))?$|^open\\s+([a-zA-Z0-9-]+\\.[a-zA-Z]{2,}(?:/\\S*)?)(?:\\s+in\\s+browser)?$",
+        RegexOption.IGNORE_CASE
+    )
+    private val UNIVERSAL_SEARCH_REGEX = Regex(
+        "^(?:please\\s+)?(?:ultron[,\\s]+)?(?:search(?:\\s+the\\s+internet)?\\s+(?:for\\s+)?|find(?:\\s+information\\s+about)?\\s+|look\\s+up\\s+)(.+)$",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val ULTRON_SCREEN_MAP: List<Pair<List<String>, Pair<String, String>>> = listOf(
+        listOf("ultron home", "main core", "core screen", "jarvis core") to ("core" to "Home Core"),
+        listOf("chat screen", "ai chat", "open chat", "chat kholo") to ("chat" to "AI Chat"),
+        listOf("voice console", "voice screen", "voice calibration", "open voice") to ("voice" to "Voice Console"),
+        listOf("vision screen", "ai vision", "camera scanner", "open vision") to ("vision" to "AI Vision"),
+        listOf("control centre", "control center", "device control", "open control") to ("device_control" to "Device Control"),
+        listOf("app launcher", "ultron apps", "open app launcher") to ("app_launcher" to "App Launcher"),
+        listOf("file manager", "file core", "ultron files", "open file manager", "open files") to ("file_manager" to "File Manager"),
+        listOf("automation", "automations", "routine", "open automations") to ("automations" to "Automations"),
+        listOf("memory center", "memory centre", "open memory", "show memories", "memory kholo") to ("memory_center" to "Memory Center"),
+        listOf("security center", "security centre", "privacy center", "privacy dashboard", "open security", "open privacy") to ("privacy" to "Security & Privacy"),
+        listOf("ultron settings", "ai settings", "app settings", "open ultron settings") to ("settings" to "ULTRON Settings"),
+        listOf("diagnostics", "diagnostic center", "health check") to ("diagnostics" to "Diagnostics"),
+        listOf("task manager", "agent manager", "multi agent", "open tasks") to ("task_manager" to "Task & Agent Manager"),
+        listOf("notifications screen", "notification log", "open notifications") to ("notifications" to "Notifications Log"),
+        listOf("desktop workspace", "desktop mode", "desktop os", "pc mode") to ("desktop_workspace" to "Desktop Workspace"),
+        listOf("developer studio", "dev studio", "code studio") to ("developer_studio" to "Developer Studio"),
+        listOf("assistant tools", "web tools", "weather tool") to ("assistant_tools" to "Assistant Tools"),
+        listOf("smart home", "home assistant") to ("smart_home" to "Smart Home"),
+        listOf("system monitor", "telemetry monitor") to ("system" to "System Monitor"),
+        listOf("command deck", "module deck", "all modules") to ("deck" to "Command Deck")
+    )
 
     fun parse(rawInput: String): LocalNativeCommand? {
         val text = rawInput.trim().trimEnd('.', '!', '।', '?')
@@ -69,22 +183,154 @@ object AutonomousCommandParser {
                 return LocalNativeCommand.CancelActiveTask
             lower in setOf("stop speaking", "shut up", "quiet", "chup", "be quiet", "stop talking") ->
                 return LocalNativeCommand.StopVoiceOutput
+
+            // Short-term contextual follow-up phrases
+            lower in setOf(
+                "do the same thing", "do that again", "repeat that", "same again", "again",
+                "dobara karo", "phir se karo", "abar koro", "আবার করো"
+            ) -> return LocalNativeCommand.ContextualFollowUp("REPEAT_LAST")
+            lower in setOf(
+                "close it", "close this", "close that", "exit this",
+                "ise band karo", "usko band karo", "eta bondho koro", "ota bondho koro"
+            ) -> return LocalNativeCommand.ContextualFollowUp("CLOSE_LAST")
+            lower in setOf(
+                "open that", "open it", "go there", "show that",
+                "usko kholo", "wahan jao", "ota kholo", "sekhane jao"
+            ) -> return LocalNativeCommand.ContextualFollowUp("OPEN_LAST")
+
+            // File safety deletion trigger (always goes through confirmation dialog)
+            ("delete" in lower || "remove" in lower || "hatao" in lower || "muche felo" in lower) &&
+                ("this file" in lower || "selected file" in lower || "current file" in lower || "that file" in lower) ->
+                return LocalNativeCommand.DeleteSelectedFile
+
+            // System & Accessibility Navigation Actions
+            "screenshot" in lower || "capture screen" in lower || "স্ক্রিনশট" in lower ->
+                return LocalNativeCommand.TakeScreenshot
+            lower in setOf(
+                "go home", "home screen", "go to android home", "minimize app",
+                "close current app", "home pe jao", "home a jao", "হোম স্ক্রিন"
+            ) -> return LocalNativeCommand.GoHomeScreen
+            lower in setOf("recent apps", "open recents", "app switcher", "recents") ->
+                return LocalNativeCommand.OpenRecents
+            lower in setOf(
+                "open notification panel", "pull down notifications", "open notification shade",
+                "show notification shade", "notification panel"
+            ) -> return LocalNativeCommand.OpenNotificationsShade
+            lower in setOf(
+                "go back", "back", "navigate back", "step back",
+                "piche jao", "pechone jao", "পিছনে যাও"
+            ) -> return LocalNativeCommand.NavigateBack
+
+            // Directional scrolling
+            lower in setOf("scroll down", "swipe down", "niche scroll karo", "niche jao", "নিচে যাও") ->
+                return LocalNativeCommand.ScrollScreen("DOWN")
+            lower in setOf("scroll up", "swipe up", "upar scroll karo", "upar jao", "উপরে যাও") ->
+                return LocalNativeCommand.ScrollScreen("UP")
+            lower in setOf("scroll left", "swipe left", "baye scroll karo", "bame jao") ->
+                return LocalNativeCommand.ScrollScreen("LEFT")
+            lower in setOf("scroll right", "swipe right", "daye scroll karo", "dane jao") ->
+                return LocalNativeCommand.ScrollScreen("RIGHT")
+
+            // HUD Themes & Avatars via voice
+            "theme" in lower && ("crimson" in lower || "red" in lower) ->
+                return LocalNativeCommand.SetHudTheme("CRIMSON")
+            "theme" in lower && ("amber" in lower || "gold" in lower || "orange" in lower) ->
+                return LocalNativeCommand.SetHudTheme("AMBER")
+            "theme" in lower && ("emerald" in lower || "green" in lower) ->
+                return LocalNativeCommand.SetHudTheme("EMERALD")
+            "theme" in lower && ("cyan" in lower || "blue" in lower || "default" in lower) ->
+                return LocalNativeCommand.SetHudTheme("CYAN")
+            ("avatar" in lower || "persona" in lower || "orb" in lower || "core style" in lower) &&
+                ("female" in lower || "woman" in lower || "lady" in lower) ->
+                return LocalNativeCommand.SetAvatarStyle("AVATAR_FEMALE")
+            ("avatar" in lower || "persona" in lower || "orb" in lower || "core style" in lower) &&
+                ("male" in lower || "man" in lower || "robot" in lower || "ultron" in lower) ->
+                return LocalNativeCommand.SetAvatarStyle("AVATAR_MALE")
+            ("avatar" in lower || "core style" in lower) && ("arc" in lower || "orb" in lower || "core" in lower) ->
+                return LocalNativeCommand.SetAvatarStyle("CORE")
+
+            // Floating HUD panels
+            "quick controls" in lower || "controls panel" in lower ->
+                return LocalNativeCommand.ControlFloatingPanel(if ("close" in lower) "NONE" else "CONTROLS")
+            "telemetry matrix" in lower || "metrics panel" in lower ->
+                return LocalNativeCommand.ControlFloatingPanel(if ("close" in lower) "NONE" else "METRICS")
+            "tasks panel" in lower || "briefing panel" in lower ->
+                return LocalNativeCommand.ControlFloatingPanel(if ("close" in lower) "NONE" else "TASKS")
+            "modules panel" in lower || "subsystem modules" in lower ->
+                return LocalNativeCommand.ControlFloatingPanel(if ("close" in lower) "NONE" else "MODULES")
+            lower in setOf("close panel", "close floating panel", "hide panel") ->
+                return LocalNativeCommand.ControlFloatingPanel("NONE")
+
+            // Task History readout
+            "task history" in lower || "recent tasks" in lower || "last task" in lower || "pichle task" in lower ->
+                return LocalNativeCommand.ReadTaskHistory
+
+            // Hardware & Media controls
             TORCH_ON_REGEX.matches(text) -> return LocalNativeCommand.SetFlashlight(true)
             TORCH_OFF_REGEX.matches(text) -> return LocalNativeCommand.SetFlashlight(false)
             VOLUME_UP_REGEX.matches(text) -> return LocalNativeCommand.AdjustVolume("UP")
             VOLUME_DOWN_REGEX.matches(text) -> return LocalNativeCommand.AdjustVolume("DOWN")
             VOLUME_MUTE_REGEX.matches(text) -> return LocalNativeCommand.AdjustVolume("MUTE")
+            BRIGHTNESS_UP_REGEX.matches(text) -> return LocalNativeCommand.AdjustBrightness("UP")
+            BRIGHTNESS_DOWN_REGEX.matches(text) -> return LocalNativeCommand.AdjustBrightness("DOWN")
             lower in setOf("wifi settings", "open wifi", "open wi-fi", "wifi kholo") ->
                 return LocalNativeCommand.OpenSettingsPanel(Settings.ACTION_WIFI_SETTINGS, "Wi-Fi Settings")
             lower in setOf("bluetooth settings", "open bluetooth", "bluetooth kholo") ->
                 return LocalNativeCommand.OpenSettingsPanel(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth Settings")
-            lower in setOf("pause music", "play music", "pause media", "play pause", "resume music", "gaana chalao", "gaana band karo") ->
+            // AI Music, Video Theater, Universal Search, Browser & Window Controls
+            "save this song" in lower || "save song" in lower || "save generated song" in lower ->
+                return LocalNativeCommand.SaveCurrentSong
+            "recent search" in lower || "show my recent searches" in lower || "search history" in lower ->
+                return LocalNativeCommand.ShowRecentSearches
+            "keep music playing" in lower || "play music in background" in lower || "background music" in lower ->
+                return LocalNativeCommand.PlayMusicQuery("relaxing", keepBackground = true)
+            "close the media player" in lower || "close media player" in lower || "close music player" in lower ->
+                return LocalNativeCommand.MediaSessionAction("MEDIA_WINDOW", "CLOSE")
+            "stop music" in lower || "stop the music" in lower || "gaan bondho" in lower || "music band karo" in lower ->
+                return LocalNativeCommand.MediaSessionAction("MUSIC", "STOP")
+            "pause music" in lower || "pause the music" in lower || "pause song" in lower ->
+                return LocalNativeCommand.MediaSessionAction("MUSIC", "PAUSE")
+            "resume music" in lower || "play music" in lower && lower.trim() == "play music" ->
+                return LocalNativeCommand.PlayMusicQuery("trending", keepBackground = false)
+            "pause the video" in lower || "pause video" in lower ->
+                return LocalNativeCommand.MediaSessionAction("VIDEO", "PAUSE")
+            "resume video" in lower || "play this video" in lower ->
+                return LocalNativeCommand.MediaSessionAction("VIDEO", "PLAY")
+            "next video" in lower || "open the next video" in lower ->
+                return LocalNativeCommand.MediaSessionAction("VIDEO", "NEXT")
+            "make the video full screen" in lower || "make the video fullscreen" in lower || "video fullscreen" in lower ->
+                return LocalNativeCommand.MediaSessionAction("VIDEO", "FULLSCREEN")
+            "minimize the video" in lower || "minimize video" in lower ->
+                return LocalNativeCommand.MediaSessionAction("VIDEO", "MINIMIZE")
+            "play the video in a small window" in lower || "open this in a small window" in lower || "small window" in lower && "video" in lower ->
+                return LocalNativeCommand.MediaSessionAction("VIDEO", "SMALL_WINDOW")
+            "open this in a small window" in lower ->
+                return LocalNativeCommand.MediaSessionAction("ACTIVE_WINDOW", "SMALL_WINDOW")
+            "minimize browser" in lower || "minimize the browser" in lower ->
+                return LocalNativeCommand.MediaSessionAction("BROWSER", "MINIMIZE")
+            "bookmark this page" in lower || "bookmark page" in lower ->
+                return LocalNativeCommand.MediaSessionAction("BROWSER", "BOOKMARK")
+            "browser back" in lower ->
+                return LocalNativeCommand.MediaSessionAction("BROWSER", "BACK")
+            "browser forward" in lower ->
+                return LocalNativeCommand.MediaSessionAction("BROWSER", "FORWARD")
+            "refresh page" in lower || "reload page" in lower ->
+                return LocalNativeCommand.MediaSessionAction("BROWSER", "REFRESH")
+            "play the first result" in lower || "open the first result" in lower || "first result" in lower ->
+                return LocalNativeCommand.PlaySearchResultIndex(0)
+            "play the second result" in lower || "open the second result" in lower || "second result" in lower ->
+                return LocalNativeCommand.PlaySearchResultIndex(1)
+            "play the third result" in lower || "open the third result" in lower || "third result" in lower ->
+                return LocalNativeCommand.PlaySearchResultIndex(2)
+
+            "next song" in lower || "next track" in lower || "skip track" in lower || "agla gaana" in lower ->
+                return LocalNativeCommand.MediaSessionAction("MUSIC", "NEXT")
+            "previous song" in lower || "previous track" in lower || "pichla gaana" in lower ->
+                return LocalNativeCommand.MediaSessionAction("MUSIC", "PREVIOUS")
+            lower in setOf("pause media", "play pause", "resume music", "gaana chalao", "gaana band karo") ->
                 return LocalNativeCommand.MediaControl("PLAY_PAUSE")
-            lower in setOf("next song", "next track", "skip track", "agla gaana") ->
-                return LocalNativeCommand.MediaControl("NEXT")
-            lower in setOf("previous song", "previous track", "pichla gaana") ->
-                return LocalNativeCommand.MediaControl("PREVIOUS")
-            ("battery" in lower && ("storage" in lower || "status" in lower || "check" in lower || "koto" in lower || "kitni" in lower)) ||
+
+            "battery" in lower && ("storage" in lower || "status" in lower || "check" in lower || "koto" in lower || "kitni" in lower) ||
                 lower in setOf("device status", "phone status", "system status") ->
                 return LocalNativeCommand.ReadDeviceStatus
             "notifications check" in lower || "check notifications" in lower || "read notifications" in lower ||
@@ -95,6 +341,74 @@ object AutonomousCommandParser {
                 return LocalNativeCommand.AnalyzeScreen
             "duplicate" in lower && ("photo" in lower || "file" in lower || "dhoondo" in lower || "find" in lower || "scan" in lower) ->
                 return LocalNativeCommand.FindDuplicates
+        }
+
+        // AI Music Generation (Bengali, Hindi, English)
+        if (MUSIC_GENERATE_REGEX.containsMatchIn(text)) {
+            val instrumental = "instrumental" in lower || "background beat" in lower || "no vocal" in lower
+            return LocalNativeCommand.GenerateAiMusic(text, instrumental = instrumental)
+        }
+
+        // Internal Browser commands
+        BROWSER_NAV_REGEX.find(text)?.let { match ->
+            val target = match.groupValues.drop(1).firstOrNull { it.isNotBlank() }.orEmpty().trim()
+            return LocalNativeCommand.OpenInternalBrowser(target)
+        }
+
+        // Music Library / Playback Studio routes
+        if (lower in setOf("music studio", "ai music", "open music studio", "song generator")) {
+            return LocalNativeCommand.MediaSessionAction("AI_MUSIC_STUDIO", "OPEN")
+        }
+        if (lower in setOf("media player", "music player", "media library", "open music player")) {
+            return LocalNativeCommand.MediaSessionAction("MEDIA_PLAYER", "OPEN")
+        }
+        if (lower in setOf("video player", "video theater", "open video player")) {
+            return LocalNativeCommand.MediaSessionAction("VIDEO_PLAYER", "OPEN")
+        }
+
+        // Video search & in-app playback
+        if (VIDEO_PLAY_SEARCH_REGEX.containsMatchIn(text) && "youtube par" !in lower) {
+            val cleaned = text.replace(
+                Regex("^(?:please\\s+)?(?:ultron[,\\s]+)?(?:play|watch|open|search\\s+(?:for)?|find)\\s+(?:(?:a|some)\\s+videos?\\s+(?:about|of|on)?\\s*)?", RegexOption.IGNORE_CASE),
+                ""
+            ).replace(Regex("^(?:ekta|ek)\\s+video\\s+(?:chalao|dekhao)$", RegexOption.IGNORE_CASE), "")
+                .trim()
+                .ifBlank { "latest technology video" }
+            return LocalNativeCommand.SearchAndPlayVideo(cleaned)
+        }
+
+        // Existing music search & play ("Play relaxing music", "Ekta Bhojpuri gaan chalao", "Background mein music bajao")
+        if ("video" !in lower && MUSIC_PLAY_REGEX.containsMatchIn(text)) {
+            val m = MUSIC_PLAY_REGEX.find(text)
+            val candidate = m?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+            val cleaned = candidate
+                .replace(Regex("\\b(song|music|track|gaan|gaana|please|chalao|bajao|play)\\b", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("^(?:a|an|the|some)\\s+", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .ifBlank { "relaxing music" }
+            val bg = "background" in lower
+            if ("song" in lower || "music" in lower || "gaan" in lower || "gaana" in lower || "bhojpuri" in lower || "dj" in lower) {
+                return LocalNativeCommand.PlayMusicQuery(cleaned, keepBackground = bg)
+            }
+        }
+
+        // File categories / Downloads / Photos / PDFs
+        when {
+            "download" in lower && ("open" in lower || "show" in lower || "kholo" in lower || "dikhao" in lower || "dekhao" in lower) ->
+                return LocalNativeCommand.OpenFileCategory("DOWNLOADS")
+            ("show" in lower || "open" in lower || "my " in lower || "phone" in lower || "device" in lower || "vault" in lower ||
+                lower in setOf("search photos", "find photos", "search images", "find images")) &&
+                ("photo" in lower || "image" in lower || "picture" in lower) &&
+                " of " !in lower && "about " !in lower && "duplicate" !in lower ->
+                return LocalNativeCommand.OpenFileCategory("IMAGE")
+            ("search" in lower || "find" in lower || "show" in lower) && ("pdf" in lower || "document" in lower) ->
+                return LocalNativeCommand.OpenFileCategory("PDF")
+        }
+
+        BRIGHTNESS_PCT_REGEX.find(text)?.let { match ->
+            val arg = match.groupValues[1].trim()
+            if (arg.isNotBlank()) return LocalNativeCommand.AdjustBrightness(arg)
         }
 
         TIMER_REGEX.find(text)?.let { match ->
@@ -109,9 +423,44 @@ object AutonomousCommandParser {
             return LocalNativeCommand.SetTimer(seconds, label)
         }
 
+        // Internal ULTRON screen navigation check before generic OpenApp
+        for ((keywords, target) in ULTRON_SCREEN_MAP) {
+            if (keywords.any { kw -> lower == kw || lower == "go to $kw" || lower == "switch to $kw" }) {
+                return LocalNativeCommand.NavigateUltron(target.first, target.second)
+            }
+        }
+
+        // Multi-step App + In-App Search workflow ("Open Instagram, search for Google and open its profile")
+        APP_SEARCH_WORKFLOW_REGEX.find(text)?.let { match ->
+            val appTarget = match.groupValues[1].trim()
+            val query = match.groupValues[2].trim()
+            val openResult = Regex("\\b(open|click|tap|visit|select|profile|account|channel|result)\\b", RegexOption.IGNORE_CASE)
+                .containsMatchIn(text.substringAfter(query))
+            if (appTarget.isNotBlank() && query.isNotBlank()) {
+                return LocalNativeCommand.AppSearchWorkflow(appTarget, query, openResult)
+            }
+        }
+        HINDI_APP_SEARCH_REGEX.find(text)?.let { match ->
+            val appTarget = match.groupValues[1].trim()
+            val query = match.groupValues[2].trim()
+            if (!appTarget.equals("youtube", ignoreCase = true) && !appTarget.equals("google", ignoreCase = true)) {
+                return LocalNativeCommand.AppSearchWorkflow(appTarget, query, openResult = true)
+            }
+        }
+
         YT_SEARCH_REGEX.find(text)?.let { match ->
             val q = match.groupValues[1].ifBlank { match.groupValues[2] }.trim()
             if (q.isNotBlank()) return LocalNativeCommand.SearchYouTube(q)
+        }
+
+        TAP_UI_REGEX.find(text)?.let { match ->
+            val lbl = match.groupValues[1].ifBlank { match.groupValues[2] }.trim()
+            if (lbl.isNotBlank() && lbl.length <= 45) return LocalNativeCommand.TapUiElement(lbl)
+        }
+
+        TYPE_UI_REGEX.find(text)?.let { match ->
+            val payload = match.groupValues[1].ifBlank { match.groupValues[2] }.trim()
+            if (payload.isNotBlank()) return LocalNativeCommand.TypeUiText(payload)
         }
 
         OPEN_APP_REGEX.find(text)?.let { match ->
@@ -121,10 +470,23 @@ object AutonomousCommandParser {
             }
         }
 
+        UNIVERSAL_SEARCH_REGEX.find(text)?.let { match ->
+            val q = match.groupValues[1].trim()
+            if (q.isNotBlank() && "screen" !in q.lowercase()) {
+                return LocalNativeCommand.UniversalSearchCommand(
+                    query = text,
+                    forcedIntent = UniversalSearchEngine.classifyIntent(text)
+                )
+            }
+        }
+
         WEB_SEARCH_REGEX.find(text)?.let { match ->
             val q = match.groupValues[1].trim()
             if (q.isNotBlank() && q.length <= 80 && "screen" !in q.lowercase()) {
-                return LocalNativeCommand.SearchWeb(q)
+                return LocalNativeCommand.UniversalSearchCommand(
+                    query = text,
+                    forcedIntent = UniversalSearchEngine.classifyIntent(text)
+                )
             }
         }
         return null

@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,7 +60,6 @@ import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTextPrimary
 import com.example.ui.theme.JarvisTextSecondary
 import com.example.viewmodel.JarvisViewModel
-import com.example.viewmodel.PendingSensitiveAction
 
 @Composable
 fun DeviceControlScreen(
@@ -76,227 +76,254 @@ fun DeviceControlScreen(
         ActivityResultContracts.RequestPermission()
     ) { viewModel.refreshTelemetry() }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 12.dp)
     ) {
-        HudSubScreenHeader("Device Control", "Native Android hardware & system actions", onBack)
+        val wideLandscape = maxWidth >= 600.dp
 
-        // Hardware toggles
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(74.dp)
-                    .clickable { viewModel.deviceController.toggleFlashlight() }
-                    .testTag("control_torch_btn"),
-                shape = RoundedCornerShape(12.dp),
-                color = if (t.flashlightOn) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
-                border = BorderStroke(1.dp, if (t.flashlightOn) JarvisCyan else JarvisBorderSubtle)
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        if (t.flashlightOn) Icons.Default.FlashlightOn else Icons.Default.FlashlightOff,
-                        contentDescription = "Flashlight",
-                        tint = if (t.flashlightOn) JarvisArcWhite else JarvisIce
-                    )
-                    Text(
-                        if (t.flashlightOn) "TORCH ON" else "TORCH OFF",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = JarvisArcWhite
-                    )
-                }
-            }
+            HudSubScreenHeader("Device Control", "Native Android hardware & system actions", onBack)
 
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(74.dp)
-                    .clickable {
-                        viewModel.deviceController.vibratePulse(180L)
-                        viewModel.showBanner("Haptic test pulse executed.")
+            // Hardware toggles
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(68.dp)
+                        .clickable { viewModel.deviceController.toggleFlashlight() }
+                        .testTag("control_torch_btn"),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (t.flashlightOn) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
+                    border = BorderStroke(1.dp, if (t.flashlightOn) JarvisCyan else JarvisBorderSubtle)
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            if (t.flashlightOn) Icons.Default.FlashlightOn else Icons.Default.FlashlightOff,
+                            contentDescription = "Flashlight",
+                            tint = if (t.flashlightOn) JarvisArcWhite else JarvisIce
+                        )
+                        Text(
+                            if (t.flashlightOn) "TORCH ON" else "TORCH OFF",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = JarvisArcWhite
+                        )
                     }
-                    .testTag("control_vibrate_btn"),
-                shape = RoundedCornerShape(12.dp),
-                color = JarvisGlass,
-                border = BorderStroke(1.dp, JarvisBorderSubtle)
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(Icons.Default.Vibration, contentDescription = "Vibrate", tint = JarvisEmerald)
-                    Text("HAPTIC PULSE", style = MaterialTheme.typography.labelMedium, color = JarvisArcWhite)
                 }
-            }
 
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(74.dp)
-                    .clickable {
-                        if (!t.hasLocationPermission) locPermLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                        else viewModel.refreshTelemetry()
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(68.dp)
+                        .clickable {
+                            viewModel.deviceController.vibratePulse(180L)
+                            viewModel.showBanner("Haptic test pulse executed.")
+                        }
+                        .testTag("control_vibrate_btn"),
+                    shape = RoundedCornerShape(12.dp),
+                    color = JarvisGlass,
+                    border = BorderStroke(1.dp, JarvisBorderSubtle)
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Default.Vibration, contentDescription = "Vibrate", tint = JarvisEmerald)
+                        Text("HAPTIC PULSE", style = MaterialTheme.typography.labelMedium, color = JarvisArcWhite)
                     }
-                    .testTag("control_location_btn"),
-                shape = RoundedCornerShape(12.dp),
-                color = JarvisGlass,
-                border = BorderStroke(1.dp, if (t.hasLocationPermission) JarvisEmerald.copy(alpha = 0.5f) else JarvisBorderSubtle)
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(68.dp)
+                        .clickable {
+                            if (!t.hasLocationPermission) locPermLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            else viewModel.refreshTelemetry()
+                        }
+                        .testTag("control_location_btn"),
+                    shape = RoundedCornerShape(12.dp),
+                    color = JarvisGlass,
+                    border = BorderStroke(1.dp, if (t.hasLocationPermission) JarvisEmerald.copy(alpha = 0.5f) else JarvisBorderSubtle)
                 ) {
-                    Icon(Icons.Default.LocationOn, contentDescription = "Location", tint = if (t.hasLocationPermission) JarvisEmerald else JarvisCyan)
-                    Text("LOCATION", style = MaterialTheme.typography.labelMedium, color = JarvisArcWhite)
+                    Column(
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Default.LocationOn, contentDescription = "Location", tint = if (t.hasLocationPermission) JarvisEmerald else JarvisCyan)
+                        Text("LOCATION", style = MaterialTheme.typography.labelMedium, color = JarvisArcWhite)
+                    }
                 }
             }
-        }
 
-        SectionHeaderText("Audio & Display", Modifier.padding(horizontal = 4.dp))
-        HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-            Text("MEDIA VOLUME  •  ${t.mediaVolume}/${t.mediaVolumeMax}", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-            Slider(
-                value = t.mediaVolume.toFloat(),
-                onValueChange = { viewModel.deviceController.setStreamVolume(AudioManager.STREAM_MUSIC, it.toInt()) },
-                valueRange = 0f..t.mediaVolumeMax.toFloat().coerceAtLeast(1f),
-                colors = SliderDefaults.colors(thumbColor = JarvisCyan, activeTrackColor = JarvisCyan)
-            )
+            @Composable
+            fun AudioDisplaySection(modifier: Modifier = Modifier) {
+                Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeaderText("Audio & Display", Modifier.padding(horizontal = 4.dp))
+                    HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        Text("MEDIA VOLUME  •  ${t.mediaVolume}/${t.mediaVolumeMax}", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                        Slider(
+                            value = t.mediaVolume.toFloat(),
+                            onValueChange = { viewModel.deviceController.setStreamVolume(AudioManager.STREAM_MUSIC, it.toInt()) },
+                            valueRange = 0f..t.mediaVolumeMax.toFloat().coerceAtLeast(1f),
+                            colors = SliderDefaults.colors(thumbColor = JarvisCyan, activeTrackColor = JarvisCyan)
+                        )
 
-            Text("RING VOLUME  •  ${t.ringVolume}/${t.ringVolumeMax}", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-            Slider(
-                value = t.ringVolume.toFloat(),
-                onValueChange = { viewModel.deviceController.setStreamVolume(AudioManager.STREAM_RING, it.toInt()) },
-                valueRange = 0f..t.ringVolumeMax.toFloat().coerceAtLeast(1f),
-                colors = SliderDefaults.colors(thumbColor = JarvisIce, activeTrackColor = JarvisIce)
-            )
+                        Text("RING VOLUME  •  ${t.ringVolume}/${t.ringVolumeMax}", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                        Slider(
+                            value = t.ringVolume.toFloat(),
+                            onValueChange = { viewModel.deviceController.setStreamVolume(AudioManager.STREAM_RING, it.toInt()) },
+                            valueRange = 0f..t.ringVolumeMax.toFloat().coerceAtLeast(1f),
+                            colors = SliderDefaults.colors(thumbColor = JarvisIce, activeTrackColor = JarvisIce)
+                        )
 
-            Text("ALARM VOLUME  •  ${t.alarmVolume}/${t.alarmVolumeMax}", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-            Slider(
-                value = t.alarmVolume.toFloat(),
-                onValueChange = { viewModel.deviceController.setStreamVolume(AudioManager.STREAM_ALARM, it.toInt()) },
-                valueRange = 0f..t.alarmVolumeMax.toFloat().coerceAtLeast(1f),
-                colors = SliderDefaults.colors(thumbColor = JarvisEmerald, activeTrackColor = JarvisEmerald)
-            )
+                        Text("ALARM VOLUME  •  ${t.alarmVolume}/${t.alarmVolumeMax}", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                        Slider(
+                            value = t.alarmVolume.toFloat(),
+                            onValueChange = { viewModel.deviceController.setStreamVolume(AudioManager.STREAM_ALARM, it.toInt()) },
+                            valueRange = 0f..t.alarmVolumeMax.toFloat().coerceAtLeast(1f),
+                            colors = SliderDefaults.colors(thumbColor = JarvisEmerald, activeTrackColor = JarvisEmerald)
+                        )
 
-            Spacer(Modifier.height(6.dp))
-            Text("SCREEN BRIGHTNESS  •  ${t.screenBrightness}/255", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-            if (t.canWriteSettings) {
-                Slider(
-                    value = t.screenBrightness.toFloat(),
-                    onValueChange = { viewModel.deviceController.setScreenBrightness(it.toInt()) },
-                    valueRange = 10f..255f,
-                    colors = SliderDefaults.colors(thumbColor = JarvisArcWhite, activeTrackColor = JarvisCyan)
-                )
+                        Spacer(Modifier.height(4.dp))
+                        Text("SCREEN BRIGHTNESS  •  ${t.screenBrightness}/255", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                        if (t.canWriteSettings) {
+                            Slider(
+                                value = t.screenBrightness.toFloat(),
+                                onValueChange = { viewModel.deviceController.setScreenBrightness(it.toInt()) },
+                                valueRange = 10f..255f,
+                                colors = SliderDefaults.colors(thumbColor = JarvisArcWhite, activeTrackColor = JarvisCyan)
+                            )
+                        } else {
+                            Spacer(Modifier.height(6.dp))
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .clickable { viewModel.appLauncher.openSystemSettings(Settings.ACTION_MANAGE_WRITE_SETTINGS) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = JarvisCyan.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, JarvisBorderBright)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("AUTHORIZE BRIGHTNESS CONTROL", style = MaterialTheme.typography.labelMedium, color = JarvisArcWhite)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            @Composable
+            fun CommsAndShortcutsSection(modifier: Modifier = Modifier) {
+                Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeaderText("Phone & SMS Drafts", Modifier.padding(horizontal = 4.dp))
+                    HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        Text(
+                            "Respects Android default dialer & SMS handlers. Actions always require confirmation before opening.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = JarvisTextMuted
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = phoneTarget,
+                            onValueChange = { phoneTarget = it },
+                            label = { Text("Phone Number", color = JarvisTextSecondary) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = JarvisCyan,
+                                unfocusedBorderColor = JarvisBorderSubtle,
+                                focusedTextColor = JarvisArcWhite,
+                                unfocusedTextColor = JarvisTextPrimary
+                            )
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = smsBody,
+                            onValueChange = { smsBody = it },
+                            label = { Text("SMS Message Draft", color = JarvisTextSecondary) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = JarvisCyan,
+                                unfocusedBorderColor = JarvisBorderSubtle,
+                                focusedTextColor = JarvisArcWhite,
+                                unfocusedTextColor = JarvisTextPrimary
+                            )
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable { showConfirmCall = true }
+                                    .testTag("open_dialer_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = JarvisEmerald.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, JarvisEmerald.copy(alpha = 0.6f))
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                    Icon(Icons.Default.Call, null, tint = JarvisEmerald)
+                                    Spacer(Modifier.padding(3.dp))
+                                    Text("DIALER", style = MaterialTheme.typography.labelLarge, color = JarvisEmerald)
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable { showConfirmSms = true }
+                                    .testTag("prepare_sms_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = JarvisCyan.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, JarvisBorderBright)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                    Icon(Icons.Default.Sms, null, tint = JarvisArcWhite)
+                                    Spacer(Modifier.padding(3.dp))
+                                    Text("SMS DRAFT", style = MaterialTheme.typography.labelLarge, color = JarvisArcWhite)
+                                }
+                            }
+                        }
+                    }
+
+                    SectionHeaderText("Quick System Shortcuts", Modifier.padding(horizontal = 4.dp))
+                    HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        MetricRow("Location Coordinates", t.locationSummary)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QuickSettingBtn("WI-FI", Modifier.weight(1f)) { viewModel.appLauncher.openSystemSettings(Settings.ACTION_WIFI_SETTINGS) }
+                            QuickSettingBtn("BLUETOOTH", Modifier.weight(1f)) { viewModel.appLauncher.openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }
+                            QuickSettingBtn("DISPLAY", Modifier.weight(1f)) { viewModel.appLauncher.openSystemSettings(Settings.ACTION_DISPLAY_SETTINGS) }
+                        }
+                    }
+                }
+            }
+
+            if (wideLandscape) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AudioDisplaySection(Modifier.weight(1f))
+                    CommsAndShortcutsSection(Modifier.weight(1f))
+                }
             } else {
-                Spacer(Modifier.height(6.dp))
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clickable { viewModel.appLauncher.openSystemSettings(Settings.ACTION_MANAGE_WRITE_SETTINGS) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = JarvisCyan.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, JarvisBorderBright)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("AUTHORIZE BRIGHTNESS CONTROL", style = MaterialTheme.typography.labelMedium, color = JarvisArcWhite)
-                    }
-                }
+                AudioDisplaySection(Modifier.fillMaxWidth())
+                CommsAndShortcutsSection(Modifier.fillMaxWidth())
             }
+            Spacer(Modifier.height(16.dp))
         }
-
-        SectionHeaderText("Phone & SMS Drafts", Modifier.padding(horizontal = 4.dp))
-        HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-            Text(
-                "Respects Android default dialer & SMS handlers. Actions always require confirmation before opening.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = JarvisTextMuted
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = phoneTarget,
-                onValueChange = { phoneTarget = it },
-                label = { Text("Phone Number", color = JarvisTextSecondary) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = JarvisCyan,
-                    unfocusedBorderColor = JarvisBorderSubtle,
-                    focusedTextColor = JarvisArcWhite,
-                    unfocusedTextColor = JarvisTextPrimary
-                )
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = smsBody,
-                onValueChange = { smsBody = it },
-                label = { Text("SMS Message Draft", color = JarvisTextSecondary) },
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = JarvisCyan,
-                    unfocusedBorderColor = JarvisBorderSubtle,
-                    focusedTextColor = JarvisArcWhite,
-                    unfocusedTextColor = JarvisTextPrimary
-                )
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clickable { showConfirmCall = true }
-                        .testTag("open_dialer_btn"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = JarvisEmerald.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, JarvisEmerald.copy(alpha = 0.6f))
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        Icon(Icons.Default.Call, null, tint = JarvisEmerald)
-                        Spacer(Modifier.padding(3.dp))
-                        Text("DIALER", style = MaterialTheme.typography.labelLarge, color = JarvisEmerald)
-                    }
-                }
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clickable { showConfirmSms = true }
-                        .testTag("prepare_sms_btn"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = JarvisCyan.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, JarvisBorderBright)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        Icon(Icons.Default.Sms, null, tint = JarvisArcWhite)
-                        Spacer(Modifier.padding(3.dp))
-                        Text("SMS DRAFT", style = MaterialTheme.typography.labelLarge, color = JarvisArcWhite)
-                    }
-                }
-            }
-        }
-
-        SectionHeaderText("Quick System Shortcuts", Modifier.padding(horizontal = 4.dp))
-        HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-            MetricRow("Location Coordinates", t.locationSummary)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickSettingBtn("WI-FI", Modifier.weight(1f)) { viewModel.appLauncher.openSystemSettings(Settings.ACTION_WIFI_SETTINGS) }
-                QuickSettingBtn("BLUETOOTH", Modifier.weight(1f)) { viewModel.appLauncher.openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }
-                QuickSettingBtn("DISPLAY", Modifier.weight(1f)) { viewModel.appLauncher.openSystemSettings(Settings.ACTION_DISPLAY_SETTINGS) }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
     }
 
     if (showConfirmCall) {

@@ -5,12 +5,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -82,145 +85,206 @@ fun DeveloperStudioScreen(
         }
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 12.dp)
     ) {
-        HudSubScreenHeader(
-            title = "Developer Studio",
-            subtitle = "Local project workspace, AI debugger & version snapshots",
-            onBack = onBack,
-            trailing = {
-                Row {
-                    IconButton(onClick = { showSnapshotsDialog = true }) {
-                        Icon(Icons.Default.History, contentDescription = "Version snapshots", tint = JarvisIce)
-                    }
-                    IconButton(onClick = { showNewFileDialog = true }, modifier = Modifier.testTag("dev_new_file_btn")) {
-                        Icon(Icons.Default.Add, contentDescription = "Create file", tint = JarvisCyan)
-                    }
-                }
-            }
-        )
+        val wideLandscape = maxWidth >= 600.dp
+        val compactHeight = maxHeight < 520.dp
 
-        // File selector strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(if (compactHeight) 6.dp else 10.dp)
         ) {
-            devFiles.forEach { file ->
-                val active = file.name == selectedFileName
-                Surface(
-                    modifier = Modifier
-                        .height(44.dp)
-                        .clickable {
-                            selectedFileName = file.name
-                            editorText = file.content
-                        },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
-                    border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
-                ) {
-                    Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Code, null, tint = if (active) JarvisCyan else JarvisIce, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(file.name, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+            HudSubScreenHeader(
+                title = "Developer Studio",
+                subtitle = "Local project workspace, AI debugger & version snapshots",
+                onBack = onBack,
+                trailing = {
+                    Row {
+                        IconButton(onClick = { showSnapshotsDialog = true }) {
+                            Icon(Icons.Default.History, contentDescription = "Version snapshots", tint = JarvisIce)
+                        }
+                        IconButton(onClick = { showNewFileDialog = true }, modifier = Modifier.testTag("dev_new_file_btn")) {
+                            Icon(Icons.Default.Add, contentDescription = "Create file", tint = JarvisCyan)
+                        }
                     }
                 }
-            }
-        }
+            )
 
-        HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            // File selector strip (>= 48.dp touch target)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("SOURCE / ERROR BUFFER • $selectedFileName", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
-                Surface(
-                    modifier = Modifier.height(40.dp).clickable {
-                        if (selectedFileName.isNotBlank()) viewModel.saveDevFile(selectedFileName, editorText)
-                    },
-                    shape = RoundedCornerShape(8.dp),
-                    color = JarvisEmerald.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, JarvisEmerald)
-                ) {
-                    Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Save, null, tint = JarvisEmerald, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("SAVE + SNAPSHOT", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
-                value = editorText,
-                onValueChange = { editorText = it },
-                modifier = Modifier.fillMaxWidth().height(210.dp).testTag("dev_code_editor"),
-                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = JarvisCyan,
-                    unfocusedBorderColor = JarvisBorderSubtle,
-                    focusedTextColor = JarvisArcWhite,
-                    unfocusedTextColor = JarvisTextPrimary
-                )
-            )
-            Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
-                value = extraPrompt,
-                onValueChange = { extraPrompt = it },
-                placeholder = { Text("Paste stacktrace, Gradle error, or code requirement...", color = JarvisTextMuted) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(
-                    "EXPLAIN" to "EXPLAIN",
-                    "DEBUG" to "DEBUG ERROR",
-                    "GENERATE" to "GENERATE",
-                    "STRUCTURE" to "PROJECT"
-                ).forEach { (mode, lbl) ->
+                devFiles.forEach { file ->
+                    val active = file.name == selectedFileName
                     Surface(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp)
-                            .clickable { viewModel.runDevAiAssist(mode, selectedFileName, editorText, extraPrompt) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = JarvisCyan.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, JarvisBorderBright)
+                            .height(48.dp)
+                            .clickable {
+                                selectedFileName = file.name
+                                editorText = file.content
+                            },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
+                        border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(lbl, style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                        Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Code, null, tint = if (active) JarvisCyan else JarvisIce, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(file.name, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
                         }
                     }
                 }
             }
-        }
 
-        if (busy || aiOutput.isNotBlank()) {
-            HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), borderColor = JarvisAmber.copy(alpha = 0.6f)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.BugReport, null, tint = JarvisAmber, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("CODING AGENT ANALYSIS", style = MaterialTheme.typography.labelLarge, color = JarvisAmber)
+            @Composable
+            fun EditorCard(modifier: Modifier = Modifier) {
+                HudGlassCard(modifier = modifier.padding(horizontal = 4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "SOURCE / ERROR BUFFER • $selectedFileName",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = JarvisCyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            modifier = Modifier.height(48.dp).clickable {
+                                if (selectedFileName.isNotBlank()) viewModel.saveDevFile(selectedFileName, editorText)
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = JarvisEmerald.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, JarvisEmerald)
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Save, null, tint = JarvisEmerald, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("SAVE + SNAPSHOT", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                            }
+                        }
                     }
-                    if (busy) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = JarvisCyan, strokeWidth = 2.dp)
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = editorText,
+                        onValueChange = { editorText = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(if (compactHeight) 128.dp else 200.dp)
+                            .testTag("dev_code_editor"),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = JarvisCyan,
+                            unfocusedBorderColor = JarvisBorderSubtle,
+                            focusedTextColor = JarvisArcWhite,
+                            unfocusedTextColor = JarvisTextPrimary
+                        )
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = extraPrompt,
+                        onValueChange = { extraPrompt = it },
+                        placeholder = { Text("Paste stacktrace, Gradle error, or code requirement...", color = JarvisTextMuted) },
+                        singleLine = compactHeight,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "EXPLAIN" to "EXPLAIN",
+                            "DEBUG" to "DEBUG ERROR",
+                            "GENERATE" to "GENERATE",
+                            "STRUCTURE" to "PROJECT"
+                        ).forEach { (mode, lbl) ->
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable { viewModel.runDevAiAssist(mode, selectedFileName, editorText, extraPrompt) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = JarvisCyan.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, JarvisBorderBright)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(lbl, style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                                }
+                            }
+                        }
+                    }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    aiOutput.ifBlank { "Analyzing code & architecture via Gemini..." },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = JarvisTextPrimary
-                )
+            }
+
+            @Composable
+            fun AnalysisCard(modifier: Modifier = Modifier) {
+                HudGlassCard(
+                    modifier = modifier.padding(horizontal = 4.dp),
+                    borderColor = JarvisAmber.copy(alpha = 0.6f)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.BugReport, null, tint = JarvisAmber, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("CODING AGENT ANALYSIS", style = MaterialTheme.typography.labelLarge, color = JarvisAmber)
+                        }
+                        if (busy) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = JarvisCyan, strokeWidth = 2.dp)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        aiOutput.ifBlank {
+                            if (busy) "Analyzing code & architecture via Gemini..."
+                            else "Select EXPLAIN, DEBUG ERROR, GENERATE, or PROJECT to inspect the active file."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JarvisTextPrimary
+                    )
+                }
+            }
+
+            if (wideLandscape) {
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.58f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        EditorCard(modifier = Modifier.fillMaxWidth())
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(0.42f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        AnalysisCard(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    EditorCard(modifier = Modifier.fillMaxWidth())
+                    if (busy || aiOutput.isNotBlank()) {
+                        AnalysisCard(modifier = Modifier.fillMaxWidth())
+                    }
+                    Spacer(Modifier.height(14.dp))
+                }
             }
         }
-        Spacer(Modifier.height(14.dp))
     }
 
     if (showNewFileDialog) {
@@ -252,21 +316,29 @@ fun DeveloperStudioScreen(
             onDismissRequest = { showSnapshotsDialog = false },
             title = { Text("Snapshots: $selectedFileName") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     if (snaps.isEmpty()) {
                         Text("No snapshots yet. Tap SAVE + SNAPSHOT before making edits to archive a rollback copy.")
                     } else {
                         snaps.forEach { snap ->
                             Surface(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    viewModel.restoreDevSnapshot(selectedFileName, snap.snapshotName)
-                                    showSnapshotsDialog = false
-                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        viewModel.restoreDevSnapshot(selectedFileName, snap.snapshotName)
+                                        showSnapshotsDialog = false
+                                    },
                                 shape = RoundedCornerShape(8.dp),
                                 color = JarvisGlass,
                                 border = BorderStroke(1.dp, JarvisBorderSubtle)
                             ) {
-                                Text("Restore ${snap.snapshotName}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                                Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                    Text("Restore ${snap.snapshotName}", style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         }
                     }

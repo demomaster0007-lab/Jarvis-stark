@@ -36,8 +36,8 @@ data class JarvisSettings(
     val homeAssistantToken: String = "",
     val preferredAddressTitle: String = "sir",
     val lastMicAccessTime: Long = 0L,
-    val avatarStyle: String = "CORE",          // "CORE" | "AVATAR_MALE" | "AVATAR_FEMALE"
-    val hudTheme: String = "AMBER",            // "AMBER" | "CYAN" | "CRIMSON" | "EMERALD"
+    val avatarStyle: String = "AVATAR_MALE",   // "AVATAR_MALE" | "AVATAR_FEMALE" | "CORE"
+    val hudTheme: String = "CYAN",             // "CYAN" | "CRIMSON" | "AMBER" | "EMERALD"
     val cinematicStartup: Boolean = true,
     val proactiveEnabled: Boolean = true,
     val wakeSensitivity: Float = 0.7f,
@@ -99,8 +99,8 @@ class JarvisPreferences(private val context: Context) {
         homeAssistantToken = p[Keys.HA_TOKEN] ?: "",
         preferredAddressTitle = p[Keys.ADDRESS_TITLE] ?: "sir",
         lastMicAccessTime = p[Keys.LAST_MIC_ACCESS] ?: 0L,
-        avatarStyle = p[Keys.AVATAR_STYLE] ?: "CORE",
-        hudTheme = p[Keys.HUD_THEME] ?: "AMBER",
+        avatarStyle = p[Keys.AVATAR_STYLE] ?: "AVATAR_MALE",
+        hudTheme = p[Keys.HUD_THEME] ?: "CYAN",
         cinematicStartup = p[Keys.CINEMATIC_STARTUP] ?: true,
         proactiveEnabled = p[Keys.PROACTIVE_ENABLED] ?: true,
         wakeSensitivity = p[Keys.WAKE_SENSITIVITY] ?: 0.7f,

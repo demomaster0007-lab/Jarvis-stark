@@ -9,12 +9,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private fun schemeForHudTheme(hudTheme: String) = when (hudTheme.uppercase()) {
-    "CYAN" -> darkColorScheme(
-        primary = Color(0xFF00E5FF),
+    "CRIMSON" -> darkColorScheme(
+        primary = UltronCrimson,
         onPrimary = JarvisVoid,
-        primaryContainer = Color(0xFF0A2E3D),
+        primaryContainer = Color(0xFF3A0912),
         onPrimaryContainer = JarvisArcWhite,
-        secondary = Color(0xFF8BE9FD),
+        secondary = JarvisCyan,
         onSecondary = JarvisVoid,
         secondaryContainer = JarvisSurfaceHigh,
         onSecondaryContainer = JarvisTextPrimary,
@@ -22,80 +22,80 @@ private fun schemeForHudTheme(hudTheme: String) = when (hudTheme.uppercase()) {
         onTertiary = JarvisVoid,
         background = JarvisVoid,
         onBackground = JarvisTextPrimary,
-        surface = JarvisObsidian,
+        surface = JarvisTitanium,
         onSurface = JarvisTextPrimary,
-        surfaceVariant = JarvisGraphite,
+        surfaceVariant = JarvisTitanium,
         onSurfaceVariant = JarvisTextSecondary,
-        outline = Color(0x3600E5FF),
-        outlineVariant = Color(0x9900E5FF),
-        error = JarvisCoral,
-        onError = JarvisVoid
+        outline = Color(0x42FF263D),
+        outlineVariant = Color(0xB8FF263D),
+        error = UltronCrimson,
+        onError = JarvisArcWhite
     )
-    "CRIMSON" -> darkColorScheme(
-        primary = UltronCrimson,
+    "AMBER" -> darkColorScheme(
+        primary = JarvisAmber,
         onPrimary = JarvisVoid,
-        primaryContainer = Color(0xFF3A0B14),
+        primaryContainer = Color(0xFF3B2608),
         onPrimaryContainer = JarvisArcWhite,
-        secondary = Color(0xFFFF8A95),
+        secondary = JarvisCyan,
         onSecondary = JarvisVoid,
         secondaryContainer = JarvisSurfaceHigh,
         onSecondaryContainer = JarvisTextPrimary,
-        tertiary = JarvisAmber,
+        tertiary = JarvisEmerald,
         onTertiary = JarvisVoid,
         background = JarvisVoid,
         onBackground = JarvisTextPrimary,
-        surface = JarvisObsidian,
+        surface = JarvisTitanium,
         onSurface = JarvisTextPrimary,
-        surfaceVariant = JarvisGraphite,
+        surfaceVariant = JarvisTitanium,
         onSurfaceVariant = JarvisTextSecondary,
-        outline = Color(0x36FF3B4E),
-        outlineVariant = Color(0x99FF3B4E),
-        error = JarvisCoral,
-        onError = JarvisVoid
+        outline = Color(0x42FFB74D),
+        outlineVariant = Color(0xB8FFB74D),
+        error = UltronCrimson,
+        onError = JarvisArcWhite
     )
     "EMERALD" -> darkColorScheme(
         primary = JarvisEmerald,
         onPrimary = JarvisVoid,
-        primaryContainer = Color(0xFF073228),
+        primaryContainer = Color(0xFF063227),
         onPrimaryContainer = JarvisArcWhite,
-        secondary = Color(0xFF7AF5D2),
+        secondary = JarvisCyan,
         onSecondary = JarvisVoid,
         secondaryContainer = JarvisSurfaceHigh,
         onSecondaryContainer = JarvisTextPrimary,
-        tertiary = JarvisElectricBlue,
-        onTertiary = JarvisVoid,
+        tertiary = UltronCrimson,
+        onTertiary = JarvisArcWhite,
         background = JarvisVoid,
         onBackground = JarvisTextPrimary,
-        surface = JarvisObsidian,
+        surface = JarvisTitanium,
         onSurface = JarvisTextPrimary,
-        surfaceVariant = JarvisGraphite,
+        surfaceVariant = JarvisTitanium,
         onSurfaceVariant = JarvisTextSecondary,
-        outline = Color(0x3600E6A8),
-        outlineVariant = Color(0x9900E6A8),
-        error = JarvisCoral,
-        onError = JarvisVoid
+        outline = Color(0x4200E6A8),
+        outlineVariant = Color(0xB800E6A8),
+        error = UltronCrimson,
+        onError = JarvisArcWhite
     )
-    else -> darkColorScheme(
+    else -> darkColorScheme( // Default "CYAN" ULTRON Signature Electric Cyan + Crimson + Titanium
         primary = JarvisCyan,
         onPrimary = JarvisVoid,
-        primaryContainer = Color(0xFF3D2708),
+        primaryContainer = Color(0xFF082E3E),
         onPrimaryContainer = JarvisArcWhite,
-        secondary = JarvisIce,
-        onSecondary = JarvisVoid,
-        secondaryContainer = JarvisSurfaceHigh,
+        secondary = UltronCrimson,
+        onSecondary = JarvisArcWhite,
+        secondaryContainer = JarvisTitanium,
         onSecondaryContainer = JarvisTextPrimary,
         tertiary = JarvisEmerald,
         onTertiary = JarvisVoid,
         background = JarvisVoid,
         onBackground = JarvisTextPrimary,
-        surface = JarvisObsidian,
+        surface = JarvisTitanium,
         onSurface = JarvisTextPrimary,
-        surfaceVariant = JarvisGraphite,
+        surfaceVariant = JarvisTitanium,
         onSurfaceVariant = JarvisTextSecondary,
         outline = JarvisBorderSubtle,
         outlineVariant = JarvisBorderBright,
-        error = JarvisCoral,
-        onError = JarvisVoid
+        error = UltronCrimson,
+        onError = JarvisArcWhite
     )
 }
 
@@ -108,7 +108,7 @@ private val JarvisShapes = Shapes(
 
 @Composable
 fun JarvisTheme(
-    hudTheme: String = "AMBER",
+    hudTheme: String = "CYAN",
     content: @Composable () -> Unit
 ) {
     MaterialTheme(

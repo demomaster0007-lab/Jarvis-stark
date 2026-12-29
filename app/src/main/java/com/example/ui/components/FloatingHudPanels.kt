@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,9 +25,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoMode
@@ -43,12 +46,17 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.HomeWork
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -199,7 +207,7 @@ fun FloatingHudPanelOverlay(
         enter = fadeIn() + slideInVertically(initialOffsetY = { it / 5 }),
         exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 5 })
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(JarvisVoid.copy(alpha = 0.72f))
@@ -208,11 +216,13 @@ fun FloatingHudPanelOverlay(
                     indication = null,
                     onClick = { viewModel.closeFloatingPanel() }
                 )
-                .padding(horizontal = 14.dp, vertical = 18.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
+            val maxBodyHeight = (maxHeight * 0.68f).coerceIn(160.dp, 460.dp)
             Box(
                 modifier = Modifier
+                    .widthIn(max = 640.dp)
                     .fillMaxWidth()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -221,10 +231,11 @@ fun FloatingHudPanelOverlay(
                     )
             ) {
                 when (activePanel) {
-                    FloatingHudPanel.QUICK_CONTROLS -> QuickControlsFloatingContent(viewModel)
-                    FloatingHudPanel.TELEMETRY_MATRIX -> TelemetryFloatingContent(viewModel)
-                    FloatingHudPanel.TASKS_AND_BRIEFING -> TasksFloatingContent(viewModel)
+                    FloatingHudPanel.QUICK_CONTROLS -> QuickControlsFloatingContent(viewModel, maxBodyHeight)
+                    FloatingHudPanel.TELEMETRY_MATRIX -> TelemetryFloatingContent(viewModel, maxBodyHeight)
+                    FloatingHudPanel.TASKS_AND_BRIEFING -> TasksFloatingContent(viewModel, maxBodyHeight)
                     FloatingHudPanel.SUBSYSTEM_MODULES -> ModulesFloatingContent(
+                        maxBodyHeight = maxBodyHeight,
                         onClose = { viewModel.closeFloatingPanel() },
                         onNavigate = { route ->
                             viewModel.closeFloatingPanel()
@@ -239,7 +250,7 @@ fun FloatingHudPanelOverlay(
 }
 
 @Composable
-private fun QuickControlsFloatingContent(viewModel: JarvisViewModel) {
+private fun QuickControlsFloatingContent(viewModel: JarvisViewModel, maxBodyHeight: Dp) {
     val t by viewModel.telemetry.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
@@ -251,7 +262,7 @@ private fun QuickControlsFloatingContent(viewModel: JarvisViewModel) {
     ) {
         Column(
             modifier = Modifier
-                .heightIn(max = 460.dp)
+                .heightIn(max = maxBodyHeight)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -381,7 +392,7 @@ private fun QuickControlsFloatingContent(viewModel: JarvisViewModel) {
 }
 
 @Composable
-private fun TelemetryFloatingContent(viewModel: JarvisViewModel) {
+private fun TelemetryFloatingContent(viewModel: JarvisViewModel, maxBodyHeight: Dp) {
     val t by viewModel.telemetry.collectAsStateWithLifecycle()
     val geminiStatus by viewModel.geminiHealthStatus.collectAsStateWithLifecycle()
     val batteryFraction = t.batteryPercent.coerceAtLeast(0) / 100f
@@ -394,7 +405,12 @@ private fun TelemetryFloatingContent(viewModel: JarvisViewModel) {
         onClose = { viewModel.closeFloatingPanel() },
         accentColor = JarvisEmerald
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = maxBodyHeight)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
                 TelemetryGauge(
                     label = "Battery",
@@ -456,7 +472,7 @@ private fun TelemetryFloatingContent(viewModel: JarvisViewModel) {
 }
 
 @Composable
-private fun TasksFloatingContent(viewModel: JarvisViewModel) {
+private fun TasksFloatingContent(viewModel: JarvisViewModel, maxBodyHeight: Dp) {
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val weather by viewModel.weatherReport.collectAsStateWithLifecycle()
     var quickNote by remember { mutableStateOf("") }
@@ -469,7 +485,7 @@ private fun TasksFloatingContent(viewModel: JarvisViewModel) {
     ) {
         Column(
             modifier = Modifier
-                .heightIn(max = 460.dp)
+                .heightIn(max = maxBodyHeight)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -589,10 +605,16 @@ private fun TasksFloatingContent(viewModel: JarvisViewModel) {
 
 @Composable
 private fun ModulesFloatingContent(
+    maxBodyHeight: Dp,
     onClose: () -> Unit,
     onNavigate: (String) -> Unit
 ) {
     val entries = listOf(
+        Triple("music_studio", "AI Music Studio", Icons.Default.LibraryMusic),
+        Triple("media_player", "Music & Library", Icons.Default.MusicNote),
+        Triple("video_player", "Video Theater", Icons.Default.SmartDisplay),
+        Triple("universal_search", "AI Search", Icons.Default.Search),
+        Triple("web_browser", "ULTRON Browser", Icons.Default.Public),
         Triple("task_manager", "Agents & Tasks", Icons.Default.Hub),
         Triple("file_manager", "File Core", Icons.Default.FolderOpen),
         Triple("desktop_workspace", "Desktop OS", Icons.Default.DesktopWindows),
@@ -618,7 +640,7 @@ private fun ModulesFloatingContent(
     ) {
         Column(
             modifier = Modifier
-                .heightIn(max = 420.dp)
+                .heightIn(max = maxBodyHeight)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {

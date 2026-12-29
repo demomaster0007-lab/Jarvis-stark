@@ -223,3 +223,91 @@ interface CustomCommandDao {
     @Delete
     suspend fun delete(cmd: CustomCommandEntity)
 }
+
+@Dao
+interface MediaTrackDao {
+    @Query("SELECT * FROM media_tracks ORDER BY lastPlayedAt DESC, createdAt DESC")
+    fun observeAll(): Flow<List<MediaTrackEntity>>
+
+    @Query("SELECT * FROM media_tracks WHERE lastPlayedAt > 0 ORDER BY lastPlayedAt DESC LIMIT 30")
+    fun observeRecentlyPlayed(): Flow<List<MediaTrackEntity>>
+
+    @Query("SELECT * FROM media_tracks WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): MediaTrackEntity?
+
+    @Query("SELECT * FROM media_tracks ORDER BY createdAt DESC")
+    suspend fun getAllSnapshot(): List<MediaTrackEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(track: MediaTrackEntity)
+
+    @Query("UPDATE media_tracks SET lastPositionMs = :positionMs, lastPlayedAt = :playedAt, playCount = playCount + 1 WHERE id = :id")
+    suspend fun updatePlaybackProgress(id: String, positionMs: Long, playedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE media_tracks SET isSaved = :saved WHERE id = :id")
+    suspend fun updateSaved(id: String, saved: Boolean)
+
+    @Delete
+    suspend fun delete(track: MediaTrackEntity)
+}
+
+@Dao
+interface PlaylistDao {
+    @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<PlaylistEntity>>
+
+    @Query("SELECT * FROM playlist_items WHERE playlistId = :playlistId ORDER BY sortOrder ASC, addedAt ASC")
+    fun observeItems(playlistId: Long): Flow<List<PlaylistItemEntity>>
+
+    @Query("SELECT * FROM playlist_items ORDER BY sortOrder ASC")
+    fun observeAllItems(): Flow<List<PlaylistItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlaylist(playlist: PlaylistEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertItem(item: PlaylistItemEntity): Long
+
+    @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId AND trackId = :trackId")
+    suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: String)
+
+    @Delete
+    suspend fun deletePlaylist(playlist: PlaylistEntity)
+}
+
+@Dao
+interface BrowserDao {
+    @Query("SELECT * FROM browser_bookmarks ORDER BY createdAt DESC")
+    fun observeBookmarks(): Flow<List<BrowserBookmarkEntity>>
+
+    @Query("SELECT * FROM browser_history ORDER BY visitedAt DESC LIMIT 100")
+    fun observeHistory(): Flow<List<BrowserHistoryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBookmark(bookmark: BrowserBookmarkEntity): Long
+
+    @Delete
+    suspend fun deleteBookmark(bookmark: BrowserBookmarkEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertHistory(entry: BrowserHistoryEntity): Long
+
+    @Query("DELETE FROM browser_history")
+    suspend fun clearHistory()
+}
+
+@Dao
+interface SearchHistoryDao {
+    @Query("SELECT * FROM search_history ORDER BY searchedAt DESC LIMIT 60")
+    fun observeRecent(): Flow<List<SearchHistoryEntity>>
+
+    @Query("SELECT * FROM search_history ORDER BY searchedAt DESC LIMIT 30")
+    suspend fun getRecentSnapshot(): List<SearchHistoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entry: SearchHistoryEntity): Long
+
+    @Query("DELETE FROM search_history")
+    suspend fun clearAll()
+}
+

@@ -21,9 +21,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TaskLogEntity::class,
         FileHistoryEntity::class,
         DiagnosticEventEntity::class,
-        CustomCommandEntity::class
+        CustomCommandEntity::class,
+        MediaTrackEntity::class,
+        PlaylistEntity::class,
+        PlaylistItemEntity::class,
+        BrowserBookmarkEntity::class,
+        BrowserHistoryEntity::class,
+        SearchHistoryEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -39,6 +45,10 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun fileHistoryDao(): FileHistoryDao
     abstract fun diagnosticEventDao(): DiagnosticEventDao
     abstract fun customCommandDao(): CustomCommandDao
+    abstract fun mediaTrackDao(): MediaTrackDao
+    abstract fun playlistDao(): PlaylistDao
+    abstract fun browserDao(): BrowserDao
+    abstract fun searchHistoryDao(): SearchHistoryDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -100,6 +110,88 @@ abstract class JarvisDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS media_tracks (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        artist TEXT NOT NULL,
+                        album TEXT NOT NULL,
+                        sourceType TEXT NOT NULL,
+                        mediaKind TEXT NOT NULL,
+                        uriString TEXT NOT NULL,
+                        artworkUrl TEXT NOT NULL,
+                        lyrics TEXT NOT NULL,
+                        genre TEXT NOT NULL,
+                        mood TEXT NOT NULL,
+                        bpm INTEGER NOT NULL,
+                        durationMs INTEGER NOT NULL,
+                        lastPositionMs INTEGER NOT NULL,
+                        isSaved INTEGER NOT NULL,
+                        playCount INTEGER NOT NULL,
+                        lastPlayedAt INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS playlists (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS playlist_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        playlistId INTEGER NOT NULL,
+                        trackId TEXT NOT NULL,
+                        sortOrder INTEGER NOT NULL,
+                        addedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS browser_bookmarks (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        url TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS browser_history (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        url TEXT NOT NULL,
+                        visitedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS search_history (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        query TEXT NOT NULL,
+                        intentKind TEXT NOT NULL,
+                        summary TEXT NOT NULL,
+                        topResultUrl TEXT NOT NULL,
+                        searchedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: JarvisDatabase? = null
 
@@ -110,7 +202,7 @@ abstract class JarvisDatabase : RoomDatabase() {
                     JarvisDatabase::class.java,
                     "jarvis_core.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()
                     .also { instance = it }

@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +33,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -45,11 +45,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.engine.JarvisTools
+import com.example.engine.UltronFloatingWindowType
 import com.example.ui.components.HudSubScreenHeader
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisBorderBright
@@ -78,8 +80,8 @@ private data class FloatingWindowState(
     val kind: DesktopAppKind,
     val xPx: Float,
     val yPx: Float,
-    val widthDp: Int = 270,
-    val heightDp: Int = 230,
+    val widthDp: Int = 280,
+    val heightDp: Int = 185,
     val zOrder: Float = 1f,
     val isOpen: Boolean = true
 )
@@ -97,14 +99,15 @@ fun DesktopWorkspaceScreen(
     var activeWorkspace by remember { mutableIntStateOf(0) }
     var topZ by remember { mutableStateOf(5f) }
     var sharedBuffer by remember { mutableStateOf(viewModel.deviceController.readClipboardText()) }
+    var initialAligned by remember { mutableStateOf(false) }
 
     val windows = remember {
         mutableStateListOf(
-            FloatingWindowState(DesktopAppKind.AI_MINI, 16f, 16f, 300, 240, 2f, true),
-            FloatingWindowState(DesktopAppKind.NOTES_CLIPBOARD, 36f, 268f, 290, 220, 1f, true),
-            FloatingWindowState(DesktopAppKind.TELEMETRY, 16f, 16f, 290, 210, 2f, true),
-            FloatingWindowState(DesktopAppKind.CALCULATOR, 36f, 240f, 290, 220, 1f, true),
-            FloatingWindowState(DesktopAppKind.SCRATCHPAD, 20f, 24f, 310, 260, 2f, true)
+            FloatingWindowState(DesktopAppKind.AI_MINI, 12f, 8f, 300, 185, 2f, true),
+            FloatingWindowState(DesktopAppKind.NOTES_CLIPBOARD, 330f, 8f, 290, 185, 1f, true),
+            FloatingWindowState(DesktopAppKind.TELEMETRY, 12f, 8f, 290, 185, 2f, true),
+            FloatingWindowState(DesktopAppKind.CALCULATOR, 320f, 8f, 290, 185, 1f, true),
+            FloatingWindowState(DesktopAppKind.SCRATCHPAD, 16f, 8f, 340, 200, 2f, true)
         )
     }
 
@@ -124,7 +127,7 @@ fun DesktopWorkspaceScreen(
             onBack = onBack
         )
 
-        // Virtual workspace switcher
+        // Virtual workspace switcher + Taskbar strip combined cleanly on wide screens or stacked cleanly
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -134,7 +137,7 @@ fun DesktopWorkspaceScreen(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(48.dp)
                         .clickable { activeWorkspace = idx }
                         .testTag("desktop_ws_$idx"),
                     shape = RoundedCornerShape(10.dp),
@@ -142,13 +145,13 @@ fun DesktopWorkspaceScreen(
                     border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                        Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary, maxLines = 1)
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
 
         // Taskbar strip showing windows in current workspace (re-open closed ones or focus)
         Row(
@@ -160,7 +163,7 @@ fun DesktopWorkspaceScreen(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .height(40.dp)
+                        .height(48.dp)
                         .clickable {
                             topZ += 1f
                             windows[wIdx] = win.copy(isOpen = true, zOrder = topZ)
@@ -173,14 +176,47 @@ fun DesktopWorkspaceScreen(
                         Text(
                             if (win.isOpen) "● ${win.kind.title}" else "+ ${win.kind.title}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (win.isOpen) JarvisEmerald else JarvisTextMuted
+                            color = if (win.isOpen) JarvisEmerald else JarvisTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
+
+        // Direct launch bar for ULTRON floating multimedia & search windows
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                UltronFloatingWindowType.AI_MUSIC_STUDIO to "+ AI Music",
+                UltronFloatingWindowType.MEDIA_PLAYER to "+ Player",
+                UltronFloatingWindowType.VIDEO_PLAYER to "+ Video",
+                UltronFloatingWindowType.UNIVERSAL_SEARCH to "+ Search",
+                UltronFloatingWindowType.WEB_BROWSER to "+ Browser"
+            ).forEach { (winType, label) ->
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clickable { viewModel.openFloatingWindow(winType) }
+                        .testTag("desktop_launch_${winType.name}"),
+                    shape = RoundedCornerShape(8.dp),
+                    color = JarvisCyan.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, JarvisBorderSubtle)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(label, style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
 
         // Desktop canvas with draggable & snappable windows
         BoxWithConstraints(
@@ -193,20 +229,44 @@ fun DesktopWorkspaceScreen(
             val density = LocalDensity.current
             val areaWidthPx = with(density) { maxWidth.toPx() }
             val areaHeightPx = with(density) { maxHeight.toPx() }
-            val areaWidthDp = maxWidth.value.toInt().coerceAtLeast(260)
+            val areaWidthDp = maxWidth.value.toInt().coerceAtLeast(240)
+            val areaHeightDp = maxHeight.value.toInt().coerceAtLeast(140)
+
+            LaunchedEffect(areaWidthDp, areaHeightDp) {
+                if (!initialAligned && areaWidthDp >= 540) {
+                    initialAligned = true
+                    val halfW = ((areaWidthDp - 18) / 2).coerceIn(250, 380)
+                    val targetH = (areaHeightDp - 8).coerceIn(140, 260)
+                    val secondX = with(density) { (halfW + 10).dp.toPx() }
+                    windows.forEachIndexed { idx, w ->
+                        val isSecond = w.kind == DesktopAppKind.NOTES_CLIPBOARD || w.kind == DesktopAppKind.CALCULATOR
+                        val wWidth = if (w.kind == DesktopAppKind.SCRATCHPAD) (areaWidthDp - 16).coerceAtLeast(300) else halfW
+                        windows[idx] = w.copy(
+                            widthDp = wWidth,
+                            heightDp = targetH,
+                            xPx = if (isSecond) secondX else 6f,
+                            yPx = 4f
+                        )
+                    }
+                }
+            }
 
             windows.forEachIndexed { idx, win ->
                 if (win.kind.workspaceIdx == activeWorkspace && win.isOpen) {
-                    val winWidthPx = with(density) { win.widthDp.dp.toPx() }
-                    val winHeightPx = with(density) { win.heightDp.dp.toPx() }
+                    val effectiveW = win.widthDp.coerceAtMost((areaWidthDp - 4).coerceAtLeast(220))
+                    val effectiveH = win.heightDp.coerceAtMost((areaHeightDp - 4).coerceAtLeast(135))
+                    val winWidthPx = with(density) { effectiveW.dp.toPx() }
+                    val winHeightPx = with(density) { effectiveH.dp.toPx() }
+                    val clampedX = win.xPx.coerceIn(0f, (areaWidthPx - winWidthPx).coerceAtLeast(0f))
+                    val clampedY = win.yPx.coerceIn(0f, (areaHeightPx - winHeightPx).coerceAtLeast(0f))
 
                     Surface(
                         modifier = Modifier
                             .zIndex(win.zOrder)
-                            .offset { IntOffset(win.xPx.roundToInt(), win.yPx.roundToInt()) }
-                            .width(win.widthDp.dp)
-                            .height(win.heightDp.dp)
-                            .pointerInput(win.kind) {
+                            .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
+                            .width(effectiveW.dp)
+                            .height(effectiveH.dp)
+                            .pointerInput(win.kind, areaWidthPx, areaHeightPx) {
                                 detectDragGestures(
                                     onDragStart = {
                                         topZ += 1f
@@ -227,12 +287,12 @@ fun DesktopWorkspaceScreen(
                         shadowElevation = 8.dp
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            // Window Titlebar (drag handle + snap + maximize + close)
+                            // Window Titlebar (drag handle + snap + close)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(JarvisCyan.copy(alpha = 0.16f))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    .padding(start = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -240,17 +300,19 @@ fun DesktopWorkspaceScreen(
                                     win.kind.title.uppercase(),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = JarvisArcWhite,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 IconButton(
                                     onClick = {
-                                        // Snap top/bottom or full width
                                         val cur = windows[idx]
-                                        val snappedW = (areaWidthDp - 12).coerceAtLeast(240)
+                                        val snappedW = (areaWidthDp - 8).coerceAtLeast(240)
+                                        val snappedH = (areaHeightDp - 6).coerceAtLeast(145)
                                         windows[idx] = if (cur.widthDp >= snappedW) {
-                                            cur.copy(widthDp = 285, heightDp = 225, xPx = 12f, yPx = 12f)
+                                            cur.copy(widthDp = (areaWidthDp / 2 - 8).coerceAtLeast(240), heightDp = snappedH, xPx = 6f, yPx = 4f)
                                         } else {
-                                            cur.copy(widthDp = snappedW, heightDp = 260, xPx = 4f)
+                                            cur.copy(widthDp = snappedW, heightDp = snappedH, xPx = 4f, yPx = 2f)
                                         }
                                     }
                                 ) {
@@ -271,7 +333,7 @@ fun DesktopWorkspaceScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
-                                    .padding(10.dp),
+                                    .padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 when (win.kind) {
@@ -304,7 +366,7 @@ fun DesktopWorkspaceScreen(
                                                 shape = RoundedCornerShape(8.dp),
                                                 color = JarvisCyan
                                             ) {
-                                                Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                                Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                                                     Text("GO", style = MaterialTheme.typography.labelSmall, color = JarvisObsidian)
                                                 }
                                             }
@@ -315,7 +377,7 @@ fun DesktopWorkspaceScreen(
                                         Text(sharedBuffer.ifBlank { "(Clipboard empty)" }, style = MaterialTheme.typography.bodySmall, color = JarvisIce, maxLines = 2)
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Surface(
-                                                modifier = Modifier.weight(1f).height(40.dp).clickable {
+                                                modifier = Modifier.weight(1f).height(48.dp).clickable {
                                                     sharedBuffer = viewModel.deviceController.readClipboardText()
                                                 },
                                                 shape = RoundedCornerShape(8.dp),
@@ -329,7 +391,7 @@ fun DesktopWorkspaceScreen(
                                                 }
                                             }
                                             Surface(
-                                                modifier = Modifier.weight(1f).height(40.dp).clickable {
+                                                modifier = Modifier.weight(1f).height(48.dp).clickable {
                                                     if (sharedBuffer.isNotBlank()) {
                                                         viewModel.addNote("NOTE", sharedBuffer.take(90))
                                                     }
@@ -366,7 +428,7 @@ fun DesktopWorkspaceScreen(
                                         )
                                         Text("RESULT = $calcOut", style = MaterialTheme.typography.titleMedium, color = JarvisEmerald)
                                         Surface(
-                                            modifier = Modifier.height(40.dp).clickable {
+                                            modifier = Modifier.height(48.dp).clickable {
                                                 sharedBuffer = calcOut
                                                 viewModel.deviceController.copyToClipboard("Calc Result", calcOut)
                                                 viewModel.showBanner("Copied $calcOut to clipboard")
@@ -391,7 +453,7 @@ fun DesktopWorkspaceScreen(
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Surface(
-                                                modifier = Modifier.weight(1f).height(40.dp).clickable {
+                                                modifier = Modifier.weight(1f).height(48.dp).clickable {
                                                     sharedBuffer = scratchText
                                                     viewModel.deviceController.copyToClipboard("Ultron Pad", scratchText)
                                                     viewModel.showBanner("Copied to system clipboard.")
@@ -405,7 +467,7 @@ fun DesktopWorkspaceScreen(
                                                 }
                                             }
                                             Surface(
-                                                modifier = Modifier.weight(1f).height(40.dp).clickable {
+                                                modifier = Modifier.weight(1f).height(48.dp).clickable {
                                                     viewModel.saveDevFile("desktop_snippet.txt", scratchText)
                                                 },
                                                 shape = RoundedCornerShape(8.dp),
@@ -425,6 +487,6 @@ fun DesktopWorkspaceScreen(
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
     }
 }

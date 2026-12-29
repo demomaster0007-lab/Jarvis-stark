@@ -111,7 +111,7 @@ fun HudBackdrop(
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(if (visualEffects == "FULL") 0.46f else 0.25f),
+                    .alpha(if (visualEffects == "FULL") 0.34f else 0.18f),
                 contentScale = ContentScale.Crop
             )
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -119,21 +119,30 @@ fun HudBackdrop(
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            JarvisCyan.copy(alpha = 0.11f),
-                            UltronCrimson.copy(alpha = 0.04f),
-                            JarvisVoid.copy(alpha = 0.48f),
-                            JarvisVoid.copy(alpha = 0.90f)
+                            JarvisCyan.copy(alpha = 0.14f),
+                            UltronCrimson.copy(alpha = 0.045f),
+                            JarvisVoid.copy(alpha = 0.58f),
+                            JarvisVoid.copy(alpha = 0.94f)
                         ),
                         center = center,
-                        radius = size.maxDimension * 0.68f
+                        radius = size.maxDimension * 0.70f
                     )
                 )
+                // Futuristic metallic cockpit frame bevel at top
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, JarvisCyan.copy(alpha = 0.35f), UltronCrimson.copy(alpha = 0.25f), JarvisCyan.copy(alpha = 0.35f), Color.Transparent)
+                    ),
+                    start = Offset(16.dp.toPx(), 2.dp.toPx()),
+                    end = Offset(size.width - 16.dp.toPx(), 2.dp.toPx()),
+                    strokeWidth = 1.4.dp.toPx()
+                )
                 if (visualEffects == "FULL") {
-                    val step = 48.dp.toPx()
+                    val step = 44.dp.toPx()
                     var x = 0f
                     while (x < size.width) {
                         drawLine(
-                            color = JarvisCyan.copy(alpha = 0.032f),
+                            color = JarvisCyan.copy(alpha = 0.028f),
                             start = Offset(x, 0f),
                             end = Offset(x, size.height),
                             strokeWidth = 1f
@@ -143,24 +152,23 @@ fun HudBackdrop(
                     var y = 0f
                     while (y < size.height) {
                         drawLine(
-                            color = JarvisCyan.copy(alpha = 0.032f),
+                            color = JarvisCyan.copy(alpha = 0.028f),
                             start = Offset(0f, y),
                             end = Offset(size.width, y),
                             strokeWidth = 1f
                         )
                         y += step
                     }
-                    // Subtle roving holographic scan band
                     val scanY = size.height * scanShift
                     drawRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                JarvisIce.copy(alpha = 0.045f),
+                                JarvisCyan.copy(alpha = 0.055f),
                                 Color.Transparent
                             ),
-                            startY = scanY - 40.dp.toPx(),
-                            endY = scanY + 40.dp.toPx()
+                            startY = scanY - 36.dp.toPx(),
+                            endY = scanY + 36.dp.toPx()
                         )
                     )
                 }
@@ -444,12 +452,75 @@ fun LiveWaveformCanvas(
 }
 
 @Composable
+fun HolographicPedestalCanvas(
+    audioLevel: Float,
+    isActive: Boolean,
+    primaryColor: Color = JarvisCyan,
+    accentColor: Color = UltronCrimson,
+    modifier: Modifier = Modifier
+) {
+    val infinite = rememberInfiniteTransition(label = "holoPedestal")
+    val shimmer by infinite.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pedestalPulse"
+    )
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        val cy = h * 0.56f
+        val levelBoost = if (isActive) 0.18f + audioLevel.coerceIn(0f, 1f) * 0.32f else 0.08f
+
+        // Projection emitter glow disc
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    primaryColor.copy(alpha = (0.36f + levelBoost) * shimmer),
+                    accentColor.copy(alpha = 0.18f),
+                    Color.Transparent
+                ),
+                center = Offset(cx, cy),
+                radius = w * 0.44f
+            ),
+            topLeft = Offset(w * 0.06f, cy - h * 0.42f),
+            size = Size(w * 0.88f, h * 0.84f)
+        )
+        // Outer metallic cyan ellipse ring
+        drawOval(
+            color = primaryColor.copy(alpha = 0.75f * shimmer),
+            topLeft = Offset(w * 0.10f, cy - h * 0.28f),
+            size = Size(w * 0.80f, h * 0.56f),
+            style = Stroke(width = 1.8.dp.toPx())
+        )
+        // Inner crimson diagnostic arc
+        drawOval(
+            color = accentColor.copy(alpha = 0.65f),
+            topLeft = Offset(w * 0.22f, cy - h * 0.18f),
+            size = Size(w * 0.56f, h * 0.36f),
+            style = Stroke(width = 1.4.dp.toPx())
+        )
+        // Horizon emitter beam line
+        drawLine(
+            brush = Brush.horizontalGradient(
+                listOf(Color.Transparent, primaryColor, Color.White, primaryColor, Color.Transparent)
+            ),
+            start = Offset(w * 0.04f, cy),
+            end = Offset(w * 0.96f, cy),
+            strokeWidth = 1.6.dp.toPx()
+        )
+    }
+}
+
+@Composable
 fun HudGlassCard(
     modifier: Modifier = Modifier,
     borderColor: Color = JarvisBorderSubtle,
+    cornerAccent: Color = JarvisCyan,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier
             .clip(shape)
@@ -460,17 +531,17 @@ fun HudGlassCard(
             )
             .border(1.dp, borderColor, shape)
             .drawBehind {
-                // Top glass specular bevel
                 drawLine(
-                    color = JarvisSpecular,
-                    start = Offset(14.dp.toPx(), 1f),
-                    end = Offset(size.width - 14.dp.toPx(), 1f),
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, cornerAccent.copy(alpha = 0.5f), Color.Transparent)
+                    ),
+                    start = Offset(12.dp.toPx(), 1f),
+                    end = Offset(size.width - 12.dp.toPx(), 1f),
                     strokeWidth = 1.5f
                 )
-                // Precision Stark/Ultron corner brackets
-                val tick = 10.dp.toPx()
-                val stroke = 2.dp.toPx()
-                val accent = JarvisCyan.copy(alpha = 0.72f)
+                val tick = 9.dp.toPx()
+                val stroke = 1.8.dp.toPx()
+                val accent = cornerAccent.copy(alpha = 0.78f)
                 drawLine(accent, Offset(0f, 0f), Offset(tick, 0f), stroke)
                 drawLine(accent, Offset(0f, 0f), Offset(0f, tick), stroke)
                 drawLine(accent, Offset(size.width, 0f), Offset(size.width - tick, 0f), stroke)
@@ -480,7 +551,7 @@ fun HudGlassCard(
                 drawLine(accent, Offset(size.width, size.height), Offset(size.width - tick, size.height), stroke)
                 drawLine(accent, Offset(size.width, size.height), Offset(size.width, size.height - tick), stroke)
             }
-            .padding(14.dp)
+            .padding(12.dp)
     ) {
         Column(content = content)
     }

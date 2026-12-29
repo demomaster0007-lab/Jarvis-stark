@@ -14,4 +14,6 @@
     <string name="boot_resume_text">Device restarted. Tap to re-arm background wake-word listening.</string>
     <string name="accessibility_service_label">Ultron UI Automation</string>
     <string name="accessibility_service_description">Optional user-enabled assistant helper to read active screen UI elements, scroll, tap labeled controls, or insert text only when commanded.</string>
+    <string name="media_channel_name">Ultron Media Core</string>
+    <string name="media_channel_desc">Persistent controls for AI-generated songs and background audio playback.</string>
 </resources>

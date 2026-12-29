@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,10 +27,15 @@ import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.HomeWork
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.JarvisAmber
 import com.example.ui.theme.JarvisArcWhite
@@ -64,6 +71,11 @@ data class DeckDestination(
 @Composable
 fun CommandDeckScreen(onNavigate: (String) -> Unit) {
     val modules = listOf(
+        DeckDestination("music_studio", "AI Music Studio", "Compose original BN/HI/EN tracks & play instantly", Icons.Default.LibraryMusic, JarvisEmerald),
+        DeckDestination("media_player", "Music & Library", "Background player, online search & playlists", Icons.Default.MusicNote, JarvisCyan),
+        DeckDestination("video_player", "Video Theater", "Floating video player, search & small/fullscreen", Icons.Default.SmartDisplay, UltronCrimson),
+        DeckDestination("universal_search", "AI Search", "Web, videos, music, images, files & AI summary", Icons.Default.Search, JarvisAmber),
+        DeckDestination("web_browser", "ULTRON Browser", "Multi-tab WebView browser, bookmarks & history", Icons.Default.Public, JarvisElectricBlue),
         DeckDestination("task_manager", "Agents & Tasks", "9 AI agents, multi-step planner & voice macros", Icons.Default.Hub, UltronCrimson),
         DeckDestination("file_manager", "File Core", "SAF browser, Vault, PDF viewer & duplicates", Icons.Default.FolderOpen, JarvisCyan),
         DeckDestination("desktop_workspace", "Desktop OS", "Multi-workspace floating windows & clipboard", Icons.Default.DesktopWindows, JarvisElectricBlue),
@@ -80,61 +92,68 @@ fun CommandDeckScreen(onNavigate: (String) -> Unit) {
         DeckDestination("settings", "AI Settings", "Avatar, HUD theme, voice, wake & model", Icons.Default.Settings, JarvisCyan)
     )
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        Text("COMMAND DECK", style = MaterialTheme.typography.headlineLarge, color = JarvisArcWhite)
-        Text("Modular subsystems and native Android controls", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
-        Spacer(Modifier.height(14.dp))
+        val compactHeight = maxHeight < 520.dp
+        val cardHeight = if (compactHeight) 110.dp else 126.dp
 
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 152.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 16.dp),
-            modifier = Modifier.testTag("command_deck_grid")
-        ) {
-            items(modules, key = { it.route }) { item ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(126.dp)
-                        .clickable { onNavigate(item.route) }
-                        .testTag("deck_${item.route}"),
-                    shape = RoundedCornerShape(14.dp),
-                    color = JarvisGlass,
-                    border = BorderStroke(1.dp, item.accent.copy(alpha = 0.35f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
+        Column(modifier = Modifier.fillMaxSize()) {
+            Text("COMMAND DECK", style = MaterialTheme.typography.headlineLarge, color = JarvisArcWhite)
+            Text("Modular subsystems and native Android controls", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
+            Spacer(Modifier.height(if (compactHeight) 8.dp else 14.dp))
+
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 156.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 12.dp),
+                modifier = Modifier.weight(1f).testTag("command_deck_grid")
+            ) {
+                items(modules, key = { it.route }) { item ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(cardHeight)
+                            .clickable { onNavigate(item.route) }
+                            .testTag("deck_${item.route}"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = JarvisGlass,
+                        border = BorderStroke(1.dp, item.accent.copy(alpha = 0.35f))
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                item.icon,
-                                contentDescription = item.title,
-                                tint = item.accent,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = item.title.uppercase(),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = JarvisArcWhite,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = item.subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = JarvisTextSecondary,
-                                maxLines = 2
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Icon(
+                                    item.icon,
+                                    contentDescription = item.title,
+                                    tint = item.accent,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = item.title.uppercase(),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = JarvisArcWhite,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = item.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = JarvisTextSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

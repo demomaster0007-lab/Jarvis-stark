@@ -221,4 +221,292 @@ class UltronEngineUnitTest {
         }
         assertTrue(triggered)
     }
+
+    @Test
+    fun `autonomous command parser handles landscape, navigation, ui automation, themes, and multilingual follow ups`() {
+        // System & accessibility navigation
+        assertEquals(LocalNativeCommand.NavigateBack, AutonomousCommandParser.parse("go back"))
+        assertEquals(LocalNativeCommand.NavigateBack, AutonomousCommandParser.parse("piche jao"))
+        assertEquals(LocalNativeCommand.NavigateBack, AutonomousCommandParser.parse("পিছনে যাও"))
+        assertEquals(LocalNativeCommand.GoHomeScreen, AutonomousCommandParser.parse("go home"))
+        assertEquals(LocalNativeCommand.OpenRecents, AutonomousCommandParser.parse("recent apps"))
+        assertEquals(LocalNativeCommand.OpenNotificationsShade, AutonomousCommandParser.parse("open notification panel"))
+        assertEquals(LocalNativeCommand.TakeScreenshot, AutonomousCommandParser.parse("take a screenshot"))
+        assertEquals(LocalNativeCommand.TakeScreenshot, AutonomousCommandParser.parse("স্ক্রিনশট নাও"))
+
+        // Directional scroll
+        assertEquals(LocalNativeCommand.ScrollScreen("DOWN"), AutonomousCommandParser.parse("scroll down"))
+        assertEquals(LocalNativeCommand.ScrollScreen("UP"), AutonomousCommandParser.parse("upar jao"))
+        assertEquals(LocalNativeCommand.ScrollScreen("LEFT"), AutonomousCommandParser.parse("scroll left"))
+        assertEquals(LocalNativeCommand.ScrollScreen("RIGHT"), AutonomousCommandParser.parse("scroll right"))
+
+        // Brightness commands
+        assertEquals(LocalNativeCommand.AdjustBrightness("UP"), AutonomousCommandParser.parse("increase brightness"))
+        assertEquals(LocalNativeCommand.AdjustBrightness("DOWN"), AutonomousCommandParser.parse("brightness komao"))
+        assertEquals(LocalNativeCommand.AdjustBrightness("60%"), AutonomousCommandParser.parse("set brightness to 60%"))
+        assertEquals(LocalNativeCommand.AdjustBrightness("max"), AutonomousCommandParser.parse("brightness max"))
+
+        // Tap & Type UI commands
+        assertEquals(LocalNativeCommand.TapUiElement("Follow"), AutonomousCommandParser.parse("tap on the Follow button"))
+        assertEquals(LocalNativeCommand.TapUiElement("Search"), AutonomousCommandParser.parse("Search par tap karo"))
+        assertEquals(LocalNativeCommand.TypeUiText("Google"), AutonomousCommandParser.parse("type Google"))
+        assertEquals(LocalNativeCommand.TypeUiText("hello ultron"), AutonomousCommandParser.parse("hello ultron likho"))
+
+        // Internal ULTRON screen routing & themes/avatars/panels
+        assertEquals(LocalNativeCommand.NavigateUltron("chat", "AI Chat"), AutonomousCommandParser.parse("open chat"))
+        assertEquals(LocalNativeCommand.NavigateUltron("memory_center", "Memory Center"), AutonomousCommandParser.parse("memory center"))
+        assertEquals(LocalNativeCommand.NavigateUltron("privacy", "Security & Privacy"), AutonomousCommandParser.parse("open security"))
+        assertEquals(LocalNativeCommand.NavigateUltron("settings", "ULTRON Settings"), AutonomousCommandParser.parse("open ultron settings"))
+        assertEquals(LocalNativeCommand.NavigateUltron("file_manager", "File Manager"), AutonomousCommandParser.parse("open file manager"))
+        assertEquals(LocalNativeCommand.NavigateUltron("desktop_workspace", "Desktop Workspace"), AutonomousCommandParser.parse("desktop mode"))
+
+        assertEquals(LocalNativeCommand.SetHudTheme("CRIMSON"), AutonomousCommandParser.parse("switch theme to crimson"))
+        assertEquals(LocalNativeCommand.SetHudTheme("AMBER"), AutonomousCommandParser.parse("amber theme"))
+        assertEquals(LocalNativeCommand.SetHudTheme("EMERALD"), AutonomousCommandParser.parse("emerald theme"))
+        assertEquals(LocalNativeCommand.SetHudTheme("CYAN"), AutonomousCommandParser.parse("cyan theme"))
+
+        assertEquals(LocalNativeCommand.SetAvatarStyle("AVATAR_FEMALE"), AutonomousCommandParser.parse("switch avatar to female"))
+        assertEquals(LocalNativeCommand.SetAvatarStyle("AVATAR_MALE"), AutonomousCommandParser.parse("male robot avatar"))
+        assertEquals(LocalNativeCommand.SetAvatarStyle("CORE"), AutonomousCommandParser.parse("arc core style"))
+
+        assertEquals(LocalNativeCommand.ControlFloatingPanel("CONTROLS"), AutonomousCommandParser.parse("quick controls"))
+        assertEquals(LocalNativeCommand.ControlFloatingPanel("METRICS"), AutonomousCommandParser.parse("telemetry matrix"))
+        assertEquals(LocalNativeCommand.ControlFloatingPanel("NONE"), AutonomousCommandParser.parse("close panel"))
+
+        // Files, deletion safety, task history & contextual follow-ups
+        assertEquals(LocalNativeCommand.OpenFileCategory("DOWNLOADS"), AutonomousCommandParser.parse("open downloads"))
+        assertEquals(LocalNativeCommand.OpenFileCategory("IMAGE"), AutonomousCommandParser.parse("show photos"))
+        assertEquals(LocalNativeCommand.OpenFileCategory("PDF"), AutonomousCommandParser.parse("find pdf documents"))
+        assertEquals(LocalNativeCommand.DeleteSelectedFile, AutonomousCommandParser.parse("delete this file"))
+        assertEquals(LocalNativeCommand.DeleteSelectedFile, AutonomousCommandParser.parse("selected file muche felo"))
+        assertEquals(LocalNativeCommand.ReadTaskHistory, AutonomousCommandParser.parse("task history"))
+
+        assertEquals(LocalNativeCommand.ContextualFollowUp("REPEAT_LAST"), AutonomousCommandParser.parse("dobara karo"))
+        assertEquals(LocalNativeCommand.ContextualFollowUp("CLOSE_LAST"), AutonomousCommandParser.parse("eta bondho koro"))
+        assertEquals(LocalNativeCommand.ContextualFollowUp("OPEN_LAST"), AutonomousCommandParser.parse("ota kholo"))
+
+        // Multi-step App + Search workflow
+        assertEquals(
+            LocalNativeCommand.AppSearchWorkflow("Instagram", "Google", openResult = true),
+            AutonomousCommandParser.parse("Open Instagram, search for Google and open its profile")
+        )
+        assertEquals(
+            LocalNativeCommand.AppSearchWorkflow("Instagram", "Google", openResult = true),
+            AutonomousCommandParser.parse("Instagram par Google search karo")
+        )
+    }
+
+    @Test
+    fun `device controller brightness helper calculates expected targets`() {
+        assertEquals(173, com.example.engine.DeviceController.computeTargetBrightness(128, "UP"))
+        assertEquals(83, com.example.engine.DeviceController.computeTargetBrightness(128, "DOWN"))
+        assertEquals(255, com.example.engine.DeviceController.computeTargetBrightness(128, "MAX"))
+        assertEquals(25, com.example.engine.DeviceController.computeTargetBrightness(128, "MIN"))
+        assertEquals(128, com.example.engine.DeviceController.computeTargetBrightness(40, "HALF"))
+        assertEquals(153, com.example.engine.DeviceController.computeTargetBrightness(100, "60%"))
+        assertNull(com.example.engine.DeviceController.computeTargetBrightness(100, "invalid"))
+    }
+
+    @Test
+    fun `ai engine extracts expanded autonomous action tags cleanly`() {
+        val raw = "Switching screen and adjusting brightness. " +
+            "[[ACTION:NAVIGATE|device_control]] " +
+            "[[ACTION:THEME|CRIMSON]] " +
+            "[[ACTION:BRIGHTNESS|75%]] " +
+            "[[ACTION:APP_SEARCH|Instagram::Google::OPEN_PROFILE]] " +
+            "[[ACTION:UI_SCROLL|DOWN]] " +
+            "[[ACTION:DELETE_SELECTED_FILE|CONFIRM]]"
+        val actions = JarvisAiEngine.extractActions(raw)
+        assertEquals(6, actions.size)
+        assertEquals("NAVIGATE" to "device_control", actions[0].type to actions[0].payload)
+        assertEquals("THEME" to "CRIMSON", actions[1].type to actions[1].payload)
+        assertEquals("BRIGHTNESS" to "75%", actions[2].type to actions[2].payload)
+        assertEquals("APP_SEARCH" to "Instagram::Google::OPEN_PROFILE", actions[3].type to actions[3].payload)
+        assertEquals("UI_SCROLL" to "DOWN", actions[4].type to actions[4].payload)
+        assertEquals("DELETE_SELECTED_FILE" to "CONFIRM", actions[5].type to actions[5].payload)
+        assertEquals("Switching screen and adjusting brightness.", JarvisAiEngine.stripActionTags(raw))
+    }
+
+    @Test
+    fun `ai music heuristic composer and stereo wav synthesizer produce valid playable audio`() {
+        val bnPlan = com.example.engine.AiMusicGeneratorEngine.buildHeuristicPlan(
+            com.example.engine.MusicGenerationRequest(prompt = "Make a Bengali DJ song")
+        )
+        assertEquals("bn", bnPlan.language)
+        assertEquals("DJ EDM", bnPlan.genre)
+        assertEquals("DJ_SYNTH", bnPlan.instrumentPreset)
+        assertEquals("DJ_EDM", bnPlan.drumGroove)
+        assertTrue(bnPlan.bpm >= 120)
+        assertTrue(bnPlan.lyrics.isNotBlank())
+
+        val hiPlan = com.example.engine.AiMusicGeneratorEngine.buildHeuristicPlan(
+            com.example.engine.MusicGenerationRequest(prompt = "Ekta sad Hindi song banao")
+        )
+        assertEquals("hi", hiPlan.language)
+        assertEquals("Sad Acoustic", hiPlan.genre)
+
+        val pcm = com.example.engine.AiMusicGeneratorEngine.synthesizeInstrumentalPcm(bnPlan, durationSeconds = 5)
+        // 5 sec * 44100 Hz * 2 channels = 441000 samples
+        assertEquals(5 * 44100 * 2, pcm.size)
+        assertTrue(pcm.any { kotlin.math.abs(it) > 0.05 })
+
+        val wavFile = kotlin.io.path.createTempFile("ultron_test_", ".wav").toFile()
+        try {
+            com.example.engine.AiMusicGeneratorEngine.writeStereoWavFile(wavFile, pcm, 44100)
+            val bytes = wavFile.readBytes()
+            assertEquals(44 + pcm.size * 2, bytes.size)
+            assertEquals("RIFF", String(bytes, 0, 4))
+            assertEquals("WAVE", String(bytes, 8, 4))
+            assertEquals("data", String(bytes, 36, 4))
+        } finally {
+            wavFile.delete()
+        }
+    }
+
+    @Test
+    fun `media catalog parses youtube search video renderers cleanly`() {
+        val sampleHtml = """
+            <script>var ytInitialData = {"contents":{"videoRenderer":{"videoId":"dQw4w9WgXcQ","title":{"runs":[{"text":"Iron Man \u0026 Ultron Trailer"}]}}}};
+            "videoRenderer":{"videoId":"abc123XYZ90","title":{"runs":[{"text":"Futuristic AI OS Demo"}]}}</script>
+        """.trimIndent()
+        val parsed = com.example.engine.MediaCatalogEngine.parseYouTubeSearchHtml(sampleHtml)
+        assertEquals(2, parsed.size)
+        assertEquals("Iron Man & Ultron Trailer", parsed[0].title)
+        assertTrue(parsed[0].isYouTube)
+        assertTrue(parsed[0].streamOrEmbedUrl.contains("youtube.com/embed/dQw4w9WgXcQ"))
+        assertEquals("https://m.youtube.com/watch?v=dQw4w9WgXcQ", parsed[0].watchUrl)
+    }
+
+    @Test
+    fun `universal search classifies intents, cleans topics, and parses duckduckgo html`() {
+        assertEquals(
+            com.example.engine.SearchIntentType.IMAGE,
+            com.example.engine.UniversalSearchEngine.classifyIntent("Search for images of futuristic cars")
+        )
+        assertEquals(
+            com.example.engine.SearchIntentType.VIDEO,
+            com.example.engine.UniversalSearchEngine.classifyIntent("Find a video about neural networks")
+        )
+        assertEquals(
+            com.example.engine.SearchIntentType.MUSIC,
+            com.example.engine.UniversalSearchEngine.classifyIntent("Find a particular song by Arijit")
+        )
+        assertEquals(
+            com.example.engine.SearchIntentType.FILE,
+            com.example.engine.UniversalSearchEngine.classifyIntent("Find a file on my phone called budget")
+        )
+        assertEquals(
+            com.example.engine.SearchIntentType.APP,
+            com.example.engine.UniversalSearchEngine.classifyIntent("Find app for coding")
+        )
+        assertEquals(
+            com.example.engine.SearchIntentType.KNOWLEDGE,
+            com.example.engine.UniversalSearchEngine.classifyIntent("Who is Nikola Tesla")
+        )
+        assertEquals(
+            "neural networks",
+            com.example.engine.UniversalSearchEngine.extractCleanTopic("ULTRON, find a video about neural networks")
+        )
+
+        val ddgHtml = """
+            <div class="result">
+              <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fdeveloper.android.com%2Fmedia3&amp;rut=123">Android <b>Media3</b> Guide</a>
+              <a class="result__snippet">Official Jetpack Media3 audio &amp; video guide.</a>
+            </div>
+        """.trimIndent()
+        val hits = com.example.engine.UniversalSearchEngine.parseDuckDuckGoHtml(ddgHtml)
+        assertEquals(1, hits.size)
+        assertEquals("https://developer.android.com/media3", hits[0].url)
+        assertEquals("developer.android.com", hits[0].domain)
+        assertEquals("Android Media3 Guide", hits[0].title)
+        assertTrue(hits[0].snippet.contains("audio & video"))
+    }
+
+    @Test
+    fun `browser url helper normalizes domains, full urls, and search terms`() {
+        assertEquals(
+            "https://github.com",
+            com.example.engine.BrowserUrlHelper.normalizeInputToUrl("github.com")
+        )
+        assertEquals(
+            "http://example.org/test",
+            com.example.engine.BrowserUrlHelper.normalizeInputToUrl("http://example.org/test")
+        )
+        val searchUrl = com.example.engine.BrowserUrlHelper.normalizeInputToUrl("latest ai news")
+        assertTrue(searchUrl.startsWith("https://duckduckgo.com/?q="))
+        assertTrue(searchUrl.contains("latest+ai+news"))
+    }
+
+    @Test
+    fun `autonomous command parser handles multimedia, search, and browser commands`() {
+        assertTrue(AutonomousCommandParser.parse("ULTRON, ekta gaan banao") is LocalNativeCommand.GenerateAiMusic)
+        assertTrue(AutonomousCommandParser.parse("Create an original romantic song") is LocalNativeCommand.GenerateAiMusic)
+        assertTrue(AutonomousCommandParser.parse("Ekta sad Hindi song banao") is LocalNativeCommand.GenerateAiMusic)
+        assertTrue(AutonomousCommandParser.parse("Make a Bengali DJ song") is LocalNativeCommand.GenerateAiMusic)
+
+        assertEquals(
+            LocalNativeCommand.PlayMusicQuery("relaxing", keepBackground = false),
+            AutonomousCommandParser.parse("Play relaxing music")
+        )
+        assertEquals(
+            LocalNativeCommand.PlayMusicQuery("Bhojpuri", keepBackground = false),
+            AutonomousCommandParser.parse("Ekta Bhojpuri gaan chalao")
+        )
+        assertEquals(
+            LocalNativeCommand.PlayMusicQuery("relaxing music", keepBackground = true),
+            AutonomousCommandParser.parse("Background mein music bajao")
+        )
+        assertEquals(LocalNativeCommand.SaveCurrentSong, AutonomousCommandParser.parse("Save this song"))
+        assertEquals(
+            LocalNativeCommand.MediaSessionAction("MEDIA_WINDOW", "CLOSE"),
+            AutonomousCommandParser.parse("Close the media player")
+        )
+        assertEquals(
+            LocalNativeCommand.SearchAndPlayVideo("Iron Man trailer"),
+            AutonomousCommandParser.parse("Search for Iron Man trailer")
+        )
+        assertEquals(
+            LocalNativeCommand.MediaSessionAction("VIDEO", "PAUSE"),
+            AutonomousCommandParser.parse("Pause the video")
+        )
+        assertEquals(
+            LocalNativeCommand.MediaSessionAction("VIDEO", "SMALL_WINDOW"),
+            AutonomousCommandParser.parse("Play the video in a small window")
+        )
+        assertEquals(
+            LocalNativeCommand.UniversalSearchCommand(
+                "Search for images of futuristic cars",
+                com.example.engine.SearchIntentType.IMAGE
+            ),
+            AutonomousCommandParser.parse("Search for images of futuristic cars")
+        )
+        assertEquals(
+            LocalNativeCommand.UniversalSearchCommand(
+                "Search for latest technology news",
+                com.example.engine.SearchIntentType.WEB
+            ),
+            AutonomousCommandParser.parse("Search for latest technology news")
+        )
+        assertEquals(
+            LocalNativeCommand.PlaySearchResultIndex(0),
+            AutonomousCommandParser.parse("Play the first result")
+        )
+        assertEquals(
+            LocalNativeCommand.OpenInternalBrowser("youtube.com"),
+            AutonomousCommandParser.parse("Open youtube.com in browser")
+        )
+        assertEquals(
+            LocalNativeCommand.ShowRecentSearches,
+            AutonomousCommandParser.parse("Show my recent searches")
+        )
+
+        val mediaTags = JarvisAiEngine.extractActions(
+            "Opening media! [[ACTION:GENERATE_MUSIC|romantic hindi song]] [[ACTION:PLAY_VIDEO|Iron Man trailer]] [[ACTION:BROWSER_OPEN|github.com]]"
+        )
+        assertEquals(3, mediaTags.size)
+        assertEquals("GENERATE_MUSIC" to "romantic hindi song", mediaTags[0].type to mediaTags[0].payload)
+        assertEquals("PLAY_VIDEO" to "Iron Man trailer", mediaTags[1].type to mediaTags[1].payload)
+        assertEquals("BROWSER_OPEN" to "github.com", mediaTags[2].type to mediaTags[2].payload)
+    }
 }
+

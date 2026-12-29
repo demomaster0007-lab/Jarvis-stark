@@ -10,6 +10,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -138,6 +142,7 @@ fun FileManagerScreen(
     val categoryStats = remember(allFiles) { FileManagerEngine.computeCategoryStats(allFiles) }
 
     fun openPreview(item: ManagedFileItem) {
+        viewModel.selectManagedFile(item)
         previewItem = item
         previewBitmap = null
         previewPdf = null
@@ -152,213 +157,285 @@ fun FileManagerScreen(
         }
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 12.dp)
     ) {
-        HudSubScreenHeader(
-            title = "File Core",
-            subtitle = "Play-compliant SAF browser, Vault, PDF & duplicates",
-            onBack = onBack,
-            trailing = {
-                if (busy) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = JarvisCyan, strokeWidth = 2.dp)
-                }
-            }
-        )
+        val wideLandscape = maxWidth >= 600.dp
+        val compactHeight = maxHeight < 520.dp
 
-        // Source import / SAF folder bar
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .clickable { importPicker.launch(arrayOf("*/*")) }
-                    .testTag("file_import_vault_btn"),
-                shape = RoundedCornerShape(10.dp),
-                color = JarvisCyan.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, JarvisBorderBright)
+        Column(modifier = Modifier.fillMaxSize()) {
+            HudSubScreenHeader(
+                title = "File Core",
+                subtitle = "Play-compliant SAF browser, Vault, PDF & duplicates",
+                onBack = onBack,
+                trailing = {
+                    if (busy) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = JarvisCyan, strokeWidth = 2.dp)
+                    }
+                }
+            )
+
+            // Source import / SAF folder bar
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(Icons.Default.FileOpen, null, tint = JarvisArcWhite, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("IMPORT TO VAULT", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
-                }
-            }
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .clickable { folderPicker.launch(null) }
-                    .testTag("file_open_saf_folder_btn"),
-                shape = RoundedCornerShape(10.dp),
-                color = JarvisGlass,
-                border = BorderStroke(1.dp, JarvisBorderSubtle)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(Icons.Default.CreateNewFolder, null, tint = JarvisIce, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (safUri == null) "LINK FOLDER (SAF)" else "CHANGE FOLDER", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // Tabs
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            listOf(
-                "FILES (${allFiles.size})",
-                "DUPES (${duplicates.size})",
-                "STATS",
-                "HISTORY"
-            ).forEachIndexed { idx, label ->
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
-                        .clickable {
-                            tabIndex = idx
-                            if (idx == 1) viewModel.scanForDuplicates()
-                        },
+                        .height(48.dp)
+                        .clickable { importPicker.launch(arrayOf("*/*")) }
+                        .testTag("file_import_vault_btn"),
                     shape = RoundedCornerShape(10.dp),
-                    color = if (tabIndex == idx) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
-                    border = BorderStroke(1.dp, if (tabIndex == idx) JarvisBorderBright else JarvisBorderSubtle)
+                    color = JarvisCyan.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, JarvisBorderBright)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(label, style = MaterialTheme.typography.labelSmall, color = if (tabIndex == idx) JarvisArcWhite else JarvisTextSecondary, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                        Icon(Icons.Default.FileOpen, null, tint = JarvisArcWhite, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("IMPORT TO VAULT", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clickable { folderPicker.launch(null) }
+                        .testTag("file_open_saf_folder_btn"),
+                    shape = RoundedCornerShape(10.dp),
+                    color = JarvisGlass,
+                    border = BorderStroke(1.dp, JarvisBorderSubtle)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                        Icon(Icons.Default.CreateNewFolder, null, tint = JarvisIce, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (safUri == null) "LINK FOLDER (SAF)" else "CHANGE FOLDER", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
                     }
                 }
             }
-        }
 
-        Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
 
-        when (tabIndex) {
-            0 -> {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    leadingIcon = { Icon(Icons.Default.Search, null, tint = JarvisCyan) },
-                    placeholder = { Text("Natural search: e.g. large pdf, image, report...", color = JarvisTextMuted) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("file_search_input"),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = JarvisCyan,
-                        unfocusedBorderColor = JarvisBorderSubtle,
-                        focusedTextColor = JarvisArcWhite,
-                        unfocusedTextColor = JarvisTextPrimary
-                    )
-                )
+            // Tabs (>= 48.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    "FILES (${allFiles.size})",
+                    "DUPES (${duplicates.size})",
+                    "STATS",
+                    "HISTORY"
+                ).forEachIndexed { idx, label ->
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clickable {
+                                tabIndex = idx
+                                if (idx == 1) viewModel.scanForDuplicates()
+                            },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (tabIndex == idx) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
+                        border = BorderStroke(1.dp, if (tabIndex == idx) JarvisBorderBright else JarvisBorderSubtle)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = if (tabIndex == idx) JarvisArcWhite else JarvisTextSecondary, maxLines = 1)
+                        }
+                    }
+                }
+            }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FileSortMode.entries.forEach { mode ->
-                        val active = sortMode == mode
-                        Surface(
-                            modifier = Modifier
-                                .height(38.dp)
-                                .clickable { sortMode = mode },
-                            shape = RoundedCornerShape(50),
-                            color = if (active) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
-                            border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
+            Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
+
+            when (tabIndex) {
+                0 -> {
+                    if (wideLandscape) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                                Text("SORT: ${mode.label.uppercase()}", style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                leadingIcon = { Icon(Icons.Default.Search, null, tint = JarvisCyan) },
+                                placeholder = { Text("Search: large pdf, image...", color = JarvisTextMuted) },
+                                singleLine = true,
+                                modifier = Modifier.weight(0.45f).testTag("file_search_input"),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = JarvisCyan,
+                                    unfocusedBorderColor = JarvisBorderSubtle,
+                                    focusedTextColor = JarvisArcWhite,
+                                    unfocusedTextColor = JarvisTextPrimary
+                                )
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .weight(0.55f)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FileSortMode.entries.forEach { mode ->
+                                    val active = sortMode == mode
+                                    Surface(
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .clickable { sortMode = mode },
+                                        shape = RoundedCornerShape(50),
+                                        color = if (active) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
+                                        border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
+                                    ) {
+                                        Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                            Text(mode.label.uppercase(), style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            leadingIcon = { Icon(Icons.Default.Search, null, tint = JarvisCyan) },
+                            placeholder = { Text("Natural search: e.g. large pdf, image, report...", color = JarvisTextMuted) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("file_search_input"),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = JarvisCyan,
+                                unfocusedBorderColor = JarvisBorderSubtle,
+                                focusedTextColor = JarvisArcWhite,
+                                unfocusedTextColor = JarvisTextPrimary
+                            )
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FileSortMode.entries.forEach { mode ->
+                                val active = sortMode == mode
+                                Surface(
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clickable { sortMode = mode },
+                                    shape = RoundedCornerShape(50),
+                                    color = if (active) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
+                                    border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
+                                ) {
+                                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                        Text("SORT: ${mode.label.uppercase()}", style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+
+                    if (filteredFiles.isEmpty()) {
+                        HudGlassCard(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+                            Text(
+                                "No files match. Import files into ULTRON Vault or link a device folder via Storage Access Framework (zero broad storage permissions required).",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = JarvisTextSecondary
+                            )
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(if (wideLandscape) 2 else 1),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            gridItems(filteredFiles, key = { it.id }) { item ->
+                                FileItemCard(
+                                    item = item,
+                                    onPreview = { openPreview(item) },
+                                    onSummarize = {
+                                        openPreview(item)
+                                        viewModel.summarizeFileWithAi(item)
+                                    },
+                                    onCopy = {
+                                        viewModel.selectManagedFile(item)
+                                        viewModel.copyFileToVault(item)
+                                    },
+                                    onRename = {
+                                        viewModel.selectManagedFile(item)
+                                        renameTarget = item
+                                        renameInput = item.name
+                                    },
+                                    onShare = {
+                                        viewModel.selectManagedFile(item)
+                                        viewModel.shareManagedFile(item)
+                                    },
+                                    onDelete = {
+                                        viewModel.selectManagedFile(item)
+                                        deleteTarget = item
+                                    }
+                                )
                             }
                         }
                     }
                 }
-
-                if (filteredFiles.isEmpty()) {
-                    HudGlassCard(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
-                        Text(
-                            "No files match. Import files into ULTRON Vault or link a device folder via Storage Access Framework (zero broad storage permissions required).",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = JarvisTextSecondary
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(4.dp)
+                1 -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.End
                     ) {
-                        items(filteredFiles, key = { it.id }) { item ->
-                            FileItemCard(
-                                item = item,
-                                onPreview = { openPreview(item) },
-                                onSummarize = {
-                                    openPreview(item)
-                                    viewModel.summarizeFileWithAi(item)
-                                },
-                                onCopy = { viewModel.copyFileToVault(item) },
-                                onRename = {
-                                    renameTarget = item
-                                    renameInput = item.name
-                                },
-                                onShare = { viewModel.shareManagedFile(item) },
-                                onDelete = { deleteTarget = item }
-                            )
+                        Surface(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clickable { viewModel.scanForDuplicates() },
+                            shape = RoundedCornerShape(10.dp),
+                            color = JarvisAmber.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, JarvisAmber)
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.FindReplace, null, tint = JarvisAmber, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("SCAN SHA-256 DUPLICATES", style = MaterialTheme.typography.labelSmall, color = JarvisAmber)
+                            }
                         }
                     }
-                }
-            }
-            1 -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .height(48.dp)
-                            .clickable { viewModel.scanForDuplicates() },
-                        shape = RoundedCornerShape(10.dp),
-                        color = JarvisAmber.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, JarvisAmber)
-                    ) {
-                        Row(modifier = Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.FindReplace, null, tint = JarvisAmber, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("SCAN SHA-256 DUPLICATES", style = MaterialTheme.typography.labelSmall, color = JarvisAmber)
+                    if (duplicates.isEmpty()) {
+                        HudGlassCard(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+                            Text("No identical SHA-256 duplicate files detected across Vault and linked SAF folder.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextSecondary)
                         }
-                    }
-                }
-                if (duplicates.isEmpty()) {
-                    HudGlassCard(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
-                        Text("No identical SHA-256 duplicate files detected across Vault and linked SAF folder.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextSecondary)
-                    }
-                } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
-                        items(duplicates, key = { it.sha256 }) { grp ->
-                            HudGlassCard(modifier = Modifier.fillMaxWidth(), borderColor = JarvisAmber.copy(alpha = 0.5f)) {
-                                Text(
-                                    "${grp.items.size} IDENTICAL COPIES • ${FileManagerEngine.formatBytes(grp.sizeBytes)}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = JarvisAmber
-                                )
-                                Text("SHA-256: ${grp.sha256.take(18)}...", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
-                                Spacer(Modifier.height(6.dp))
-                                grp.items.forEach { dup ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(dup.name, style = MaterialTheme.typography.bodyMedium, color = JarvisArcWhite, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        IconButton(onClick = { deleteTarget = dup }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete duplicate", tint = JarvisCoral)
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(4.dp)
+                        ) {
+                            items(duplicates, key = { it.sha256 }) { grp ->
+                                HudGlassCard(modifier = Modifier.fillMaxWidth(), borderColor = JarvisAmber.copy(alpha = 0.5f)) {
+                                    Text(
+                                        "${grp.items.size} IDENTICAL COPIES • ${FileManagerEngine.formatBytes(grp.sizeBytes)}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = JarvisAmber
+                                    )
+                                    Text("SHA-256: ${grp.sha256.take(18)}...", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
+                                    Spacer(Modifier.height(6.dp))
+                                    grp.items.forEach { dup ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(dup.name, style = MaterialTheme.typography.bodyMedium, color = JarvisArcWhite, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            IconButton(onClick = {
+                                                viewModel.selectManagedFile(dup)
+                                                deleteTarget = dup
+                                            }) {
+                                                Icon(Icons.Default.Delete, contentDescription = "Delete duplicate", tint = JarvisCoral)
+                                            }
                                         }
                                     }
                                 }
@@ -366,46 +443,68 @@ fun FileManagerScreen(
                         }
                     }
                 }
-            }
-            2 -> {
-                val totalBytes = allFiles.sumOf { it.sizeBytes }
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    HudGlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Text("MANAGED WORKSPACE STORAGE", style = MaterialTheme.typography.labelLarge, color = JarvisCyan)
-                        Spacer(Modifier.height(4.dp))
-                        Text("${allFiles.size} files indexed • ${FileManagerEngine.formatBytes(totalBytes)}", style = MaterialTheme.typography.titleLarge, color = JarvisArcWhite)
-                    }
-                    categoryStats.forEach { st ->
+                2 -> {
+                    val totalBytes = allFiles.sumOf { it.sizeBytes }
+                    Column(
+                        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         HudGlassCard(modifier = Modifier.fillMaxWidth()) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(st.category, style = MaterialTheme.typography.labelLarge, color = JarvisIce)
-                                Text("${st.count} files • ${FileManagerEngine.formatBytes(st.totalBytes)}", style = MaterialTheme.typography.bodyMedium, color = JarvisEmerald)
+                            Text("MANAGED WORKSPACE STORAGE", style = MaterialTheme.typography.labelLarge, color = JarvisCyan)
+                            Spacer(Modifier.height(4.dp))
+                            Text("${allFiles.size} files indexed • ${FileManagerEngine.formatBytes(totalBytes)}", style = MaterialTheme.typography.titleLarge, color = JarvisArcWhite)
+                        }
+                        if (wideLandscape) {
+                            categoryStats.chunked(2).forEach { pair ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    pair.forEach { st ->
+                                        HudGlassCard(modifier = Modifier.weight(1f)) {
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(st.category, style = MaterialTheme.typography.labelLarge, color = JarvisIce)
+                                                Text("${st.count} • ${FileManagerEngine.formatBytes(st.totalBytes)}", style = MaterialTheme.typography.bodyMedium, color = JarvisEmerald)
+                                            }
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        } else {
+                            categoryStats.forEach { st ->
+                                HudGlassCard(modifier = Modifier.fillMaxWidth()) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(st.category, style = MaterialTheme.typography.labelLarge, color = JarvisIce)
+                                        Text("${st.count} files • ${FileManagerEngine.formatBytes(st.totalBytes)}", style = MaterialTheme.typography.bodyMedium, color = JarvisEmerald)
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-            else -> {
-                val fmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
-                if (fileHistory.isEmpty()) {
-                    HudGlassCard(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
-                        Text("No file activity recorded yet.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextSecondary)
-                    }
-                } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
-                        items(fileHistory, key = { it.id }) { h ->
-                            HudGlassCard(modifier = Modifier.fillMaxWidth()) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(h.action, style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
-                                    Text(fmt.format(Date(h.timestamp)), style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
-                                }
-                                Text(h.displayName, style = MaterialTheme.typography.titleMedium, color = JarvisArcWhite)
-                                Text(FileManagerEngine.formatBytes(h.sizeBytes), style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-                                if (h.summary.isNotBlank()) {
-                                    Text(h.summary, style = MaterialTheme.typography.bodyMedium, color = JarvisEmerald, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                else -> {
+                    val fmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+                    if (fileHistory.isEmpty()) {
+                        HudGlassCard(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+                            Text("No file activity recorded yet.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextSecondary)
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(if (wideLandscape) 2 else 1),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            gridItems(fileHistory, key = { it.id }) { h ->
+                                HudGlassCard(modifier = Modifier.fillMaxWidth()) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(h.action, style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                                        Text(fmt.format(Date(h.timestamp)), style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
+                                    }
+                                    Text(h.displayName, style = MaterialTheme.typography.titleMedium, color = JarvisArcWhite)
+                                    Text(FileManagerEngine.formatBytes(h.sizeBytes), style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                                    if (h.summary.isNotBlank()) {
+                                        Text(h.summary, style = MaterialTheme.typography.bodyMedium, color = JarvisEmerald, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             }
                         }
@@ -422,7 +521,7 @@ fun FileManagerScreen(
             title = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
                 Column(
-                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text("${item.category} • ${FileManagerEngine.formatBytes(item.sizeBytes)}", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
@@ -430,7 +529,7 @@ fun FileManagerScreen(
                         Image(
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = item.name,
-                            modifier = Modifier.fillMaxWidth().height(200.dp),
+                            modifier = Modifier.fillMaxWidth().height(150.dp),
                             contentScale = ContentScale.Fit
                         )
                     }
@@ -438,7 +537,7 @@ fun FileManagerScreen(
                         Image(
                             bitmap = pdf.pageBitmap.asImageBitmap(),
                             contentDescription = "PDF Page ${pdf.currentPageIndex + 1}",
-                            modifier = Modifier.fillMaxWidth().height(240.dp),
+                            modifier = Modifier.fillMaxWidth().height(160.dp),
                             contentScale = ContentScale.Fit
                         )
                         Row(

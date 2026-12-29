@@ -5,20 +5,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -84,179 +91,252 @@ fun TaskManagerScreen(
     var planInput by remember { mutableStateOf("") }
     var showAddMacro by remember { mutableStateOf(false) }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 12.dp)
     ) {
-        HudSubScreenHeader(
-            title = "Agents & Tasks",
-            subtitle = "Multi-agent orchestration, task logs & custom voice macros",
-            onBack = onBack,
-            trailing = {
-                if (tabIndex == 1) {
-                    IconButton(onClick = { showAddMacro = true }, modifier = Modifier.testTag("add_macro_btn")) {
-                        Icon(Icons.Default.Add, contentDescription = "Add custom command", tint = JarvisCyan)
-                    }
-                } else if (tabIndex == 0 && taskLogs.isNotEmpty()) {
-                    IconButton(onClick = { viewModel.clearTaskLogs() }) {
-                        Icon(Icons.Default.DeleteSweep, contentDescription = "Clear task logs", tint = JarvisIce)
-                    }
-                }
-            }
-        )
+        val wideLandscape = maxWidth >= 600.dp
+        val compactHeight = maxHeight < 520.dp
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            listOf(
-                "TASKS (${taskLogs.size})",
-                "MACROS (${customCommands.size})",
-                "9 AGENTS"
-            ).forEachIndexed { idx, label ->
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clickable { tabIndex = idx },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (tabIndex == idx) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
-                    border = BorderStroke(1.dp, if (tabIndex == idx) JarvisBorderBright else JarvisBorderSubtle)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(label, style = MaterialTheme.typography.labelSmall, color = if (tabIndex == idx) JarvisArcWhite else JarvisTextSecondary)
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        when (tabIndex) {
-            0 -> {
-                if (isThinking || isSpeaking) {
-                    HudGlassCard(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-                        borderColor = JarvisCoral
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("ACTIVE TASK IN PROGRESS", style = MaterialTheme.typography.labelLarge, color = JarvisCoral)
-                                Text("Running via ${activeAgent.displayName} • Say 'Cancel task' anytime", style = MaterialTheme.typography.bodySmall, color = JarvisTextSecondary)
-                            }
-                            Surface(
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .clickable { viewModel.cancelOngoingTask(spokenFeedback = false) }
-                                    .testTag("task_cancel_active_btn"),
-                                shape = RoundedCornerShape(10.dp),
-                                color = JarvisCoral.copy(alpha = 0.2f),
-                                border = BorderStroke(1.dp, JarvisCoral)
-                            ) {
-                                Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                                    Text("CANCEL TASK", style = MaterialTheme.typography.labelSmall, color = JarvisCoral)
-                                }
-                            }
+        Column(modifier = Modifier.fillMaxSize()) {
+            HudSubScreenHeader(
+                title = "Agents & Tasks",
+                subtitle = "Multi-agent orchestration, task logs & custom voice macros",
+                onBack = onBack,
+                trailing = {
+                    if (tabIndex == 1) {
+                        IconButton(onClick = { showAddMacro = true }, modifier = Modifier.testTag("add_macro_btn")) {
+                            Icon(Icons.Default.Add, contentDescription = "Add custom command", tint = JarvisCyan)
+                        }
+                    } else if (tabIndex == 0 && taskLogs.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.clearTaskLogs() }) {
+                            Icon(Icons.Default.DeleteSweep, contentDescription = "Clear task logs", tint = JarvisIce)
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
                 }
-                HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-                    Text("MULTI-STEP AUTONOMOUS PLANNER", style = MaterialTheme.typography.labelLarge, color = JarvisCyan)
-                    Text(
-                        "Chain commands with ';', 'aur', 'ebong', or 'and then'. Say 'Cancel task' anytime by voice.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = JarvisTextSecondary
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = planInput,
-                            onValueChange = { planInput = it },
-                            placeholder = { Text("Enter ordered workflow steps...", color = JarvisTextMuted) },
-                            modifier = Modifier.weight(1f).testTag("multi_step_plan_input"),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = JarvisCyan,
-                                unfocusedBorderColor = JarvisBorderSubtle,
-                                focusedTextColor = JarvisArcWhite,
-                                unfocusedTextColor = JarvisTextPrimary
-                            )
-                        )
-                        Surface(
-                            modifier = Modifier
-                                .height(52.dp)
-                                .clickable {
-                                    if (planInput.isNotBlank()) {
-                                        viewModel.executePlanFromUi(planInput)
-                                        planInput = ""
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    "TASKS (${taskLogs.size})",
+                    "MACROS (${customCommands.size})",
+                    "9 AGENTS"
+                ).forEachIndexed { idx, label ->
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clickable { tabIndex = idx },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (tabIndex == idx) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
+                        border = BorderStroke(1.dp, if (tabIndex == idx) JarvisBorderBright else JarvisBorderSubtle)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = if (tabIndex == idx) JarvisArcWhite else JarvisTextSecondary)
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(if (compactHeight) 6.dp else 10.dp))
+
+            when (tabIndex) {
+                0 -> {
+                    val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+                    @Composable
+                    fun PlannerPane(modifier: Modifier = Modifier) {
+                        Column(modifier = modifier) {
+                            if (isThinking || isSpeaking) {
+                                HudGlassCard(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                                    borderColor = JarvisCoral
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("ACTIVE TASK IN PROGRESS", style = MaterialTheme.typography.labelLarge, color = JarvisCoral)
+                                            Text("Running via ${activeAgent.displayName} • Say 'Cancel task' anytime", style = MaterialTheme.typography.bodySmall, color = JarvisTextSecondary)
+                                        }
+                                        Surface(
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .clickable { viewModel.cancelOngoingTask(spokenFeedback = false) }
+                                                .testTag("task_cancel_active_btn"),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = JarvisCoral.copy(alpha = 0.2f),
+                                            border = BorderStroke(1.dp, JarvisCoral)
+                                        ) {
+                                            Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                                Text("CANCEL TASK", style = MaterialTheme.typography.labelSmall, color = JarvisCoral)
+                                            }
+                                        }
                                     }
                                 }
-                                .testTag("run_plan_btn"),
-                            shape = RoundedCornerShape(10.dp),
-                            color = JarvisEmerald.copy(alpha = 0.18f),
-                            border = BorderStroke(1.dp, JarvisEmerald)
-                        ) {
-                            Row(modifier = Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "Execute plan", tint = JarvisEmerald, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("RUN", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                                Text("MULTI-STEP AUTONOMOUS PLANNER", style = MaterialTheme.typography.labelLarge, color = JarvisCyan)
+                                Text(
+                                    "Chain commands with ';', 'aur', 'ebong', or 'and then'. Say 'Cancel task' anytime by voice.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = JarvisTextSecondary
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(
+                                        value = planInput,
+                                        onValueChange = { planInput = it },
+                                        placeholder = { Text("Enter ordered workflow steps...", color = JarvisTextMuted) },
+                                        modifier = Modifier.weight(1f).testTag("multi_step_plan_input"),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = JarvisCyan,
+                                            unfocusedBorderColor = JarvisBorderSubtle,
+                                            focusedTextColor = JarvisArcWhite,
+                                            unfocusedTextColor = JarvisTextPrimary
+                                        )
+                                    )
+                                    Surface(
+                                        modifier = Modifier
+                                            .height(52.dp)
+                                            .clickable {
+                                                if (planInput.isNotBlank()) {
+                                                    viewModel.executePlanFromUi(planInput)
+                                                    planInput = ""
+                                                }
+                                            }
+                                            .testTag("run_plan_btn"),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = JarvisEmerald.copy(alpha = 0.18f),
+                                        border = BorderStroke(1.dp, JarvisEmerald)
+                                    ) {
+                                        Row(modifier = Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.PlayArrow, contentDescription = "Execute plan", tint = JarvisEmerald, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("RUN", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                }
 
-                Spacer(Modifier.height(8.dp))
-                val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
-                if (taskLogs.isEmpty()) {
-                    HudGlassCard(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
-                        Text("No autonomous task executions recorded yet.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextSecondary)
-                    }
-                } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
-                        items(taskLogs, key = { it.id }) { task ->
-                            val statusColor = when (task.status) {
-                                "SUCCESS" -> JarvisEmerald
-                                "FAILED" -> JarvisCoral
-                                "RUNNING" -> JarvisAmber
-                                else -> JarvisCyan
+                    @Composable
+                    fun LogsPane(modifier: Modifier = Modifier) {
+                        if (taskLogs.isEmpty()) {
+                            HudGlassCard(modifier = modifier.padding(4.dp)) {
+                                Text("No autonomous task executions recorded yet.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextSecondary)
                             }
-                            HudGlassCard(modifier = Modifier.fillMaxWidth(), borderColor = statusColor.copy(alpha = 0.45f)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        "#${task.planId} STEP ${task.stepOrder} • ${task.agentName}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = JarvisCyan,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    StatusPill(label = task.status, color = statusColor)
+                        } else {
+                            LazyColumn(
+                                modifier = modifier,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(4.dp)
+                            ) {
+                                items(taskLogs, key = { it.id }) { task ->
+                                    val statusColor = when (task.status) {
+                                        "SUCCESS" -> JarvisEmerald
+                                        "FAILED" -> JarvisCoral
+                                        "RUNNING" -> JarvisAmber
+                                        else -> JarvisCyan
+                                    }
+                                    HudGlassCard(modifier = Modifier.fillMaxWidth(), borderColor = statusColor.copy(alpha = 0.45f)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "#${task.planId} STEP ${task.stepOrder} • ${task.agentName}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = JarvisCyan,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            StatusPill(label = task.status, color = statusColor)
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(task.title, style = MaterialTheme.typography.titleMedium, color = JarvisArcWhite)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "${fmt.format(Date(task.timestamp))} • ${task.resultMessage}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = JarvisTextSecondary,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (task.status == "FAILED") {
+                                                IconButton(onClick = { viewModel.retryTaskStep(task) }) {
+                                                    Icon(Icons.Default.Refresh, contentDescription = "Retry failed step", tint = JarvisAmber)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                                Spacer(Modifier.height(4.dp))
-                                Text(task.title, style = MaterialTheme.typography.titleMedium, color = JarvisArcWhite)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        "${fmt.format(Date(task.timestamp))} • ${task.resultMessage}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = JarvisTextSecondary,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (task.status == "FAILED") {
-                                        IconButton(onClick = { viewModel.retryTaskStep(task) }) {
-                                            Icon(Icons.Default.Refresh, contentDescription = "Retry failed step", tint = JarvisAmber)
+                            }
+                        }
+                    }
+
+                    if (wideLandscape) {
+                        Row(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            PlannerPane(
+                                modifier = Modifier
+                                    .weight(0.45f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState())
+                            )
+                            LogsPane(modifier = Modifier.weight(0.55f).fillMaxHeight())
+                        }
+                    } else {
+                        PlannerPane(modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(8.dp))
+                        LogsPane(modifier = Modifier.weight(1f).fillMaxWidth())
+                    }
+                }
+                1 -> {
+                    if (customCommands.isEmpty()) {
+                        HudGlassCard(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+                            Text(
+                                "Create custom voice trigger phrases (e.g. \"Night protocol\" -> \"turn off flashlight; volume mute\") that run automatically when spoken or typed.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = JarvisTextSecondary
+                            )
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(if (wideLandscape) 2 else 1),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            gridItems(customCommands, key = { it.id }) { cmd ->
+                                HudGlassCard(modifier = Modifier.fillMaxWidth()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("\"${cmd.triggerPhrase}\" • ${cmd.agentRole}", style = MaterialTheme.typography.titleMedium, color = JarvisArcWhite)
+                                            Text(cmd.actionSteps, style = MaterialTheme.typography.bodySmall, color = JarvisEmerald)
+                                        }
+                                        Switch(
+                                            checked = cmd.isEnabled,
+                                            onCheckedChange = { viewModel.toggleCustomCommand(cmd) },
+                                            colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisCyan)
+                                        )
+                                        IconButton(onClick = { viewModel.deleteCustomCommand(cmd) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete macro", tint = JarvisCoral)
                                         }
                                     }
                                 }
@@ -264,57 +344,31 @@ fun TaskManagerScreen(
                         }
                     }
                 }
-            }
-            1 -> {
-                if (customCommands.isEmpty()) {
-                    HudGlassCard(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
-                        Text(
-                            "Create custom voice trigger phrases (e.g. \"Night protocol\" -> \"turn off flashlight; volume mute\") that run automatically when spoken or typed.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = JarvisTextSecondary
-                        )
-                    }
-                } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
-                        items(customCommands, key = { it.id }) { cmd ->
-                            HudGlassCard(modifier = Modifier.fillMaxWidth()) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("\"${cmd.triggerPhrase}\" • ${cmd.agentRole}", style = MaterialTheme.typography.titleMedium, color = JarvisArcWhite)
-                                        Text(cmd.actionSteps, style = MaterialTheme.typography.bodySmall, color = JarvisEmerald)
-                                    }
-                                    Switch(
-                                        checked = cmd.isEnabled,
-                                        onCheckedChange = { viewModel.toggleCustomCommand(cmd) },
-                                        colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisCyan)
-                                    )
-                                    IconButton(onClick = { viewModel.deleteCustomCommand(cmd) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete macro", tint = JarvisCoral)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            else -> {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
-                    items(UltronAgentRole.entries, key = { it.code }) { role ->
-                        val isActive = role == activeAgent
-                        HudGlassCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            borderColor = if (isActive) JarvisEmerald else JarvisBorderSubtle
-                        ) {
-                            Row(
+                else -> {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(if (wideLandscape) 2 else 1),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(4.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        gridItems(UltronAgentRole.entries, key = { it.code }) { role ->
+                            val isActive = role == activeAgent
+                            HudGlassCard(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                borderColor = if (isActive) JarvisEmerald else JarvisBorderSubtle
                             ) {
-                                Text(role.displayName.uppercase(), style = MaterialTheme.typography.titleMedium, color = JarvisArcWhite)
-                                StatusPill(label = if (isActive) "LAST ACTIVE" else role.code, color = if (isActive) JarvisEmerald else JarvisCyan)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(role.displayName.uppercase(), style = MaterialTheme.typography.titleMedium, color = JarvisArcWhite)
+                                    StatusPill(label = if (isActive) "LAST ACTIVE" else role.code, color = if (isActive) JarvisEmerald else JarvisCyan)
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(role.specialtyPrompt, style = MaterialTheme.typography.bodySmall, color = JarvisTextSecondary)
                             }
-                            Spacer(Modifier.height(4.dp))
-                            Text(role.specialtyPrompt, style = MaterialTheme.typography.bodySmall, color = JarvisTextSecondary)
                         }
                     }
                 }
@@ -331,18 +385,21 @@ fun TaskManagerScreen(
             onDismissRequest = { showAddMacro = false },
             title = { Text("New Custom Voice Command") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(value = phrase, onValueChange = { phrase = it }, label = { Text("Trigger Phrase (e.g. Work mode)") }, singleLine = true)
                     OutlinedTextField(value = steps, onValueChange = { steps = it }, label = { Text("Steps (semicolon separated)") })
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("AUTOMATION", "PRODUCTIVITY", "CODING", "MAIN").forEach { r ->
                             Surface(
-                                modifier = Modifier.height(36.dp).clickable { selectedRole = r },
+                                modifier = Modifier.height(48.dp).clickable { selectedRole = r },
                                 shape = RoundedCornerShape(8.dp),
                                 color = if (selectedRole == r) JarvisCyan.copy(alpha = 0.25f) else JarvisGlass,
                                 border = BorderStroke(1.dp, if (selectedRole == r) JarvisBorderBright else JarvisBorderSubtle)
                             ) {
-                                Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                                     Text(r, style = MaterialTheme.typography.labelSmall)
                                 }
                             }

@@ -47,9 +47,12 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
@@ -60,27 +63,54 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+import com.example.data.local.BrowserBookmarkEntity
+import com.example.data.local.BrowserHistoryEntity
 import com.example.data.local.CustomCommandEntity
 import com.example.data.local.DiagnosticEventEntity
 import com.example.data.local.FileHistoryEntity
+import com.example.data.local.MediaTrackEntity
+import com.example.data.local.PlaylistEntity
+import com.example.data.local.PlaylistItemEntity
+import com.example.data.local.SearchHistoryEntity
 import com.example.data.local.TaskLogEntity
+import com.example.engine.AiMusicGeneratorEngine
 import com.example.engine.AiUsageMetrics
+import com.example.engine.AudioPlaybackUiState
 import com.example.engine.BackupManager
+import com.example.engine.BrowserTabState
+import com.example.engine.BrowserUrlHelper
+import com.example.engine.BrowserWebCommand
 import com.example.engine.DevFileEntry
 import com.example.engine.DeveloperWorkspaceEngine
 import com.example.engine.DiagnosticsEngine
 import com.example.engine.DuplicateFileGroup
 import com.example.engine.FileManagerEngine
 import com.example.engine.FileSortMode
+import com.example.engine.GeneratedMusicResult
 import com.example.engine.ManagedFileItem
+import com.example.engine.MediaCatalogEngine
 import com.example.engine.MultiAgentOrchestrator
+import com.example.engine.MusicGenerationRequest
 import com.example.engine.NetworkDiagnosticResult
 import com.example.engine.PdfPreviewData
+import com.example.engine.SearchIntentType
 import com.example.engine.UltronAgentRole
+import com.example.engine.UltronFloatingWindowState
+import com.example.engine.UltronFloatingWindowType
+import com.example.engine.UltronMediaPlayerManager
+import com.example.engine.UniversalSearchBundle
+import com.example.engine.UniversalSearchEngine
+import com.example.engine.VideoPlaybackUiState
+import com.example.engine.VideoSearchResult
 import com.example.service.ScreenSnapshot
 import com.example.service.UltronAccessibilityService
 import com.example.service.WakeEvent
+import android.app.DownloadManager
 import android.net.Uri
+import android.os.Environment
+import android.webkit.URLUtil
+import androidx.core.content.FileProvider
+import java.io.File
 import kotlinx.coroutines.Job
 import java.util.UUID
 
@@ -90,6 +120,7 @@ sealed interface PendingSensitiveAction {
     data class SendSms(val recipient: String, val body: String) : PendingSensitiveAction
     data class DialCall(val target: String) : PendingSensitiveAction
     data class DraftEmail(val recipient: String, val subject: String, val body: String) : PendingSensitiveAction
+    data class DeleteFile(val item: ManagedFileItem) : PendingSensitiveAction
 }
 
 enum class FloatingHudPanel {
@@ -106,6 +137,14 @@ data class VisionUiState(
     val errorMessage: String? = null
 )
 
+data class VoiceExecutionContext(
+    val lastCommandRaw: String = "",
+    val lastOpenedAppName: String = "",
+    val lastOpenedAppPackage: String = "",
+    val lastSearchQuery: String = "",
+    val lastNavigatedRoute: String = "core"
+)
+
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class JarvisViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
@@ -118,6 +157,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     val webIntel = LiveWebIntelligence()
     val fileEngine = FileManagerEngine(appContext)
     val devEngine = DeveloperWorkspaceEngine(appContext)
+    val musicGenerator = AiMusicGeneratorEngine(appContext)
+    val mediaCatalog = MediaCatalogEngine(appContext)
+    val mediaManager: UltronMediaPlayerManager = UltronMediaPlayerManager(appContext) { trackId, posMs ->
+        persistTrackProgress(trackId, posMs)
+    }
+    val universalSearch = UniversalSearchEngine(mediaCatalog, webIntel)
 
     val settings: StateFlow<JarvisSettings> = prefs.settingsFlow.stateIn(
         viewModelScope,
@@ -270,6 +315,97 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private val _proactiveHint = MutableStateFlow<String?>(null)
     val proactiveHint: StateFlow<String?> = _proactiveHint.asStateFlow()
 
+    // Voice-driven screen navigation + contextual memory
+    private val _voiceNavigationEvents = MutableSharedFlow<String>(extraBufferCapacity = 6)
+    val voiceNavigationEvents: SharedFlow<String> = _voiceNavigationEvents.asSharedFlow()
+
+    private val _selectedManagedFile = MutableStateFlow<ManagedFileItem?>(null)
+    val selectedManagedFile: StateFlow<ManagedFileItem?> = _selectedManagedFile.asStateFlow()
+
+    private val _executionContext = MutableStateFlow(VoiceExecutionContext())
+    val executionContext: StateFlow<VoiceExecutionContext> = _executionContext.asStateFlow()
+
+    // ---- AI Music, Media Library, Video Theater, Universal Search & Multi-Window Browser ----
+
+    val audioPlaybackState: StateFlow<AudioPlaybackUiState> = mediaManager.audioState
+    val videoPlaybackState: StateFlow<VideoPlaybackUiState> = mediaManager.videoState
+
+    val mediaLibraryTracks: StateFlow<List<MediaTrackEntity>> = db.mediaTrackDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentlyPlayedTracks: StateFlow<List<MediaTrackEntity>> = db.mediaTrackDao().observeRecentlyPlayed()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val playlists: StateFlow<List<PlaylistEntity>> = db.playlistDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val playlistItems: StateFlow<List<PlaylistItemEntity>> = db.playlistDao().observeAllItems()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val browserBookmarks: StateFlow<List<BrowserBookmarkEntity>> = db.browserDao().observeBookmarks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val browserHistory: StateFlow<List<BrowserHistoryEntity>> = db.browserDao().observeHistory()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val searchHistory: StateFlow<List<SearchHistoryEntity>> = db.searchHistoryDao().observeRecent()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private var topFloatingZ = 15f
+    private val _floatingWindows = MutableStateFlow(
+        UltronFloatingWindowType.entries.associateWith { type ->
+            UltronFloatingWindowState(type = type, zOrder = 10f + type.ordinal)
+        }
+    )
+    val floatingWindows: StateFlow<Map<UltronFloatingWindowType, UltronFloatingWindowState>> =
+        _floatingWindows.asStateFlow()
+
+    private val _musicGenBusy = MutableStateFlow(false)
+    val musicGenBusy: StateFlow<Boolean> = _musicGenBusy.asStateFlow()
+
+    private val _musicGenStage = MutableStateFlow("")
+    val musicGenStage: StateFlow<String> = _musicGenStage.asStateFlow()
+
+    private val _lastGeneratedMusic = MutableStateFlow<GeneratedMusicResult?>(null)
+    val lastGeneratedMusic: StateFlow<GeneratedMusicResult?> = _lastGeneratedMusic.asStateFlow()
+
+    private val _localMediaTracks = MutableStateFlow<List<MediaTrackEntity>>(emptyList())
+    val localMediaTracks: StateFlow<List<MediaTrackEntity>> = _localMediaTracks.asStateFlow()
+
+    private val _onlineMusicResults = MutableStateFlow<List<MediaTrackEntity>>(emptyList())
+    val onlineMusicResults: StateFlow<List<MediaTrackEntity>> = _onlineMusicResults.asStateFlow()
+
+    private val _videoSearchResults = MutableStateFlow<List<VideoSearchResult>>(emptyList())
+    val videoSearchResults: StateFlow<List<VideoSearchResult>> = _videoSearchResults.asStateFlow()
+
+    private val _mediaSearchBusy = MutableStateFlow(false)
+    val mediaSearchBusy: StateFlow<Boolean> = _mediaSearchBusy.asStateFlow()
+
+    private val _searchBundle = MutableStateFlow<UniversalSearchBundle?>(null)
+    val searchBundle: StateFlow<UniversalSearchBundle?> = _searchBundle.asStateFlow()
+
+    private val _searchBusy = MutableStateFlow(false)
+    val searchBusy: StateFlow<Boolean> = _searchBusy.asStateFlow()
+
+    private val initialBrowserTab = BrowserTabState(title = "DuckDuckGo", url = "https://duckduckgo.com")
+    private val _browserTabs = MutableStateFlow(listOf(initialBrowserTab))
+    val browserTabs: StateFlow<List<BrowserTabState>> = _browserTabs.asStateFlow()
+
+    private val _activeBrowserTabId = MutableStateFlow(initialBrowserTab.id)
+    val activeBrowserTabId: StateFlow<String> = _activeBrowserTabId.asStateFlow()
+
+    private val _browserCommands = MutableSharedFlow<BrowserWebCommand>(extraBufferCapacity = 16)
+    val browserCommands: SharedFlow<BrowserWebCommand> = _browserCommands.asSharedFlow()
+
+    fun selectManagedFile(item: ManagedFileItem?) {
+        _selectedManagedFile.value = item
+    }
+
+    fun navigateUltronScreen(route: String) {
+        _executionContext.value = _executionContext.value.copy(lastNavigatedRoute = route)
+        _voiceNavigationEvents.tryEmit(route)
+    }
+
     fun toggleFloatingPanel(panel: FloatingHudPanel) {
         _activeFloatingPanel.value = if (_activeFloatingPanel.value == panel) FloatingHudPanel.NONE else panel
     }
@@ -319,9 +455,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         _lastCrashReport.value = DiagnosticsEngine.readLastCrashReport(appContext)
         JarvisReminderWorker.ensureChannel(appContext)
         deviceController.startSensors()
+        mediaManager.initialize()
         loadInstalledApps()
         refreshVaultFiles()
         refreshDevFiles()
+        scanDeviceAndVaultMedia()
         initDatabaseAndSession()
         observeNotificationAlerts()
         observeWakeEventsAndBargeIn()
@@ -635,7 +773,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             // Multi-step compound native commands ("turn on flashlight and then open youtube")
-            val compoundSteps = MultiAgentOrchestrator.decomposeCompoundCommands(text)
+            val compoundSteps = if (parsedPreCheck is LocalNativeCommand.AppSearchWorkflow) {
+                emptyList()
+            } else {
+                MultiAgentOrchestrator.decomposeCompoundCommands(text)
+            }
             if (compoundSteps.size > 1 && compoundSteps.all { AutonomousCommandParser.parse(it.payload) != null }) {
                 val reply = executeAutonomousStepsList(compoundSteps, currentSettings.preferredAddressTitle)
                 db.messageDao().insert(
@@ -656,6 +798,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             val fastHandled = tryHandleLocalNativeCommand(text, currentSettings.preferredAddressTitle)
             if (fastHandled != null) {
                 val (reply, badge) = fastHandled
+                val taskStatus = if (
+                    badge.contains("FAILED") ||
+                    badge.contains("MISSING") ||
+                    badge.contains("NEEDED") ||
+                    badge.contains("REQUIRED") ||
+                    badge.contains("UNAVAILABLE")
+                ) "WARN" else "SUCCESS"
                 db.taskLogDao().insert(
                     TaskLogEntity(
                         planId = UUID.randomUUID().toString().take(8),
@@ -663,7 +812,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                         agentName = UltronAgentRole.AUTOMATION.displayName,
                         title = text.take(80),
                         actionType = badge,
-                        status = "SUCCESS",
+                        status = taskStatus,
                         resultMessage = reply
                     )
                 )
@@ -833,10 +982,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private suspend fun tryHandleLocalNativeCommand(
         rawText: String,
-        addressTitle: String
+        addressTitle: String,
+        allowContextualRepeat: Boolean = true
     ): Pair<String, String>? {
         val parsed = AutonomousCommandParser.parse(rawText) ?: return null
-        return when (parsed) {
+        val replyAndBadge: Pair<String, String>? = when (parsed) {
             is LocalNativeCommand.SetFlashlight -> {
                 val ok = deviceController.setFlashlight(parsed.turnOn)
                 if (ok) {
@@ -850,6 +1000,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 val status = deviceController.adjustMediaVolume(parsed.mode)
                 "Adjusted audio output, $addressTitle. $status." to status.uppercase()
             }
+            is LocalNativeCommand.AdjustBrightness -> {
+                val (ok, msg) = deviceController.adjustScreenBrightness(parsed.mode)
+                if (ok) {
+                    "$msg" to "BRIGHTNESS UPDATED"
+                } else {
+                    appLauncher.openSystemSettings(Settings.ACTION_MANAGE_WRITE_SETTINGS)
+                    "$msg Opening Modify System Settings now, $addressTitle." to "WRITE SETTINGS NEEDED"
+                }
+            }
             is LocalNativeCommand.SetTimer -> {
                 val ok = appLauncher.setSystemTimer(parsed.seconds, parsed.label)
                 if (ok) {
@@ -857,7 +1016,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 } else null
             }
             is LocalNativeCommand.OpenSettingsPanel -> {
-                appLauncher.openSystemSettings(parsed.action)
+                if (parsed.action == Settings.ACTION_WIFI_SETTINGS) {
+                    deviceController.openWifiQuickPanel()
+                } else {
+                    appLauncher.openSystemSettings(parsed.action)
+                }
                 "Opening ${parsed.label}, $addressTitle." to parsed.label.uppercase()
             }
             is LocalNativeCommand.CancelActiveTask -> {
@@ -869,26 +1032,49 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 "Voice output stopped, $addressTitle." to "VOICE MUTED"
             }
             is LocalNativeCommand.MediaControl -> {
-                val ok = deviceController.dispatchMediaCommand(parsed.key)
+                val handledAudioOrVideo = when (parsed.key) {
+                    "PLAY_PAUSE" -> {
+                        when {
+                            videoPlaybackState.value.currentVideo != null -> {
+                                mediaManager.toggleVideoPlayPause(); true
+                            }
+                            audioPlaybackState.value.currentTrack != null -> {
+                                mediaManager.toggleAudioPlayPause(); true
+                            }
+                            else -> false
+                        }
+                    }
+                    "NEXT" -> {
+                        mediaManager.nextAudioTrack() || mediaManager.playNextVideo()
+                    }
+                    "PREVIOUS" -> mediaManager.previousAudioTrack()
+                    "STOP" -> {
+                        mediaManager.stopAudio()
+                        mediaManager.pauseVideo()
+                        true
+                    }
+                    else -> false
+                }
+                val ok = handledAudioOrVideo || deviceController.dispatchMediaCommand(parsed.key)
                 if (ok) "Media command ${parsed.key.lowercase().replace('_', ' ')} executed, $addressTitle." to "MEDIA ${parsed.key}"
                 else "No active media session responded, $addressTitle." to "MEDIA FAILED"
             }
             is LocalNativeCommand.SearchYouTube -> {
-                val ok = appLauncher.searchYouTube(parsed.query)
-                if (ok) "Searching YouTube for ${parsed.query}, $addressTitle." to "YT: ${parsed.query.take(18)}"
-                else "Unable to open YouTube search, $addressTitle." to "YT FAILED"
+                _executionContext.value = _executionContext.value.copy(lastSearchQuery = parsed.query, lastOpenedAppName = "ULTRON Video Theater")
+                searchAndPlayVideo(parsed.query, openFirst = true)
+                "Searching and opening ${parsed.query} inside ULTRON Video Theater, $addressTitle." to "VIDEO THEATER"
             }
             is LocalNativeCommand.SearchWeb -> {
-                val ok = appLauncher.searchWeb(parsed.query)
-                if (ok) "Searching web for ${parsed.query}, $addressTitle." to "WEB SEARCH"
-                else "Unable to open browser search, $addressTitle." to "SEARCH FAILED"
+                _executionContext.value = _executionContext.value.copy(lastSearchQuery = parsed.query)
+                runUniversalSearch(parsed.query, speakSummary = true)
+                "Running universal AI search for ${parsed.query}, $addressTitle." to "AI SEARCH"
             }
             is LocalNativeCommand.ReadDeviceStatus -> {
                 val t = deviceController.refresh()
                 val statusMsg = "Battery is ${if (t.batteryPercent >= 0) "${t.batteryPercent}%" else "unknown"} (${if (t.isCharging) "charging" else "on battery"}), " +
                     "storage %.1f GB free of %.1f GB, RAM %.1f GB free, network %s."
                         .format(t.storageAvailableGb, t.storageTotalGb, t.ramAvailableGb, t.networkType)
-                "$statusMsg" to "SYSTEM STATUS"
+                statusMsg to "SYSTEM STATUS"
             }
             is LocalNativeCommand.CheckNotifications -> {
                 val t = deviceController.refresh()
@@ -925,6 +1111,235 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     else "Found ${groups.size} duplicate file group(s) across ${all.size} scanned files, $addressTitle." to "DUPLICATES (${groups.size})"
                 }
             }
+            is LocalNativeCommand.NavigateBack -> {
+                if (UltronAccessibilityService.isConnected.value && UltronAccessibilityService.performBack()) {
+                    "Navigated back, $addressTitle." to "BACK"
+                } else if (!UltronAccessibilityService.isConnected.value) {
+                    appLauncher.openAccessibilitySettings()
+                    "System back navigation requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                } else {
+                    "Back action could not be completed on the current screen, $addressTitle." to "BACK FAILED"
+                }
+            }
+            is LocalNativeCommand.GoHomeScreen -> {
+                if (!UltronAccessibilityService.isConnected.value) {
+                    appLauncher.openAccessibilitySettings()
+                    "Returning to Android home requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                } else if (UltronAccessibilityService.performHome()) {
+                    "Returned to home screen, $addressTitle." to "HOME SCREEN"
+                } else {
+                    "Unable to navigate to home screen, $addressTitle." to "HOME FAILED"
+                }
+            }
+            is LocalNativeCommand.OpenRecents -> {
+                if (!UltronAccessibilityService.isConnected.value) {
+                    appLauncher.openAccessibilitySettings()
+                    "Opening recent apps requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                } else if (UltronAccessibilityService.performRecents()) {
+                    "Opened recent apps switcher, $addressTitle." to "RECENTS"
+                } else {
+                    "Could not open recent apps switcher, $addressTitle." to "RECENTS FAILED"
+                }
+            }
+            is LocalNativeCommand.OpenNotificationsShade -> {
+                if (!UltronAccessibilityService.isConnected.value) {
+                    appLauncher.openAccessibilitySettings()
+                    "Opening the notification panel requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                } else if (UltronAccessibilityService.performOpenNotifications()) {
+                    "Opened the notification panel, $addressTitle." to "NOTIFICATIONS SHADE"
+                } else {
+                    "Could not open the notification panel, $addressTitle." to "SHADE FAILED"
+                }
+            }
+            is LocalNativeCommand.TakeScreenshot -> {
+                if (!UltronAccessibilityService.isConnected.value) {
+                    appLauncher.openAccessibilitySettings()
+                    "Taking a screenshot by voice requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                } else if (UltronAccessibilityService.performTakeScreenshot()) {
+                    "Screenshot captured, $addressTitle." to "SCREENSHOT"
+                } else {
+                    "Screenshot action was rejected by the device, $addressTitle." to "SCREENSHOT FAILED"
+                }
+            }
+            is LocalNativeCommand.ScrollScreen -> {
+                if (!UltronAccessibilityService.isConnected.value) {
+                    appLauncher.openAccessibilitySettings()
+                    "Scrolling the screen requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                } else if (UltronAccessibilityService.performScrollDirection(parsed.direction)) {
+                    "Scrolled ${parsed.direction.lowercase()}, $addressTitle." to "SCROLL ${parsed.direction}"
+                } else {
+                    "No scrollable view responded to ${parsed.direction.lowercase()} scroll, $addressTitle." to "SCROLL FAILED"
+                }
+            }
+            is LocalNativeCommand.TapUiElement -> {
+                if (!UltronAccessibilityService.isConnected.value) {
+                    appLauncher.openAccessibilitySettings()
+                    "Tapping screen controls requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                } else if (UltronAccessibilityService.performClickText(parsed.label)) {
+                    "Tapped ${parsed.label}, $addressTitle." to "TAPPED ${parsed.label.take(14).uppercase()}"
+                } else {
+                    "Could not find a clickable control labeled \"${parsed.label}\", $addressTitle." to "TAP NOT FOUND"
+                }
+            }
+            is LocalNativeCommand.TypeUiText -> {
+                if (!UltronAccessibilityService.isConnected.value) {
+                    appLauncher.openAccessibilitySettings()
+                    "Typing text on screen requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                } else if (UltronAccessibilityService.performTypeText(parsed.text)) {
+                    "Entered text into the active input field, $addressTitle." to "TYPED TEXT"
+                } else {
+                    "No editable input field was available on screen, $addressTitle." to "INPUT NOT FOUND"
+                }
+            }
+            is LocalNativeCommand.OpenFileCategory -> {
+                navigateUltronScreen("file_manager")
+                val all = _vaultFiles.value + _safFiles.value
+                val q = parsed.query
+                val matches = FileManagerEngine.sortAndFilterFiles(all, q, FileSortMode.DATE_DESC)
+                if (q == "DOWNLOADS") {
+                    "Opened File Core, $addressTitle. Tap Pick Folder (SAF) to authorize Downloads if not already linked (${all.size} indexed files)." to "FILE CORE"
+                } else {
+                    "Opened File Core, $addressTitle. Found ${matches.size} ${q.lowercase()} file(s)." to "FILES (${matches.size})"
+                }
+            }
+            is LocalNativeCommand.DeleteSelectedFile -> {
+                val target = _selectedManagedFile.value ?: (_vaultFiles.value + _safFiles.value).firstOrNull()
+                if (target == null) {
+                    "No file is currently selected for deletion, $addressTitle. Select a file in File Core first." to "NO FILE SELECTED"
+                } else {
+                    _pendingAction.value = PendingSensitiveAction.DeleteFile(target)
+                    "Confirmation requested before deleting ${target.name}, $addressTitle." to "CONFIRM DELETE"
+                }
+            }
+            is LocalNativeCommand.NavigateUltron -> {
+                navigateUltronScreen(parsed.route)
+                "Opening ${parsed.label}, $addressTitle." to "UI: ${parsed.label.uppercase()}"
+            }
+            is LocalNativeCommand.ControlFloatingPanel -> {
+                val target = when (parsed.panel) {
+                    "CONTROLS" -> FloatingHudPanel.QUICK_CONTROLS
+                    "METRICS" -> FloatingHudPanel.TELEMETRY_MATRIX
+                    "TASKS" -> FloatingHudPanel.TASKS_AND_BRIEFING
+                    "MODULES" -> FloatingHudPanel.SUBSYSTEM_MODULES
+                    else -> FloatingHudPanel.NONE
+                }
+                _activeFloatingPanel.value = target
+                val msg = if (target == FloatingHudPanel.NONE) "Closed floating HUD panel, $addressTitle." else "Opened ${parsed.panel.lowercase()} panel, $addressTitle."
+                msg to "HUD ${parsed.panel}"
+            }
+            is LocalNativeCommand.SetHudTheme -> {
+                updateSettings { it.copy(hudTheme = parsed.themeId) }
+                "Switched HUD theme to ${parsed.themeId.lowercase()}, $addressTitle." to "THEME ${parsed.themeId}"
+            }
+            is LocalNativeCommand.SetAvatarStyle -> {
+                updateSettings { it.copy(avatarStyle = parsed.styleId) }
+                "Switched avatar interface profile, $addressTitle." to parsed.styleId
+            }
+            is LocalNativeCommand.ReadTaskHistory -> {
+                val recent = taskLogs.value.take(4)
+                if (recent.isEmpty()) {
+                    "No autonomous tasks have been logged yet, $addressTitle." to "NO HISTORY"
+                } else {
+                    val digest = recent.joinToString("; ") { "${it.title.take(36)}: ${it.status}" }
+                    "Recent task history, $addressTitle: $digest" to "HISTORY (${recent.size})"
+                }
+            }
+            is LocalNativeCommand.GenerateAiMusic -> {
+                generateAiMusic(
+                    MusicGenerationRequest(
+                        prompt = parsed.prompt,
+                        instrumentalOnly = parsed.instrumental
+                    ),
+                    autoPlay = true
+                )
+                "Composing your original AI track now and launching ULTRON Studio, $addressTitle." to "AI MUSIC STUDIO"
+            }
+            is LocalNativeCommand.PlayMusicQuery -> {
+                searchAndPlayMusic(parsed.query, keepBackground = parsed.keepBackground)
+                "Searching and playing music matching \"${parsed.query}\", $addressTitle." to "MUSIC PLAYER"
+            }
+            is LocalNativeCommand.MediaSessionAction -> {
+                handleWindowOrMediaSessionCommand(parsed.target, parsed.action, addressTitle)
+            }
+            is LocalNativeCommand.SearchAndPlayVideo -> {
+                _executionContext.value = _executionContext.value.copy(lastSearchQuery = parsed.query)
+                searchAndPlayVideo(parsed.query, openFirst = true)
+                "Loading videos for \"${parsed.query}\" in ULTRON Video Theater, $addressTitle." to "VIDEO THEATER"
+            }
+            is LocalNativeCommand.PlaySearchResultIndex -> {
+                val ok = playSearchResultAtIndex(parsed.index)
+                if (ok) "Playing result ${parsed.index + 1}, $addressTitle." to "RESULT #${parsed.index + 1}"
+                else "No playable item at result #${parsed.index + 1} yet, $addressTitle." to "NO RESULT"
+            }
+            is LocalNativeCommand.UniversalSearchCommand -> {
+                _executionContext.value = _executionContext.value.copy(lastSearchQuery = parsed.query)
+                runUniversalSearch(parsed.query, forcedIntent = parsed.forcedIntent, speakSummary = true)
+                "Searching across ULTRON engines for \"${parsed.query}\", $addressTitle." to "AI SEARCH"
+            }
+            is LocalNativeCommand.OpenInternalBrowser -> {
+                openInInternalBrowser(parsed.urlOrQuery.ifBlank { "https://duckduckgo.com" })
+                val desc = parsed.urlOrQuery.ifBlank { "ULTRON Browser" }
+                "Opening $desc inside ULTRON Browser window, $addressTitle." to "BROWSER"
+            }
+            is LocalNativeCommand.SaveCurrentSong -> {
+                saveActiveTrackToLibrary()
+            }
+            is LocalNativeCommand.ShowRecentSearches -> {
+                openFloatingWindow(UltronFloatingWindowType.UNIVERSAL_SEARCH)
+                val recent = searchHistory.value.take(3)
+                if (recent.isEmpty()) "Opened Universal Search, $addressTitle. Your recent search history is empty." to "SEARCH HISTORY"
+                else "Opened recent searches, $addressTitle: ${recent.joinToString("; ") { it.query }}" to "SEARCH HISTORY"
+            }
+            is LocalNativeCommand.ContextualFollowUp -> {
+                val ctx = _executionContext.value
+                when (parsed.action) {
+                    "REPEAT_LAST" -> {
+                        if (!allowContextualRepeat || ctx.lastCommandRaw.isBlank()) {
+                            "There is no prior command to repeat yet, $addressTitle." to "NO CONTEXT"
+                        } else {
+                            tryHandleLocalNativeCommand(ctx.lastCommandRaw, addressTitle, allowContextualRepeat = false)
+                                ?: ("Previous command \"${ctx.lastCommandRaw}\" requires full AI processing." to "REPEAT CONTEXT")
+                        }
+                    }
+                    "CLOSE_LAST" -> {
+                        val topOpenWindow = _floatingWindows.value.values
+                            .filter { it.isOpen && !it.isMinimized }
+                            .maxByOrNull { it.zOrder }
+                        if (topOpenWindow != null) {
+                            closeFloatingWindow(topOpenWindow.type)
+                            "Closed ${topOpenWindow.type.title}, $addressTitle." to "WINDOW CLOSED"
+                        } else if (_activeFloatingPanel.value != FloatingHudPanel.NONE) {
+                            closeFloatingPanel()
+                            "Closed active floating HUD panel, $addressTitle." to "PANEL CLOSED"
+                        } else if (ctx.lastNavigatedRoute != "core") {
+                            navigateUltronScreen("core")
+                            "Returned to ULTRON main core, $addressTitle." to "CORE"
+                        } else if (UltronAccessibilityService.isConnected.value && UltronAccessibilityService.performHome()) {
+                            "Minimized current screen to home, $addressTitle." to "MINIMIZED"
+                        } else {
+                            "Nothing active to close right now, $addressTitle." to "NO TARGET"
+                        }
+                    }
+                    "OPEN_LAST" -> {
+                        when {
+                            ctx.lastOpenedAppName.isNotBlank() -> {
+                                val (ok, label) = appLauncher.launchByNaturalName(ctx.lastOpenedAppName)
+                                if (ok) "Reopening $label, $addressTitle." to "OPENED ${label.uppercase()}"
+                                else "Unable to reopen ${ctx.lastOpenedAppName}, $addressTitle." to "OPEN FAILED"
+                            }
+                            ctx.lastSearchQuery.isNotBlank() -> {
+                                runUniversalSearch(ctx.lastSearchQuery, speakSummary = false)
+                                "Reopening search results for ${ctx.lastSearchQuery}, $addressTitle." to "AI SEARCH"
+                            }
+                            else -> "No recent app or target in short-term context, $addressTitle." to "NO CONTEXT"
+                        }
+                    }
+                    else -> null
+                }
+            }
+            is LocalNativeCommand.AppSearchWorkflow -> {
+                executeAppSearchWorkflow(parsed.appTarget, parsed.query, parsed.openResult, addressTitle)
+            }
             is LocalNativeCommand.OpenApp -> {
                 val matched = withContext(Dispatchers.IO) { appLauncher.findBestMatch(parsed.target) }
                 val isKnownSystemOrWeb = parsed.target.lowercase().let {
@@ -936,14 +1351,98 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     val (ok, label) = appLauncher.launchByNaturalName(parsed.target)
                     if (ok) {
                         if (matched != null) recordAppUsage(matched.packageName, label)
+                        _executionContext.value = _executionContext.value.copy(
+                            lastOpenedAppName = label,
+                            lastOpenedAppPackage = matched?.packageName.orEmpty()
+                        )
                         "Launching $label, $addressTitle." to "OPENED ${label.uppercase()}"
                     } else null
                 } else null
             }
         }
+        if (replyAndBadge != null && parsed !is LocalNativeCommand.ContextualFollowUp) {
+            _executionContext.value = _executionContext.value.copy(lastCommandRaw = rawText)
+        }
+        return replyAndBadge
+    }
+
+    private suspend fun executeAppSearchWorkflow(
+        appTarget: String,
+        query: String,
+        openResult: Boolean,
+        addressTitle: String
+    ): Pair<String, String> {
+        val (launched, label) = appLauncher.launchByNaturalName(appTarget)
+        if (!launched) {
+            return "Could not find or launch $appTarget on this device, $addressTitle." to "APP NOT FOUND"
+        }
+        val pkg = withContext(Dispatchers.IO) { appLauncher.findBestMatch(appTarget)?.packageName.orEmpty() }
+        if (pkg.isNotBlank()) recordAppUsage(pkg, label)
+        _executionContext.value = _executionContext.value.copy(
+            lastOpenedAppName = label,
+            lastOpenedAppPackage = pkg,
+            lastSearchQuery = query
+        )
+
+        if (!UltronAccessibilityService.isConnected.value) {
+            if (appTarget.contains("youtube", ignoreCase = true)) {
+                appLauncher.searchYouTube(query)
+                return "Opened YouTube search for $query, $addressTitle. Enable Ultron UI Automation in Accessibility Settings for full in-app tapping." to "YT SEARCH"
+            }
+            return "Opened $label, $addressTitle. Enable Ultron UI Automation in Accessibility Settings so I can tap Search and enter \"$query\" automatically." to "A11Y REQUIRED"
+        }
+
+        UltronAccessibilityService.waitForPackageOrText(
+            expectedPkgHint = pkg.ifBlank { appTarget.lowercase().replace(" ", "") },
+            timeoutMs = 3600L
+        )
+        delay(350L)
+
+        // Step 2: Locate Search icon/button or direct Search input
+        var typed = UltronAccessibilityService.performTypeText(query, fieldHint = "search")
+        if (!typed) {
+            val tappedSearch = UltronAccessibilityService.performClickText("Search") ||
+                UltronAccessibilityService.performClickText("Search or") ||
+                UltronAccessibilityService.performClickText("Find")
+            if (tappedSearch) {
+                delay(450L)
+                typed = UltronAccessibilityService.performTypeText(query, fieldHint = "search")
+                    || UltronAccessibilityService.performTypeText(query)
+            }
+        }
+        if (!typed) {
+            return "Opened $label, $addressTitle, but could not locate a search field automatically." to "SEARCH INPUT MISSING"
+        }
+
+        delay(750L)
+        if (openResult) {
+            UltronAccessibilityService.refreshSnapshot()
+            val openedProfile = UltronAccessibilityService.performClickText(query)
+            return if (openedProfile) {
+                "Opened $label, searched for $query, and selected matching result, $addressTitle." to "WORKFLOW VERIFIED"
+            } else {
+                "Opened $label and entered \"$query\" in Search, $addressTitle. No matching clickable result appeared yet." to "PARTIAL WORKFLOW"
+            }
+        }
+        return "Opened $label and typed \"$query\" in Search, $addressTitle." to "SEARCH READY"
     }
 
     private suspend fun maybeFetchLiveContext(text: String): String? {
+        val ctx = _executionContext.value
+        val snap = UltronAccessibilityService.screenSnapshot.value
+        val parts = mutableListOf<String>()
+
+        if (ctx.lastCommandRaw.isNotBlank() || ctx.lastOpenedAppName.isNotBlank() || ctx.lastSearchQuery.isNotBlank()) {
+            parts.add(
+                "SESSION CONTEXT: lastCommand=\"${ctx.lastCommandRaw}\", lastApp=\"${ctx.lastOpenedAppName}\", " +
+                    "lastQuery=\"${ctx.lastSearchQuery}\", currentUltronRoute=\"${ctx.lastNavigatedRoute}\", " +
+                    "selectedFile=\"${_selectedManagedFile.value?.name.orEmpty()}\""
+            )
+        }
+        if (snap.activePackage.isNotBlank() && snap.visibleTextSummary.isNotBlank()) {
+            parts.add("ACTIVE SCREEN (${snap.activePackage}): ${snap.visibleTextSummary.take(360)}")
+        }
+
         val lower = text.lowercase()
         val asksWeather = "weather" in lower || "temperature" in lower || "abohawa" in lower || "mausam" in lower || "বৃষ্টি" in lower
         if (asksWeather) {
@@ -958,10 +1457,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             }
             if (report != null) {
                 _weatherReport.value = report
-                return "Live weather (${report.source}) for ${report.locationName}: ${report.temperatureC}°C (feels like ${report.feelsLikeC}°C), ${report.condition}, humidity ${report.humidityPercent}%, wind ${report.windKph} km/h."
+                parts.add("Live weather (${report.source}) for ${report.locationName}: ${report.temperatureC}°C (feels like ${report.feelsLikeC}°C), ${report.condition}, humidity ${report.humidityPercent}%, wind ${report.windKph} km/h.")
             }
         }
-        return null
+        return parts.takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 
     private suspend fun executeParsedAction(action: ParsedJarvisAction): String? {
@@ -971,10 +1470,50 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 if (ok) {
                     val pkg = appLauncher.findBestMatch(action.payload)?.packageName
                     if (pkg != null) recordAppUsage(pkg, label)
+                    _executionContext.value = _executionContext.value.copy(lastOpenedAppName = label, lastOpenedAppPackage = pkg.orEmpty())
                     "Opened $label"
                 } else {
                     "App not found: ${action.payload}"
                 }
+            }
+            "APP_SEARCH" -> {
+                val parts = action.payload.split("::", limit = 3)
+                val app = parts.getOrNull(0)?.trim().orEmpty()
+                val query = parts.getOrNull(1)?.trim().orEmpty()
+                val openRes = parts.getOrNull(2)?.contains("OPEN", ignoreCase = true) != false
+                if (app.isNotBlank() && query.isNotBlank()) {
+                    executeAppSearchWorkflow(app, query, openRes, prefs.current().preferredAddressTitle).second
+                } else null
+            }
+            "NAVIGATE" -> {
+                val route = action.payload.trim().lowercase()
+                navigateUltronScreen(route)
+                "Screen $route"
+            }
+            "THEME" -> {
+                val id = action.payload.trim().uppercase()
+                if (id in setOf("CYAN", "CRIMSON", "AMBER", "EMERALD")) {
+                    updateSettings { it.copy(hudTheme = id) }
+                    "Theme $id"
+                } else null
+            }
+            "AVATAR" -> {
+                val style = action.payload.trim().uppercase()
+                if (style in setOf("AVATAR_MALE", "AVATAR_FEMALE", "CORE")) {
+                    updateSettings { it.copy(avatarStyle = style) }
+                    "Avatar $style"
+                } else null
+            }
+            "PANEL" -> {
+                val target = when (action.payload.trim().uppercase()) {
+                    "CONTROLS" -> FloatingHudPanel.QUICK_CONTROLS
+                    "METRICS" -> FloatingHudPanel.TELEMETRY_MATRIX
+                    "TASKS" -> FloatingHudPanel.TASKS_AND_BRIEFING
+                    "MODULES" -> FloatingHudPanel.SUBSYSTEM_MODULES
+                    else -> FloatingHudPanel.NONE
+                }
+                _activeFloatingPanel.value = target
+                "Panel ${action.payload}"
             }
             "FLASHLIGHT" -> {
                 val turnOn = action.payload.uppercase() == "ON"
@@ -983,9 +1522,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             }
             "VOLUME" -> deviceController.adjustMediaVolume(action.payload)
             "BRIGHTNESS" -> {
-                val value = action.payload.filter { it.isDigit() }.toIntOrNull()?.coerceIn(10, 255) ?: 128
-                if (deviceController.setScreenBrightness(value)) {
-                    "Brightness $value/255"
+                val (ok, msg) = deviceController.adjustScreenBrightness(action.payload)
+                if (ok) {
+                    msg
                 } else {
                     appLauncher.openSystemSettings(Settings.ACTION_MANAGE_WRITE_SETTINGS)
                     "Grant Write Settings"
@@ -998,8 +1537,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 if (appLauncher.setSystemTimer(sec, label)) "Timer ${sec}s" else "Timer unavailable"
             }
             "WIFI_SETTINGS" -> {
-                appLauncher.openSystemSettings(Settings.ACTION_WIFI_SETTINGS)
-                "Wi-Fi Settings"
+                deviceController.openWifiQuickPanel()
+                "Wi-Fi Panel"
             }
             "BT_SETTINGS" -> {
                 appLauncher.openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
@@ -1038,12 +1577,61 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 "Weather: $city"
             }
             "SEARCH_WEB" -> {
-                appLauncher.searchWeb(action.payload)
-                "Web search"
+                _executionContext.value = _executionContext.value.copy(lastSearchQuery = action.payload)
+                runUniversalSearch(action.payload, speakSummary = false)
+                "AI search"
             }
             "SEARCH_YT" -> {
-                appLauncher.searchYouTube(action.payload)
-                "YouTube search"
+                _executionContext.value = _executionContext.value.copy(lastSearchQuery = action.payload, lastOpenedAppName = "ULTRON Video Theater")
+                searchAndPlayVideo(action.payload, openFirst = true)
+                "Video Theater"
+            }
+            "GENERATE_MUSIC" -> {
+                generateAiMusic(MusicGenerationRequest(prompt = action.payload), autoPlay = true)
+                "AI Music Studio"
+            }
+            "PLAY_MUSIC" -> {
+                searchAndPlayMusic(action.payload, keepBackground = false)
+                "Music playback"
+            }
+            "SAVE_SONG" -> {
+                saveActiveTrackToLibrary().second
+            }
+            "PLAY_VIDEO" -> {
+                searchAndPlayVideo(action.payload, openFirst = true)
+                "Video playback"
+            }
+            "VIDEO_CONTROL" -> {
+                val cmd = action.payload.trim().uppercase()
+                when (cmd) {
+                    "PLAY", "PAUSE" -> mediaManager.toggleVideoPlayPause()
+                    "NEXT" -> mediaManager.playNextVideo()
+                    "FULLSCREEN" -> {
+                        openFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                        toggleMaximizeFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                    }
+                    "MINIMIZE" -> minimizeFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                    "SMALL" -> restoreSmallWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                    "CLOSE" -> {
+                        mediaManager.pauseVideo()
+                        closeFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                    }
+                }
+                "Video $cmd"
+            }
+            "UNIVERSAL_SEARCH" -> {
+                runUniversalSearch(action.payload, speakSummary = false)
+                "Universal Search"
+            }
+            "BROWSER_OPEN" -> {
+                openInInternalBrowser(action.payload)
+                "ULTRON Browser"
+            }
+            "WINDOW_CONTROL" -> {
+                val parts = action.payload.split("::", limit = 2)
+                val target = parts.getOrNull(0)?.trim().orEmpty()
+                val winAction = parts.getOrNull(1)?.trim().orEmpty().ifBlank { "OPEN" }
+                handleWindowOrMediaSessionCommand(target, winAction, prefs.current().preferredAddressTitle).second
             }
             "DIAL" -> {
                 _pendingAction.value = PendingSensitiveAction.DialCall(action.payload)
@@ -1093,7 +1681,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 appLauncher.openAccessibilitySettings()
                 "Accessibility Settings"
             }
-            "FILE_SEARCH" -> {
+            "FILE_SEARCH", "FILE_CATEGORY" -> {
+                navigateUltronScreen("file_manager")
                 val matches = FileManagerEngine.sortAndFilterFiles(
                     _vaultFiles.value + _safFiles.value,
                     action.payload,
@@ -1101,9 +1690,20 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 )
                 "Files matched: ${matches.size}"
             }
+            "DELETE_SELECTED_FILE" -> {
+                val target = _selectedManagedFile.value ?: (_vaultFiles.value + _safFiles.value).firstOrNull()
+                if (target != null) {
+                    _pendingAction.value = PendingSensitiveAction.DeleteFile(target)
+                    "Delete confirmation"
+                } else "No file selected"
+            }
             "DUPLICATES_SCAN" -> {
                 scanForDuplicates()
                 "Scanning duplicates"
+            }
+            "READ_TASK_HISTORY" -> {
+                val count = taskLogs.value.size
+                "Task logs: $count"
             }
             "READ_SCREEN" -> {
                 if (UltronAccessibilityService.isConnected.value) {
@@ -1119,20 +1719,40 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 else "Failed: button '${action.payload}' not found"
             }
             "UI_SCROLL" -> {
-                val down = !action.payload.equals("UP", ignoreCase = true)
+                val dir = action.payload.trim().uppercase()
                 if (!UltronAccessibilityService.isConnected.value) "Failed: Accessibility disabled"
-                else if (UltronAccessibilityService.performScroll(forward = down)) "Scrolled ${if (down) "down" else "up"}"
+                else if (UltronAccessibilityService.performScrollDirection(dir)) "Scrolled ${dir.lowercase()}"
                 else "Failed: no scrollable pane"
             }
             "UI_TYPE" -> {
                 if (!UltronAccessibilityService.isConnected.value) "Failed: Accessibility disabled"
                 else if (UltronAccessibilityService.performTypeText(action.payload)) "Typed text"
-                else "Failed: no focused input"
+                else "Failed: no editable input"
             }
             "UI_BACK" -> {
                 if (!UltronAccessibilityService.isConnected.value) "Failed: Accessibility disabled"
                 else if (UltronAccessibilityService.performBack()) "Navigated back"
                 else "Failed: back action"
+            }
+            "HOME_APP" -> {
+                if (!UltronAccessibilityService.isConnected.value) "Failed: Accessibility disabled"
+                else if (UltronAccessibilityService.performHome()) "Home screen"
+                else "Failed: home action"
+            }
+            "RECENTS" -> {
+                if (!UltronAccessibilityService.isConnected.value) "Failed: Accessibility disabled"
+                else if (UltronAccessibilityService.performRecents()) "Recents"
+                else "Failed: recents"
+            }
+            "NOTIF_SHADE" -> {
+                if (!UltronAccessibilityService.isConnected.value) "Failed: Accessibility disabled"
+                else if (UltronAccessibilityService.performOpenNotifications()) "Notifications shade"
+                else "Failed: notifications shade"
+            }
+            "SCREENSHOT" -> {
+                if (!UltronAccessibilityService.isConnected.value) "Failed: Accessibility disabled"
+                else if (UltronAccessibilityService.performTakeScreenshot()) "Screenshot captured"
+                else "Failed: screenshot"
             }
             "BRIEFING" -> {
                 runDailyBriefing()
@@ -1149,6 +1769,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             is PendingSensitiveAction.DialCall -> appLauncher.openDialer(pending.target)
             is PendingSensitiveAction.SendSms -> appLauncher.openSmsDraft(pending.recipient, pending.body)
             is PendingSensitiveAction.DraftEmail -> appLauncher.openEmailDraft(pending.recipient, pending.subject, pending.body)
+            is PendingSensitiveAction.DeleteFile -> deleteManagedFile(pending.item)
         }
     }
 
@@ -2073,9 +2694,651 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // ---- Floating Multi-Window, AI Music Studio, Video Theater, Universal Search & Browser ----
+
+    fun openFloatingWindow(type: UltronFloatingWindowType) {
+        topFloatingZ += 1f
+        val curMap = _floatingWindows.value.toMutableMap()
+        val existing = curMap[type] ?: UltronFloatingWindowState(type)
+        val openSiblings = curMap.values.count { it.isOpen && !it.isMinimized && it.type != type }
+        val defaultX = if (existing.isOpen) existing.xPx else 24f + (openSiblings % 3) * 190f
+        val defaultY = if (existing.isOpen) existing.yPx else 16f + (openSiblings % 2) * 32f
+        curMap[type] = existing.copy(
+            isOpen = true,
+            isMinimized = false,
+            xPx = defaultX,
+            yPx = defaultY,
+            zOrder = topFloatingZ
+        )
+        _floatingWindows.value = curMap
+    }
+
+    fun focusFloatingWindow(type: UltronFloatingWindowType) {
+        val curMap = _floatingWindows.value.toMutableMap()
+        val existing = curMap[type] ?: return
+        topFloatingZ += 1f
+        curMap[type] = existing.copy(isOpen = true, isMinimized = false, zOrder = topFloatingZ)
+        _floatingWindows.value = curMap
+    }
+
+    fun minimizeFloatingWindow(type: UltronFloatingWindowType) {
+        val curMap = _floatingWindows.value.toMutableMap()
+        val existing = curMap[type] ?: return
+        curMap[type] = existing.copy(isOpen = true, isMinimized = true, isMaximized = false)
+        _floatingWindows.value = curMap
+    }
+
+    fun toggleMaximizeFloatingWindow(type: UltronFloatingWindowType) {
+        topFloatingZ += 1f
+        val curMap = _floatingWindows.value.toMutableMap()
+        val existing = curMap[type] ?: return
+        curMap[type] = existing.copy(
+            isOpen = true,
+            isMinimized = false,
+            isMaximized = !existing.isMaximized,
+            zOrder = topFloatingZ
+        )
+        _floatingWindows.value = curMap
+    }
+
+    fun restoreSmallWindow(type: UltronFloatingWindowType) {
+        topFloatingZ += 1f
+        val curMap = _floatingWindows.value.toMutableMap()
+        val existing = curMap[type] ?: return
+        curMap[type] = existing.copy(
+            isOpen = true,
+            isMinimized = false,
+            isMaximized = false,
+            widthDp = type.defaultWidthDp,
+            heightDp = type.defaultHeightDp,
+            zOrder = topFloatingZ
+        )
+        _floatingWindows.value = curMap
+    }
+
+    fun closeFloatingWindow(type: UltronFloatingWindowType) {
+        val curMap = _floatingWindows.value.toMutableMap()
+        val existing = curMap[type] ?: return
+        curMap[type] = existing.copy(isOpen = false, isMinimized = false, isMaximized = false)
+        _floatingWindows.value = curMap
+    }
+
+    fun moveFloatingWindow(type: UltronFloatingWindowType, newX: Float, newY: Float) {
+        val curMap = _floatingWindows.value.toMutableMap()
+        val existing = curMap[type] ?: return
+        curMap[type] = existing.copy(xPx = newX, yPx = newY)
+        _floatingWindows.value = curMap
+    }
+
+    fun resizeFloatingWindow(type: UltronFloatingWindowType, newWidthDp: Int, newHeightDp: Int) {
+        val curMap = _floatingWindows.value.toMutableMap()
+        val existing = curMap[type] ?: return
+        curMap[type] = existing.copy(
+            widthDp = newWidthDp.coerceIn(260, 760),
+            heightDp = newHeightDp.coerceIn(190, 560),
+            isMaximized = false
+        )
+        _floatingWindows.value = curMap
+    }
+
+    fun closeAllFloatingWindows() {
+        _floatingWindows.value = _floatingWindows.value.mapValues { (_, st) ->
+            st.copy(isOpen = false, isMinimized = false, isMaximized = false)
+        }
+    }
+
+    private fun handleWindowOrMediaSessionCommand(
+        target: String,
+        action: String,
+        addressTitle: String
+    ): Pair<String, String> {
+        val t = target.uppercase()
+        val a = action.uppercase()
+        val windowType = when {
+            "STUDIO" in t || "GENERATOR" in t -> UltronFloatingWindowType.AI_MUSIC_STUDIO
+            "VIDEO" in t || "YOUTUBE" in t || "THEATER" in t -> UltronFloatingWindowType.VIDEO_PLAYER
+            "BROWSER" in t -> UltronFloatingWindowType.WEB_BROWSER
+            "SEARCH" in t -> UltronFloatingWindowType.UNIVERSAL_SEARCH
+            else -> UltronFloatingWindowType.MEDIA_PLAYER
+        }
+
+        if (t == "VIDEO") {
+            when (a) {
+                "MINIMIZE" -> {
+                    openFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                    minimizeFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                    return "Video minimized to floating taskbar, $addressTitle." to "VIDEO MINIMIZED"
+                }
+                "MAXIMIZE", "FULLSCREEN" -> {
+                    openFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                    val cur = _floatingWindows.value[UltronFloatingWindowType.VIDEO_PLAYER]
+                    if (cur?.isMaximized != true) toggleMaximizeFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                    return "Video expanded to fullscreen inside ULTRON, $addressTitle." to "VIDEO FULLSCREEN"
+                }
+                "SMALL" -> {
+                    restoreSmallWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                    return "Video switched to compact floating window, $addressTitle." to "SMALL VIDEO"
+                }
+                "NEXT" -> {
+                    val ok = mediaManager.playNextVideo()
+                    return if (ok) "Playing next video, $addressTitle." to "NEXT VIDEO"
+                    else "No next video in queue, $addressTitle." to "END OF QUEUE"
+                }
+                "PAUSE" -> {
+                    mediaManager.pauseVideo()
+                    return "Video paused, $addressTitle." to "VIDEO PAUSED"
+                }
+                "RESUME", "PLAY" -> {
+                    openFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                    mediaManager.toggleVideoPlayPause()
+                    return "Video playback resumed, $addressTitle." to "VIDEO PLAY"
+                }
+                "CLOSE" -> {
+                    mediaManager.pauseVideo()
+                    closeFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                    return "Video theater closed, $addressTitle." to "VIDEO CLOSED"
+                }
+            }
+        }
+
+        when (a) {
+            "OPEN", "RESUME", "RESTORE" -> {
+                openFloatingWindow(windowType)
+                if (windowType == UltronFloatingWindowType.MEDIA_PLAYER && a == "RESUME") {
+                    mediaManager.resumeAudio()
+                }
+                return "Opened ${windowType.title}, $addressTitle." to "OPENED"
+            }
+            "MINIMIZE" -> {
+                openFloatingWindow(windowType)
+                minimizeFloatingWindow(windowType)
+                if (windowType == UltronFloatingWindowType.MEDIA_PLAYER) {
+                    showBanner("Music continues playing in background.")
+                }
+                return "Minimized ${windowType.title}, $addressTitle." to "MINIMIZED"
+            }
+            "MAXIMIZE" -> {
+                openFloatingWindow(windowType)
+                if (_floatingWindows.value[windowType]?.isMaximized != true) {
+                    toggleMaximizeFloatingWindow(windowType)
+                }
+                return "Maximized ${windowType.title}, $addressTitle." to "MAXIMIZED"
+            }
+            "SMALL" -> {
+                restoreSmallWindow(windowType)
+                return "Restored ${windowType.title} floating size, $addressTitle." to "SMALL WINDOW"
+            }
+            "PAUSE" -> {
+                mediaManager.pauseAudio()
+                return "Music paused, $addressTitle." to "PAUSED"
+            }
+            "CLOSE" -> {
+                if (windowType == UltronFloatingWindowType.MEDIA_PLAYER) mediaManager.stopAudio()
+                if (windowType == UltronFloatingWindowType.VIDEO_PLAYER) mediaManager.pauseVideo()
+                closeFloatingWindow(windowType)
+                return "Closed ${windowType.title}, $addressTitle." to "CLOSED"
+            }
+            else -> {
+                openFloatingWindow(windowType)
+                return "Focused ${windowType.title}, $addressTitle." to "FOCUSED"
+            }
+        }
+    }
+
+    fun generateAiMusic(request: MusicGenerationRequest, autoPlay: Boolean = true) {
+        if (request.prompt.isBlank()) return
+        openFloatingWindow(UltronFloatingWindowType.AI_MUSIC_STUDIO)
+        viewModelScope.launch {
+            _musicGenBusy.value = true
+            _musicGenStage.value = "Preparing ULTRON AI Music Studio..."
+            musicGenerator.generateMusic(request) { stage ->
+                _musicGenStage.value = stage
+            }.onSuccess { generated ->
+                _lastGeneratedMusic.value = generated
+                val entity = MediaTrackEntity(
+                    id = generated.trackId,
+                    title = generated.title,
+                    artist = generated.artist,
+                    album = "ULTRON Studio",
+                    sourceType = "GENERATED",
+                    mediaKind = "AUDIO",
+                    uriString = generated.uriString,
+                    lyrics = generated.lyrics,
+                    genre = generated.genre,
+                    mood = generated.mood,
+                    bpm = generated.bpm,
+                    durationMs = generated.durationMs,
+                    isSaved = true,
+                    playCount = if (autoPlay) 1 else 0,
+                    lastPlayedAt = if (autoPlay) System.currentTimeMillis() else 0L
+                )
+                withContext(Dispatchers.IO) { db.mediaTrackDao().upsert(entity) }
+                scanDeviceAndVaultMedia()
+                _musicGenStage.value = "${generated.statusNote} • Ready"
+                if (autoPlay) {
+                    openFloatingWindow(UltronFloatingWindowType.MEDIA_PLAYER)
+                    playTrack(entity, listOf(entity) + _localMediaTracks.value.filter { it.mediaKind == "AUDIO" })
+                }
+                showBanner("Generated \"${generated.title}\" (${generated.genre}, ${generated.bpm} BPM).")
+            }.onFailure { err ->
+                _musicGenStage.value = "Generation failed: ${err.localizedMessage}"
+                showBanner("Music generation failed: ${err.localizedMessage}")
+            }
+            _musicGenBusy.value = false
+        }
+    }
+
+    fun playTrack(track: MediaTrackEntity, queue: List<MediaTrackEntity> = listOf(track)) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = db.mediaTrackDao().getById(track.id)
+            val toSave = (existing ?: track).copy(
+                playCount = (existing?.playCount ?: track.playCount) + 1,
+                lastPlayedAt = System.currentTimeMillis()
+            )
+            db.mediaTrackDao().upsert(toSave)
+        }
+        if (track.mediaKind == "VIDEO") {
+            openFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+            mediaManager.playLocalVideoTrack(track)
+        } else {
+            mediaManager.playAudioTrack(track, queue)
+        }
+    }
+
+    fun searchAndPlayMusic(query: String, keepBackground: Boolean = false) {
+        if (!keepBackground) {
+            openFloatingWindow(UltronFloatingWindowType.MEDIA_PLAYER)
+        }
+        viewModelScope.launch {
+            _mediaSearchBusy.value = true
+            val clean = query.trim().ifBlank { "relaxing instrumental" }
+            val localMatches = _localMediaTracks.value.filter {
+                it.mediaKind == "AUDIO" && (
+                    it.title.contains(clean, true) ||
+                        it.artist.contains(clean, true) ||
+                        it.genre.contains(clean, true) ||
+                        it.mood.contains(clean, true)
+                    )
+            }
+            val onlineRes = mediaCatalog.searchOnlineMusic(clean).getOrDefault(emptyList())
+            _onlineMusicResults.value = onlineRes
+            val combined = (localMatches + onlineRes).distinctBy { it.uriString }
+            _mediaSearchBusy.value = false
+
+            val first = combined.firstOrNull()
+            if (first != null) {
+                playTrack(first, combined)
+                if (keepBackground) {
+                    showBanner("Playing \"${first.title}\" in background.")
+                }
+            } else {
+                showBanner("No online or local songs matched \"$clean\". Generate one in AI Music Studio!")
+            }
+        }
+    }
+
+    fun scanDeviceAndVaultMedia() {
+        viewModelScope.launch {
+            val scanned = mediaCatalog.scanAccessibleLocalMedia(
+                vaultFiles = _vaultFiles.value,
+                safFiles = _safFiles.value,
+                generatedMusicDir = musicGenerator.outputDir
+            )
+            _localMediaTracks.value = scanned
+        }
+    }
+
+    fun importMediaUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        importFilesToVault(uris)
+        viewModelScope.launch {
+            delay(450L)
+            scanDeviceAndVaultMedia()
+        }
+    }
+
+    fun saveActiveTrackToLibrary(): Pair<String, String> {
+        val current = audioPlaybackState.value.currentTrack
+            ?: return "No track is currently playing to save, sir." to "NO TRACK"
+        viewModelScope.launch(Dispatchers.IO) {
+            db.mediaTrackDao().upsert(current.copy(isSaved = true))
+        }
+        showBanner("Saved \"${current.title}\" to Media Library.")
+        return "Saved ${current.title} to your ULTRON library, sir." to "SAVED TRACK"
+    }
+
+    fun shareGeneratedTrack(track: MediaTrackEntity) {
+        runCatching {
+            val uri = Uri.parse(track.uriString)
+            val shareUri = if (uri.scheme == "file") {
+                val f = File(uri.path ?: error("Invalid file path"))
+                FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", f)
+            } else uri
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "audio/*"
+                putExtra(Intent.EXTRA_STREAM, shareUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(intent, "Export ${track.title}").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(chooser)
+        }.onFailure {
+            showBanner("Unable to export track: ${it.localizedMessage}")
+        }
+    }
+
+    fun createPlaylist(name: String, description: String = "") {
+        if (name.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            db.playlistDao().insertPlaylist(PlaylistEntity(name = name.trim(), description = description.trim()))
+        }
+        showBanner("Playlist \"$name\" created.")
+    }
+
+    fun addTrackToPlaylist(playlistId: Long, track: MediaTrackEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.mediaTrackDao().upsert(track.copy(isSaved = true))
+            val existingCount = playlistItems.value.count { it.playlistId == playlistId }
+            db.playlistDao().insertItem(
+                PlaylistItemEntity(playlistId = playlistId, trackId = track.id, sortOrder = existingCount)
+            )
+        }
+        showBanner("Added \"${track.title}\" to playlist.")
+    }
+
+    fun playPlaylist(playlist: PlaylistEntity) {
+        viewModelScope.launch {
+            val items = playlistItems.value.filter { it.playlistId == playlist.id }.sortedBy { it.sortOrder }
+            val libraryMap = (mediaLibraryTracks.value + _localMediaTracks.value).associateBy { it.id }
+            val tracks = items.mapNotNull { libraryMap[it.trackId] }
+            if (tracks.isEmpty()) {
+                showBanner("Playlist \"${playlist.name}\" has no playable tracks yet.")
+            } else {
+                openFloatingWindow(UltronFloatingWindowType.MEDIA_PLAYER)
+                playTrack(tracks.first(), tracks)
+            }
+        }
+    }
+
+    private fun persistTrackProgress(trackId: String, positionMs: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (db.mediaTrackDao().getById(trackId) != null) {
+                db.mediaTrackDao().updatePlaybackProgress(trackId, positionMs)
+            }
+        }
+    }
+
+    fun searchAndPlayVideo(query: String, openFirst: Boolean = true) {
+        openFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+        viewModelScope.launch {
+            _mediaSearchBusy.value = true
+            mediaCatalog.searchVideos(query).onSuccess { list ->
+                _videoSearchResults.value = list
+                if (openFirst && list.isNotEmpty()) {
+                    mediaManager.playVideoResult(list.first(), list)
+                } else if (list.isEmpty()) {
+                    showBanner("No videos found for \"$query\".")
+                }
+            }.onFailure { err ->
+                showBanner("Video search error: ${err.localizedMessage}")
+            }
+            _mediaSearchBusy.value = false
+        }
+    }
+
+    fun runUniversalSearch(
+        query: String,
+        forcedIntent: SearchIntentType? = null,
+        speakSummary: Boolean = false
+    ) {
+        if (query.isBlank()) return
+        openFloatingWindow(UltronFloatingWindowType.UNIVERSAL_SEARCH)
+        viewModelScope.launch {
+            _searchBusy.value = true
+            val bundle = universalSearch.executeSearch(
+                rawQuery = query,
+                forcedIntent = forcedIntent,
+                localFiles = _vaultFiles.value + _safFiles.value,
+                localMedia = (_localMediaTracks.value + mediaLibraryTracks.value).distinctBy { it.uriString },
+                installedApps = _installedApps.value
+            )
+            var finalBundle = bundle
+            if (isFirebaseReady(appContext) && (bundle.webHits.isNotEmpty() || bundle.wikiSummary != null)) {
+                runCatching {
+                    val contextSnippets = buildString {
+                        bundle.wikiSummary?.let { appendLine("Wiki: ${it.summary}") }
+                        bundle.webHits.take(4).forEachIndexed { idx, h ->
+                            appendLine("${idx + 1}. ${h.title} (${h.domain}): ${h.snippet}")
+                        }
+                    }
+                    if (contextSnippets.isNotBlank()) {
+                        val s = prefs.current()
+                        val aiSummary = withTimeoutOrNull(4_500L) {
+                            aiEngine.generateQuickUtility(
+                                preferredModel = s.preferredModel,
+                                instruction = "Summarize these live search results for the user in 2 concise, spoken sentences in ${s.aiLanguage}. No markdown or emojis.",
+                                prompt = "Query: ${bundle.cleanQuery}\n$contextSnippets",
+                                agentRole = UltronAgentRole.RESEARCH
+                            )
+                        }
+                        if (!aiSummary.isNullOrBlank()) {
+                            finalBundle = bundle.copy(aiVoiceSummary = aiSummary)
+                        }
+                    }
+                }
+            }
+            _searchBundle.value = finalBundle
+            _searchBusy.value = false
+
+            val topUrl = finalBundle.webHits.firstOrNull()?.url
+                ?: finalBundle.videoHits.firstOrNull()?.watchUrl
+                ?: finalBundle.musicHits.firstOrNull()?.uriString.orEmpty()
+            withContext(Dispatchers.IO) {
+                db.searchHistoryDao().insert(
+                    SearchHistoryEntity(
+                        query = finalBundle.cleanQuery,
+                        intentKind = finalBundle.intent.name,
+                        summary = finalBundle.aiVoiceSummary.take(200),
+                        topResultUrl = topUrl
+                    )
+                )
+            }
+            if (speakSummary && finalBundle.aiVoiceSummary.isNotBlank()) {
+                speakIfAllowed(finalBundle.aiVoiceSummary)
+            }
+        }
+    }
+
+    fun playSearchResultAtIndex(index: Int): Boolean {
+        val bundle = _searchBundle.value
+        if (bundle != null) {
+            when (bundle.intent) {
+                SearchIntentType.VIDEO -> {
+                    val v = bundle.videoHits.getOrNull(index) ?: return false
+                    openFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                    mediaManager.playVideoResult(v, bundle.videoHits)
+                    return true
+                }
+                SearchIntentType.MUSIC -> {
+                    val m = bundle.musicHits.getOrNull(index) ?: return false
+                    openFloatingWindow(UltronFloatingWindowType.MEDIA_PLAYER)
+                    playTrack(m, bundle.musicHits)
+                    return true
+                }
+                SearchIntentType.APP -> {
+                    val app = bundle.appHits.getOrNull(index)
+                    if (app != null) {
+                        appLauncher.launchPackage(app.packageName)
+                        return true
+                    }
+                }
+                SearchIntentType.FILE -> {
+                    val file = bundle.fileHits.getOrNull(index)
+                    if (file != null) {
+                        selectManagedFile(file)
+                        navigateUltronScreen("file_manager")
+                        return true
+                    }
+                }
+                else -> Unit
+            }
+            bundle.videoHits.getOrNull(index)?.let { v ->
+                openFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+                mediaManager.playVideoResult(v, bundle.videoHits)
+                return true
+            }
+            bundle.webHits.getOrNull(index)?.let { w ->
+                openInInternalBrowser(w.url)
+                return true
+            }
+        }
+        val vid = _videoSearchResults.value.getOrNull(index)
+        if (vid != null) {
+            openFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
+            mediaManager.playVideoResult(vid, _videoSearchResults.value)
+            return true
+        }
+        val song = _onlineMusicResults.value.getOrNull(index) ?: _localMediaTracks.value.getOrNull(index)
+        if (song != null) {
+            openFloatingWindow(UltronFloatingWindowType.MEDIA_PLAYER)
+            playTrack(song, _onlineMusicResults.value.ifEmpty { _localMediaTracks.value })
+            return true
+        }
+        return false
+    }
+
+    // ---- Internal Multi-Tab Web Browser ----
+
+    fun openInInternalBrowser(urlOrQuery: String) {
+        val url = BrowserUrlHelper.normalizeInputToUrl(urlOrQuery)
+        openFloatingWindow(UltronFloatingWindowType.WEB_BROWSER)
+        val activeId = _activeBrowserTabId.value
+        val existingTab = _browserTabs.value.firstOrNull { it.id == activeId }
+        if (existingTab == null) {
+            addBrowserTab(url)
+        } else {
+            _browserTabs.value = _browserTabs.value.map {
+                if (it.id == activeId) it.copy(url = url, isLoading = true) else it
+            }
+            _browserCommands.tryEmit(BrowserWebCommand.LoadUrl(activeId, url))
+        }
+    }
+
+    fun addBrowserTab(initialUrl: String = "https://duckduckgo.com") {
+        val tab = BrowserTabState(title = "New Tab", url = BrowserUrlHelper.normalizeInputToUrl(initialUrl), isLoading = true)
+        _browserTabs.value = _browserTabs.value + tab
+        _activeBrowserTabId.value = tab.id
+        openFloatingWindow(UltronFloatingWindowType.WEB_BROWSER)
+        _browserCommands.tryEmit(BrowserWebCommand.LoadUrl(tab.id, tab.url))
+    }
+
+    fun selectBrowserTab(tabId: String) {
+        if (_browserTabs.value.any { it.id == tabId }) {
+            _activeBrowserTabId.value = tabId
+        }
+    }
+
+    fun closeBrowserTab(tabId: String) {
+        val remaining = _browserTabs.value.filterNot { it.id == tabId }
+        if (remaining.isEmpty()) {
+            val fresh = BrowserTabState(title = "DuckDuckGo", url = "https://duckduckgo.com")
+            _browserTabs.value = listOf(fresh)
+            _activeBrowserTabId.value = fresh.id
+        } else {
+            _browserTabs.value = remaining
+            if (_activeBrowserTabId.value == tabId) {
+                _activeBrowserTabId.value = remaining.last().id
+            }
+        }
+    }
+
+    fun updateBrowserTabMeta(
+        tabId: String,
+        title: String? = null,
+        url: String? = null,
+        isLoading: Boolean? = null,
+        progress: Int? = null,
+        canGoBack: Boolean? = null,
+        canGoForward: Boolean? = null
+    ) {
+        _browserTabs.value = _browserTabs.value.map { tab ->
+            if (tab.id != tabId) tab
+            else tab.copy(
+                title = title?.takeIf { it.isNotBlank() } ?: tab.title,
+                url = url?.takeIf { it.isNotBlank() } ?: tab.url,
+                isLoading = isLoading ?: tab.isLoading,
+                progress = progress ?: tab.progress,
+                canGoBack = canGoBack ?: tab.canGoBack,
+                canGoForward = canGoForward ?: tab.canGoForward
+            )
+        }
+    }
+
+    fun sendBrowserCommand(command: BrowserWebCommand) {
+        _browserCommands.tryEmit(command)
+    }
+
+    fun recordBrowserVisit(title: String, url: String) {
+        if (url.isBlank() || url == "about:blank") return
+        viewModelScope.launch(Dispatchers.IO) {
+            db.browserDao().insertHistory(
+                BrowserHistoryEntity(title = title.ifBlank { url }, url = url)
+            )
+        }
+    }
+
+    fun toggleBookmarkCurrentPage() {
+        val tab = _browserTabs.value.firstOrNull { it.id == _activeBrowserTabId.value } ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = browserBookmarks.value.firstOrNull { it.url == tab.url }
+            if (existing != null) {
+                db.browserDao().deleteBookmark(existing)
+                showBanner("Removed bookmark.")
+            } else {
+                db.browserDao().insertBookmark(BrowserBookmarkEntity(title = tab.title.ifBlank { tab.url }, url = tab.url))
+                showBanner("Bookmarked ${tab.title}.")
+            }
+        }
+    }
+
+    fun clearBrowserHistory() {
+        viewModelScope.launch(Dispatchers.IO) { db.browserDao().clearHistory() }
+        showBanner("Browser history cleared.")
+    }
+
+    fun clearSearchHistory() {
+        viewModelScope.launch(Dispatchers.IO) { db.searchHistoryDao().clearAll() }
+        showBanner("Search history cleared.")
+    }
+
+    fun startBrowserDownload(
+        url: String,
+        userAgent: String,
+        contentDisposition: String,
+        mimeType: String
+    ) {
+        runCatching {
+            val filename = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            val request = DownloadManager.Request(Uri.parse(url)).apply {
+                if (userAgent.isNotBlank()) addRequestHeader("User-Agent", userAgent)
+                setTitle(filename)
+                setDescription("Downloaded via ULTRON Browser")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
+            }
+            val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            dm.enqueue(request)
+            showBanner("Downloading $filename...")
+        }.onFailure {
+            showBanner("Download unavailable: ${it.localizedMessage}")
+        }
+    }
+
     override fun onCleared() {
         deviceController.stopSensors()
         voiceEngine.release()
+        mediaManager.release()
         if (powerReceiverRegistered) {
             runCatching { appContext.unregisterReceiver(powerReceiver) }
         }

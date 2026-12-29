@@ -1,0 +1,476 @@
+package com.example.engine
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.ContextCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.example.data.local.MediaTrackEntity
+import com.example.service.UltronMediaPlaybackService
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+data class AudioPlaybackUiState(
+    val currentTrack: MediaTrackEntity? = null,
+    val queue: List<MediaTrackEntity> = emptyList(),
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val volume: Float = 1f,
+    val errorMessage: String? = null
+)
+
+data class VideoPlaybackUiState(
+    val currentVideo: VideoSearchResult? = null,
+    val localVideoTrack: MediaTrackEntity? = null,
+    val videoQueue: List<VideoSearchResult> = emptyList(),
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val useWebEmbed: Boolean = false,
+    val embedOrWatchUrl: String = "",
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val volume: Float = 1f,
+    val errorMessage: String? = null
+)
+
+class UltronMediaPlayerManager(
+    private val context: Context,
+    private val onTrackProgressed: (trackId: String, positionMs: Long) -> Unit = { _, _ -> }
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var audioPlayer: Player? = null
+    private var videoExoPlayer: ExoPlayer? = null
+    private var tickerJob: Job? = null
+
+    private val _audioState = MutableStateFlow(AudioPlaybackUiState())
+    val audioState: StateFlow<AudioPlaybackUiState> = _audioState.asStateFlow()
+
+    private val _videoState = MutableStateFlow(VideoPlaybackUiState())
+    val videoState: StateFlow<VideoPlaybackUiState> = _videoState.asStateFlow()
+
+    private val audioListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _audioState.value = _audioState.value.copy(isPlaying = isPlaying)
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            _audioState.value = _audioState.value.copy(
+                isBuffering = playbackState == Player.STATE_BUFFERING
+            )
+            if (playbackState == Player.STATE_READY) {
+                syncAudioTimeline()
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val idx = audioPlayer?.currentMediaItemIndex ?: -1
+            val queue = _audioState.value.queue
+            if (idx in queue.indices) {
+                _audioState.value = _audioState.value.copy(currentTrack = queue[idx], errorMessage = null)
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            _audioState.value = _audioState.value.copy(
+                isPlaying = false,
+                isBuffering = false,
+                errorMessage = "Audio playback error: ${error.errorCodeName}"
+            )
+        }
+    }
+
+    private val videoListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _videoState.value = _videoState.value.copy(isPlaying = isPlaying)
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            _videoState.value = _videoState.value.copy(
+                isBuffering = playbackState == Player.STATE_BUFFERING
+            )
+            if (playbackState == Player.STATE_READY) {
+                syncVideoTimeline()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            _videoState.value = _videoState.value.copy(
+                isPlaying = false,
+                isBuffering = false,
+                errorMessage = "Video format/network error (${error.errorCodeName})"
+            )
+        }
+    }
+
+    fun initialize() {
+        connectAudioSessionController()
+        startProgressTicker()
+    }
+
+    private fun connectAudioSessionController() {
+        if (controllerFuture != null) return
+        runCatching {
+            val token = SessionToken(context, ComponentName(context, UltronMediaPlaybackService::class.java))
+            val future = MediaController.Builder(context, token).buildAsync()
+            controllerFuture = future
+            future.addListener(
+                {
+                    runCatching {
+                        val controller = future.get()
+                        audioPlayer?.removeListener(audioListener)
+                        audioPlayer = controller
+                        controller.addListener(audioListener)
+                    }.onFailure {
+                        ensureFallbackAudioPlayer()
+                    }
+                },
+                ContextCompat.getMainExecutor(context)
+            )
+        }.onFailure {
+            ensureFallbackAudioPlayer()
+        }
+    }
+
+    private fun ensureFallbackAudioPlayer(): Player {
+        audioPlayer?.let { return it }
+        val attrs = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+        val exo = ExoPlayer.Builder(context)
+            .setAudioAttributes(attrs, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+        exo.addListener(audioListener)
+        audioPlayer = exo
+        return exo
+    }
+
+    fun getOrCreateVideoPlayer(): ExoPlayer {
+        videoExoPlayer?.let { return it }
+        val attrs = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+        val exo = ExoPlayer.Builder(context)
+            .setAudioAttributes(attrs, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+        exo.addListener(videoListener)
+        videoExoPlayer = exo
+        return exo
+    }
+
+    fun playAudioTrack(track: MediaTrackEntity, queue: List<MediaTrackEntity> = listOf(track)) {
+        mainHandler.post {
+            val player = audioPlayer ?: ensureFallbackAudioPlayer()
+            val normalizedQueue = if (queue.any { it.id == track.id }) queue else listOf(track) + queue
+            val startIndex = normalizedQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+            val mediaItems = normalizedQueue.map { toMediaItem(it) }
+
+            _audioState.value = _audioState.value.copy(
+                currentTrack = track,
+                queue = normalizedQueue,
+                errorMessage = null
+            )
+
+            player.setMediaItems(mediaItems, startIndex, track.lastPositionMs.coerceAtLeast(0L))
+            player.prepare()
+            player.play()
+        }
+    }
+
+    fun toggleAudioPlayPause() {
+        mainHandler.post {
+            val player = audioPlayer ?: return@post
+            if (player.isPlaying) player.pause() else player.play()
+        }
+    }
+
+    fun pauseAudio() {
+        mainHandler.post { audioPlayer?.pause() }
+    }
+
+    fun resumeAudio() {
+        mainHandler.post { audioPlayer?.play() }
+    }
+
+    fun stopAudio() {
+        mainHandler.post {
+            audioPlayer?.stop()
+            _audioState.value = _audioState.value.copy(isPlaying = false, positionMs = 0L)
+        }
+    }
+
+    fun nextAudioTrack(): Boolean {
+        val player = audioPlayer ?: return false
+        return if (player.hasNextMediaItem()) {
+            mainHandler.post { player.seekToNextMediaItem() }
+            true
+        } else false
+    }
+
+    fun previousAudioTrack(): Boolean {
+        val player = audioPlayer ?: return false
+        return if (player.hasPreviousMediaItem()) {
+            mainHandler.post { player.seekToPreviousMediaItem() }
+            true
+        } else false
+    }
+
+    fun seekAudioTo(positionMs: Long) {
+        mainHandler.post {
+            audioPlayer?.seekTo(positionMs.coerceAtLeast(0L))
+            syncAudioTimeline()
+        }
+    }
+
+    fun setAudioVolume(volume: Float) {
+        val v = volume.coerceIn(0f, 1f)
+        mainHandler.post {
+            audioPlayer?.volume = v
+            _audioState.value = _audioState.value.copy(volume = v)
+        }
+    }
+
+    fun playVideoResult(
+        video: VideoSearchResult,
+        queue: List<VideoSearchResult> = _videoState.value.videoQueue
+    ) {
+        mainHandler.post {
+            val resolvedQueue = if (queue.any { it.id == video.id }) queue else listOf(video) + queue
+            if (video.isYouTube) {
+                // Pause native ExoPlayer so WebView embed holds focus cleanly without double audio
+                videoExoPlayer?.pause()
+                _videoState.value = _videoState.value.copy(
+                    currentVideo = video,
+                    localVideoTrack = null,
+                    videoQueue = resolvedQueue,
+                    useWebEmbed = true,
+                    embedOrWatchUrl = video.streamOrEmbedUrl,
+                    isPlaying = true,
+                    isBuffering = false,
+                    errorMessage = null
+                )
+            } else {
+                val player = getOrCreateVideoPlayer()
+                val item = MediaItem.Builder()
+                    .setMediaId(video.id)
+                    .setUri(Uri.parse(video.streamOrEmbedUrl))
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(video.title)
+                            .setArtist(video.channel)
+                            .build()
+                    )
+                    .build()
+                _videoState.value = _videoState.value.copy(
+                    currentVideo = video,
+                    localVideoTrack = null,
+                    videoQueue = resolvedQueue,
+                    useWebEmbed = false,
+                    embedOrWatchUrl = "",
+                    errorMessage = null
+                )
+                player.setMediaItem(item)
+                player.prepare()
+                player.play()
+            }
+        }
+    }
+
+    fun playLocalVideoTrack(track: MediaTrackEntity) {
+        mainHandler.post {
+            val player = getOrCreateVideoPlayer()
+            val item = toMediaItem(track)
+            _videoState.value = _videoState.value.copy(
+                currentVideo = VideoSearchResult(
+                    id = track.id,
+                    title = track.title,
+                    channel = track.artist,
+                    durationLabel = "Local",
+                    thumbnailUrl = track.artworkUrl,
+                    streamOrEmbedUrl = track.uriString,
+                    watchUrl = track.uriString,
+                    isYouTube = false
+                ),
+                localVideoTrack = track,
+                useWebEmbed = false,
+                embedOrWatchUrl = "",
+                errorMessage = null
+            )
+            player.setMediaItem(item, track.lastPositionMs.coerceAtLeast(0L))
+            player.prepare()
+            player.play()
+        }
+    }
+
+    fun switchVideoToWatchFallback() {
+        val cur = _videoState.value.currentVideo ?: return
+        if (cur.isYouTube) {
+            _videoState.value = _videoState.value.copy(
+                useWebEmbed = true,
+                embedOrWatchUrl = cur.watchUrl,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun toggleVideoPlayPause() {
+        mainHandler.post {
+            val st = _videoState.value
+            if (st.useWebEmbed) {
+                _videoState.value = st.copy(isPlaying = !st.isPlaying)
+            } else {
+                val p = videoExoPlayer ?: return@post
+                if (p.isPlaying) p.pause() else p.play()
+            }
+        }
+    }
+
+    fun pauseVideo() {
+        mainHandler.post {
+            if (_videoState.value.useWebEmbed) {
+                _videoState.value = _videoState.value.copy(isPlaying = false)
+            } else {
+                videoExoPlayer?.pause()
+            }
+        }
+    }
+
+    fun playNextVideo(): Boolean {
+        val q = _videoState.value.videoQueue
+        val cur = _videoState.value.currentVideo ?: return false
+        val idx = q.indexOfFirst { it.id == cur.id }
+        return if (idx in q.indices && idx + 1 < q.size) {
+            playVideoResult(q[idx + 1], q)
+            true
+        } else false
+    }
+
+    fun seekVideoTo(positionMs: Long) {
+        mainHandler.post {
+            videoExoPlayer?.seekTo(positionMs.coerceAtLeast(0L))
+            syncVideoTimeline()
+        }
+    }
+
+    fun setVideoVolume(volume: Float) {
+        val v = volume.coerceIn(0f, 1f)
+        mainHandler.post {
+            videoExoPlayer?.volume = v
+            _videoState.value = _videoState.value.copy(volume = v)
+        }
+    }
+
+    fun stopVideo() {
+        mainHandler.post {
+            saveCurrentVideoPosition()
+            videoExoPlayer?.stop()
+            _videoState.value = VideoPlaybackUiState(videoQueue = _videoState.value.videoQueue)
+        }
+    }
+
+    private fun toMediaItem(track: MediaTrackEntity): MediaItem {
+        val meta = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album)
+            .apply {
+                if (track.artworkUrl.isNotBlank()) {
+                    setArtworkUri(Uri.parse(track.artworkUrl))
+                }
+            }
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(Uri.parse(track.uriString))
+            .setMediaMetadata(meta)
+            .build()
+    }
+
+    private fun startProgressTicker() {
+        tickerJob?.cancel()
+        tickerJob = scope.launch {
+            var tick = 0
+            while (true) {
+                delay(500L)
+                syncAudioTimeline()
+                syncVideoTimeline()
+                tick++
+                if (tick % 6 == 0) {
+                    _audioState.value.currentTrack?.let { t ->
+                        val pos = _audioState.value.positionMs
+                        if (pos > 0) onTrackProgressed(t.id, pos)
+                    }
+                    saveCurrentVideoPosition()
+                }
+            }
+        }
+    }
+
+    private fun syncAudioTimeline() {
+        val p = audioPlayer ?: return
+        val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: _audioState.value.currentTrack?.durationMs ?: 0L
+        _audioState.value = _audioState.value.copy(
+            positionMs = p.currentPosition.coerceAtLeast(0L),
+            durationMs = dur,
+            isPlaying = p.isPlaying
+        )
+    }
+
+    private fun syncVideoTimeline() {
+        val p = videoExoPlayer ?: return
+        if (_videoState.value.useWebEmbed) return
+        val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L
+        _videoState.value = _videoState.value.copy(
+            positionMs = p.currentPosition.coerceAtLeast(0L),
+            durationMs = dur,
+            isPlaying = p.isPlaying
+        )
+    }
+
+    private fun saveCurrentVideoPosition() {
+        val local = _videoState.value.localVideoTrack ?: return
+        val pos = videoExoPlayer?.currentPosition ?: return
+        if (pos > 0L) onTrackProgressed(local.id, pos)
+    }
+
+    fun release() {
+        tickerJob?.cancel()
+        saveCurrentVideoPosition()
+        audioPlayer?.removeListener(audioListener)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        if (audioPlayer is ExoPlayer) {
+            (audioPlayer as ExoPlayer).release()
+        }
+        audioPlayer = null
+        videoExoPlayer?.removeListener(videoListener)
+        videoExoPlayer?.release()
+        videoExoPlayer = null
+    }
+}

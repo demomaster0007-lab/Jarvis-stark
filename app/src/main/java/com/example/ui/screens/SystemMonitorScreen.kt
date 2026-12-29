@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,121 +56,155 @@ fun SystemMonitorScreen(viewModel: JarvisViewModel) {
     val storageUsedFraction = if (t.storageTotalGb > 0) ((t.storageTotalGb - t.storageAvailableGb) / t.storageTotalGb).toFloat() else 0f
     val nowStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text("SYSTEM MONITOR", style = MaterialTheme.typography.headlineLarge, color = JarvisArcWhite)
-                Text(nowStr, style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
-            }
-            StatusPill(
-                label = if (t.isOnline) "ONLINE" else "OFFLINE",
-                color = if (t.isOnline) JarvisEmerald else JarvisCoral
-            )
-        }
+        val wideLandscape = maxWidth >= 600.dp
 
-        // Live Circular Gauges
-        HudGlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceAround
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                TelemetryGauge(
-                    label = "Battery",
-                    valueText = if (t.batteryPercent >= 0) "${t.batteryPercent}%" else "--",
-                    fraction = batteryFraction,
-                    accentColor = when {
-                        t.isCharging -> JarvisEmerald
-                        t.batteryPercent < 20 -> JarvisCoral
-                        else -> JarvisCyan
-                    }
-                )
-                TelemetryGauge(
-                    label = "RAM Used",
-                    valueText = "${(ramUsedFraction * 100).toInt()}%",
-                    fraction = ramUsedFraction,
-                    accentColor = if (ramUsedFraction > 0.85f) JarvisAmber else JarvisIce
-                )
-                TelemetryGauge(
-                    label = "Storage",
-                    valueText = "${(storageUsedFraction * 100).toInt()}%",
-                    fraction = storageUsedFraction,
-                    accentColor = if (storageUsedFraction > 0.9f) JarvisCoral else JarvisCyan
+                Column {
+                    Text("SYSTEM MONITOR", style = MaterialTheme.typography.headlineLarge, color = JarvisArcWhite)
+                    Text(nowStr, style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
+                }
+                StatusPill(
+                    label = if (t.isOnline) "ONLINE" else "OFFLINE",
+                    color = if (t.isOnline) JarvisEmerald else JarvisCoral
                 )
             }
-        }
 
-        SectionHeaderText("AI & Core Services")
-        HudGlassCard(modifier = Modifier.fillMaxWidth()) {
-            MetricRow("AI Core Model", settings.preferredModel, JarvisCyan)
-            MetricRow("Gemini Link", geminiStatus, if (geminiStatus.startsWith("Online") || geminiStatus.startsWith("Ready")) JarvisEmerald else JarvisAmber)
-            MetricRow("Voice Engine (TTS)", if (ttsReady) "Initialized" else "Starting...", if (ttsReady) JarvisEmerald else JarvisAmber)
-            MetricRow("Wake Service", if (wakeRunning) "Active (Foreground)" else "Standby / Off", if (wakeRunning) JarvisEmerald else JarvisTextMuted)
-            MetricRow("Notification Shield", if (t.hasNotificationListener) "Authorized" else "Not Enabled", if (t.hasNotificationListener) JarvisEmerald else JarvisAmber)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clickable { viewModel.refreshTelemetry() }
-                        .testTag("refresh_telemetry_btn"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = JarvisCyan.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, JarvisBorderBright)
+            // Live Circular Gauges
+            HudGlassCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceAround
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("REFRESH METRICS", style = MaterialTheme.typography.labelMedium, color = JarvisArcWhite)
-                    }
+                    TelemetryGauge(
+                        label = "Battery",
+                        valueText = if (t.batteryPercent >= 0) "${t.batteryPercent}%" else "--",
+                        fraction = batteryFraction,
+                        accentColor = when {
+                            t.isCharging -> JarvisEmerald
+                            t.batteryPercent < 20 -> JarvisCoral
+                            else -> JarvisCyan
+                        }
+                    )
+                    TelemetryGauge(
+                        label = "RAM Used",
+                        valueText = "${(ramUsedFraction * 100).toInt()}%",
+                        fraction = ramUsedFraction,
+                        accentColor = if (ramUsedFraction > 0.85f) JarvisAmber else JarvisIce
+                    )
+                    TelemetryGauge(
+                        label = "Storage",
+                        valueText = "${(storageUsedFraction * 100).toInt()}%",
+                        fraction = storageUsedFraction,
+                        accentColor = if (storageUsedFraction > 0.9f) JarvisCoral else JarvisCyan
+                    )
                 }
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clickable { viewModel.testGeminiConnection() }
-                        .testTag("ping_gemini_btn"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = JarvisEmerald.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, JarvisEmerald.copy(alpha = 0.6f))
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("TEST GEMINI", style = MaterialTheme.typography.labelMedium, color = JarvisEmerald)
+            }
+
+            @Composable
+            fun AiServicesCard(modifier: Modifier = Modifier) {
+                Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeaderText("AI & Core Services")
+                    HudGlassCard(modifier = Modifier.fillMaxWidth()) {
+                        MetricRow("AI Core Model", settings.preferredModel, JarvisCyan)
+                        MetricRow("Gemini Link", geminiStatus, if (geminiStatus.startsWith("Online") || geminiStatus.startsWith("Ready")) JarvisEmerald else JarvisAmber)
+                        MetricRow("Voice Engine (TTS)", if (ttsReady) "Initialized" else "Starting...", if (ttsReady) JarvisEmerald else JarvisAmber)
+                        MetricRow("Wake Service", if (wakeRunning) "Active (Foreground)" else "Standby / Off", if (wakeRunning) JarvisEmerald else JarvisTextMuted)
+                        MetricRow("Notification Shield", if (t.hasNotificationListener) "Authorized" else "Not Enabled", if (t.hasNotificationListener) JarvisEmerald else JarvisAmber)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable { viewModel.refreshTelemetry() }
+                                    .testTag("refresh_telemetry_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = JarvisCyan.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, JarvisBorderBright)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("REFRESH METRICS", style = MaterialTheme.typography.labelMedium, color = JarvisArcWhite)
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable { viewModel.testGeminiConnection() }
+                                    .testTag("ping_gemini_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = JarvisEmerald.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, JarvisEmerald.copy(alpha = 0.6f))
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("TEST GEMINI", style = MaterialTheme.typography.labelMedium, color = JarvisEmerald)
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        SectionHeaderText("Hardware & Telemetry")
-        HudGlassCard(modifier = Modifier.fillMaxWidth()) {
-            MetricRow("Device Model", t.deviceModel)
-            MetricRow("OS Version", t.androidVersion)
-            MetricRow("Power Source", "${t.chargingSource} • ${t.batteryHealth}", if (t.isCharging) JarvisEmerald else JarvisArcWhite)
-            MetricRow("Battery Temp / Volt", "${t.batteryTempC}°C  •  ${t.batteryVoltageMv} mV")
-            MetricRow("Free Storage", "%.1f / %.1f GB".format(t.storageAvailableGb, t.storageTotalGb))
-            MetricRow("Available RAM", "%.1f / %.1f GB".format(t.ramAvailableGb, t.ramTotalGb))
-            MetricRow("Network", "${t.networkType} • Wi-Fi ${if (t.wifiEnabled) "ON" else "OFF"}")
-            MetricRow("Bluetooth", if (t.bluetoothEnabled) "Enabled" else "Off")
-            MetricRow("Orientation", "${t.orientationLabel} (${t.pitchDegrees}°, ${t.rollDegrees}°)")
-            MetricRow("Coarse Location", t.locationSummary)
-        }
+            @Composable
+            fun HardwareCard(modifier: Modifier = Modifier) {
+                Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeaderText("Hardware & Telemetry")
+                    HudGlassCard(modifier = Modifier.fillMaxWidth()) {
+                        MetricRow("Device Model", t.deviceModel)
+                        MetricRow("OS Version", t.androidVersion)
+                        MetricRow("Power Source", "${t.chargingSource} • ${t.batteryHealth}", if (t.isCharging) JarvisEmerald else JarvisArcWhite)
+                        MetricRow("Battery Temp / Volt", "${t.batteryTempC}°C  •  ${t.batteryVoltageMv} mV")
+                        MetricRow("Free Storage", "%.1f / %.1f GB".format(t.storageAvailableGb, t.storageTotalGb))
+                        MetricRow("Available RAM", "%.1f / %.1f GB".format(t.ramAvailableGb, t.ramTotalGb))
+                        MetricRow("Network", "${t.networkType} • Wi-Fi ${if (t.wifiEnabled) "ON" else "OFF"}")
+                        MetricRow("Bluetooth", if (t.bluetoothEnabled) "Enabled" else "Off")
+                        MetricRow("Orientation", "${t.orientationLabel} (${t.pitchDegrees}°, ${t.rollDegrees}°)")
+                        MetricRow("Coarse Location", t.locationSummary)
+                    }
+                }
+            }
 
-        SectionHeaderText("Permissions Matrix")
-        HudGlassCard(modifier = Modifier.fillMaxWidth()) {
-            MetricRow("Microphone", if (t.hasMicPermission) "GRANTED" else "DENIED", if (t.hasMicPermission) JarvisEmerald else JarvisCoral)
-            MetricRow("Camera", if (t.hasCameraPermission) "GRANTED" else "DENIED", if (t.hasCameraPermission) JarvisEmerald else JarvisCoral)
-            MetricRow("Notifications", if (t.hasNotificationPermission) "GRANTED" else "DENIED", if (t.hasNotificationPermission) JarvisEmerald else JarvisAmber)
-            MetricRow("Location", if (t.hasLocationPermission) "GRANTED" else "DENIED", if (t.hasLocationPermission) JarvisEmerald else JarvisAmber)
-            MetricRow("Write Settings", if (t.canWriteSettings) "GRANTED" else "RESTRICTED", if (t.canWriteSettings) JarvisEmerald else JarvisAmber)
+            @Composable
+            fun PermissionsCard(modifier: Modifier = Modifier) {
+                Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeaderText("Permissions Matrix")
+                    HudGlassCard(modifier = Modifier.fillMaxWidth()) {
+                        MetricRow("Microphone", if (t.hasMicPermission) "GRANTED" else "DENIED", if (t.hasMicPermission) JarvisEmerald else JarvisCoral)
+                        MetricRow("Camera", if (t.hasCameraPermission) "GRANTED" else "DENIED", if (t.hasCameraPermission) JarvisEmerald else JarvisCoral)
+                        MetricRow("Notifications", if (t.hasNotificationPermission) "GRANTED" else "DENIED", if (t.hasNotificationPermission) JarvisEmerald else JarvisAmber)
+                        MetricRow("Location", if (t.hasLocationPermission) "GRANTED" else "DENIED", if (t.hasLocationPermission) JarvisEmerald else JarvisAmber)
+                        MetricRow("Write Settings", if (t.canWriteSettings) "GRANTED" else "RESTRICTED", if (t.canWriteSettings) JarvisEmerald else JarvisAmber)
+                    }
+                }
+            }
+
+            if (wideLandscape) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AiServicesCard(Modifier.weight(1f))
+                    PermissionsCard(Modifier.weight(1f))
+                }
+                HardwareCard(Modifier.fillMaxWidth())
+            } else {
+                AiServicesCard(Modifier.fillMaxWidth())
+                HardwareCard(Modifier.fillMaxWidth())
+                PermissionsCard(Modifier.fillMaxWidth())
+            }
+            Spacer(Modifier.height(14.dp))
         }
-        Spacer(Modifier.height(16.dp))
     }
 }

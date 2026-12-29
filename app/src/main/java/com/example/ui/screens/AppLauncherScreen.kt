@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,8 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,7 +53,6 @@ import com.example.ui.theme.JarvisGlass
 import com.example.ui.theme.JarvisIce
 import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTextPrimary
-import com.example.ui.theme.JarvisTextSecondary
 import com.example.viewmodel.JarvisViewModel
 
 @Composable
@@ -71,152 +72,163 @@ fun AppLauncherScreen(
         }
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 12.dp)
     ) {
-        HudSubScreenHeader(
-            title = "App Launcher",
-            subtitle = "${apps.size} launchable apps discovered",
-            onBack = onBack,
-            trailing = {
-                IconButton(onClick = { viewModel.loadInstalledApps() }) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh apps", tint = JarvisCyan)
-                }
-            }
-        )
-
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            leadingIcon = { Icon(Icons.Default.Search, null, tint = JarvisCyan) },
-            placeholder = { Text("Search apps, web, or YouTube...", color = JarvisTextMuted) },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp)
-                .testTag("app_search_input"),
-            shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = JarvisCyan,
-                unfocusedBorderColor = JarvisBorderSubtle,
-                focusedContainerColor = JarvisGlass,
-                unfocusedContainerColor = JarvisGlass,
-                focusedTextColor = JarvisArcWhite,
-                unfocusedTextColor = JarvisTextPrimary
-            )
-        )
-
-        if (query.isNotBlank()) {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    modifier = Modifier.weight(1f).height(44.dp).clickable { viewModel.appLauncher.searchWeb(query) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = JarvisCyan.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, JarvisBorderBright)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("WEB SEARCH", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
-                    }
-                }
-                Surface(
-                    modifier = Modifier.weight(1f).height(44.dp).clickable { viewModel.appLauncher.searchYouTube(query) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = JarvisGlass,
-                    border = BorderStroke(1.dp, JarvisBorderSubtle)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("YOUTUBE", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
-                    }
-                }
-                Surface(
-                    modifier = Modifier.weight(1f).height(44.dp).clickable { viewModel.appLauncher.searchImages(query) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = JarvisGlass,
-                    border = BorderStroke(1.dp, JarvisBorderSubtle)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("IMAGES", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
-                    }
-                }
-            }
+        val cols = when {
+            maxWidth >= 800.dp -> 3
+            maxWidth >= 600.dp -> 2
+            else -> 1
         }
+        val compactHeight = maxHeight < 520.dp
 
-        if (frequent.isNotEmpty() && query.isBlank()) {
-            Spacer(Modifier.height(10.dp))
-            SectionHeaderText("Frequently Launched", Modifier.padding(horizontal = 4.dp))
-            Spacer(Modifier.height(6.dp))
-            Row(
+        Column(modifier = Modifier.fillMaxSize()) {
+            HudSubScreenHeader(
+                title = "App Launcher",
+                subtitle = "${apps.size} launchable apps discovered",
+                onBack = onBack,
+                trailing = {
+                    IconButton(onClick = { viewModel.loadInstalledApps() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh apps", tint = JarvisCyan)
+                    }
+                }
+            )
+
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                leadingIcon = { Icon(Icons.Default.Search, null, tint = JarvisCyan) },
+                placeholder = { Text("Search apps, web, or YouTube...", color = JarvisTextMuted) },
+                singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                frequent.forEach { entry ->
+                    .padding(horizontal = 4.dp)
+                    .testTag("app_search_input"),
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = JarvisCyan,
+                    unfocusedBorderColor = JarvisBorderSubtle,
+                    focusedContainerColor = JarvisGlass,
+                    unfocusedContainerColor = JarvisGlass,
+                    focusedTextColor = JarvisArcWhite,
+                    unfocusedTextColor = JarvisTextPrimary
+                )
+            )
+
+            if (query.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Surface(
-                        modifier = Modifier
-                            .height(42.dp)
-                            .clickable {
-                                viewModel.launchApp(InstalledAppInfo(entry.packageName, entry.appLabel))
-                            },
+                        modifier = Modifier.weight(1f).height(48.dp).clickable { viewModel.appLauncher.searchWeb(query) },
                         shape = RoundedCornerShape(10.dp),
-                        color = JarvisEmerald.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, JarvisEmerald.copy(alpha = 0.45f))
+                        color = JarvisCyan.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, JarvisBorderBright)
                     ) {
-                        Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                            Text("${entry.appLabel} (${entry.launchCount})", style = MaterialTheme.typography.labelMedium, color = JarvisArcWhite)
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("WEB SEARCH", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f).height(48.dp).clickable { viewModel.appLauncher.searchYouTube(query) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = JarvisGlass,
+                        border = BorderStroke(1.dp, JarvisBorderSubtle)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("YOUTUBE", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f).height(48.dp).clickable { viewModel.appLauncher.searchImages(query) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = JarvisGlass,
+                        border = BorderStroke(1.dp, JarvisBorderSubtle)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("IMAGES", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
                         }
                     }
                 }
             }
-        }
 
-        Spacer(Modifier.height(10.dp))
-        SectionHeaderText("Installed Applications", Modifier.padding(horizontal = 4.dp))
-        Spacer(Modifier.height(6.dp))
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
-        ) {
-            items(filtered, key = { it.packageName }) { app ->
-                Surface(
+            if (frequent.isNotEmpty() && query.isBlank()) {
+                Spacer(Modifier.height(if (compactHeight) 6.dp else 10.dp))
+                SectionHeaderText("Frequently Launched", Modifier.padding(horizontal = 4.dp))
+                Spacer(Modifier.height(4.dp))
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { viewModel.launchApp(app) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = JarvisGlass,
-                    border = BorderStroke(1.dp, JarvisBorderSubtle)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = app.label,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = JarvisArcWhite,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = app.packageName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = JarvisTextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    frequent.forEach { entry ->
+                        Surface(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clickable {
+                                    viewModel.launchApp(InstalledAppInfo(entry.packageName, entry.appLabel))
+                                },
+                            shape = RoundedCornerShape(10.dp),
+                            color = JarvisEmerald.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, JarvisEmerald.copy(alpha = 0.45f))
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                Text("${entry.appLabel} (${entry.launchCount})", style = MaterialTheme.typography.labelMedium, color = JarvisArcWhite)
+                            }
                         }
-                        Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = "Launch ${app.label}", tint = JarvisCyan)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(if (compactHeight) 6.dp else 10.dp))
+            SectionHeaderText("Installed Applications", Modifier.padding(horizontal = 4.dp))
+            Spacer(Modifier.height(4.dp))
+
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(cols),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+            ) {
+                gridItems(filtered, key = { it.packageName }) { app ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.launchApp(app) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = JarvisGlass,
+                        border = BorderStroke(1.dp, JarvisBorderSubtle)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = app.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = JarvisArcWhite,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = app.packageName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = JarvisTextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = "Launch ${app.label}", tint = JarvisCyan)
+                        }
                     }
                 }
             }

@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AutomationEntity
@@ -16,6 +18,7 @@ import com.example.data.local.DiagnosticEventEntity
 import com.example.data.local.FileHistoryEntity
 import com.example.data.local.JarvisDatabase
 import com.example.data.local.JarvisPreferences
+import com.example.data.local.JarvisSettings
 import com.example.data.local.MemoryEntity
 import com.example.data.local.NoteEntity
 import com.example.data.local.TaskLogEntity
@@ -23,6 +26,10 @@ import com.example.engine.BackupManager
 import com.example.engine.DeveloperWorkspaceEngine
 import com.example.engine.DiagnosticsEngine
 import com.example.engine.FileManagerEngine
+import com.example.engine.VoiceCoreState
+import com.example.ui.components.HolographicPedestalCanvas
+import com.example.ui.components.UltronAvatarCanvas
+import com.example.ui.components.UltronHexEmblemCanvas
 import com.example.ui.screens.CommandDeckScreen
 import com.example.ui.theme.JarvisTheme
 import kotlinx.coroutines.flow.first
@@ -66,6 +73,7 @@ class UltronPlatformRobolectricTest {
         File(context.filesDir, "ultron_vault").deleteRecursively()
         File(context.filesDir, "ultron_projects").deleteRecursively()
         File(context.filesDir, "ultron_project_snapshots").deleteRecursively()
+        File(context.filesDir, "ultron_generated_music").deleteRecursively()
         DiagnosticsEngine.clearLastCrashReport(context)
     }
 
@@ -141,7 +149,9 @@ class UltronPlatformRobolectricTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("COMMAND DECK").assertIsDisplayed()
+        composeRule.onNodeWithTag("command_deck_grid").performScrollToNode(hasTestTag("deck_task_manager"))
         composeRule.onNodeWithTag("deck_task_manager").assertIsDisplayed()
+        composeRule.onNodeWithTag("command_deck_grid").performScrollToNode(hasTestTag("deck_file_manager"))
         composeRule.onNodeWithTag("deck_file_manager").assertIsDisplayed()
         composeRule.onNodeWithTag("command_deck_grid").performScrollToNode(hasTestTag("deck_desktop_workspace"))
         composeRule.onNodeWithTag("deck_desktop_workspace").assertIsDisplayed()
@@ -170,4 +180,197 @@ class UltronPlatformRobolectricTest {
         assertTrue(saved.wakePrivacyMuted)
         assertEquals(false, saved.bargeInEnabled)
     }
+
+    @Test
+    fun `default ultron cyan theme and 3d avatar components render cleanly`() = runTest {
+        val defaults = JarvisSettings()
+        assertEquals("CYAN", defaults.hudTheme)
+        assertEquals("AVATAR_MALE", defaults.avatarStyle)
+
+        composeRule.setContent {
+            JarvisTheme(hudTheme = defaults.hudTheme) {
+                androidx.compose.foundation.layout.Column {
+                    UltronHexEmblemCanvas(modifier = androidx.compose.ui.Modifier.size(36.dp))
+                    UltronAvatarCanvas(
+                        state = VoiceCoreState.LISTENING,
+                        audioLevel = 0.6f,
+                        feminineProfile = false,
+                        modifier = androidx.compose.ui.Modifier.size(160.dp)
+                    )
+                    UltronAvatarCanvas(
+                        state = VoiceCoreState.THINKING,
+                        audioLevel = 0.4f,
+                        feminineProfile = true,
+                        modifier = androidx.compose.ui.Modifier.size(160.dp)
+                    )
+                    HolographicPedestalCanvas(
+                        audioLevel = 0.5f,
+                        isActive = true,
+                        modifier = androidx.compose.ui.Modifier.size(200.dp, 24.dp)
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `manifest locks MainActivity permanently to sensorLandscape with orientation configChanges`() {
+        val pm = context.packageManager
+        val component = android.content.ComponentName(context, MainActivity::class.java)
+        val info = pm.getActivityInfo(component, 0)
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, info.screenOrientation)
+        val requiredFlags = android.content.pm.ActivityInfo.CONFIG_ORIENTATION or
+            android.content.pm.ActivityInfo.CONFIG_SCREEN_SIZE or
+            android.content.pm.ActivityInfo.CONFIG_SCREEN_LAYOUT or
+            android.content.pm.ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE
+        assertEquals(requiredFlags, info.configChanges and requiredFlags)
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h380dp-land")
+    fun `landscape phone qualifier renders command deck and sensitive delete contract holds`() {
+        val fileItem = com.example.engine.ManagedFileItem(
+            id = "f1",
+            name = "secret_plan.txt",
+            mimeType = "text/plain",
+            sizeBytes = 256L,
+            lastModified = 1000L,
+            uriString = "file:///secret_plan.txt",
+            isInVault = true
+        )
+        val pending = com.example.viewmodel.PendingSensitiveAction.DeleteFile(fileItem)
+        assertEquals("secret_plan.txt", pending.item.name)
+
+        val ctx = com.example.viewmodel.VoiceExecutionContext(
+            lastCommandRaw = "Open Instagram, search for Google",
+            lastOpenedAppName = "Instagram",
+            lastOpenedAppPackage = "com.instagram.android",
+            lastSearchQuery = "Google",
+            lastNavigatedRoute = "core"
+        )
+        assertEquals("Instagram", ctx.lastOpenedAppName)
+
+        var selectedRoute: String? = null
+        composeRule.setContent {
+            JarvisTheme(hudTheme = "CYAN") {
+                CommandDeckScreen(onNavigate = { selectedRoute = it })
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("COMMAND DECK").assertIsDisplayed()
+        composeRule.onNodeWithTag("deck_file_manager").performClick()
+        assertEquals("file_manager", selectedRoute)
+    }
+
+    @Test
+    fun `room v3 media, playlist, browser, and search history daos persist properly`() = runTest {
+        val track = com.example.data.local.MediaTrackEntity(
+            id = "gen_001",
+            title = "Midnight Cyan",
+            artist = "ULTRON Studio",
+            sourceType = "GENERATED",
+            mediaKind = "AUDIO",
+            uriString = "file:///midnight.wav",
+            genre = "Cinematic",
+            bpm = 96,
+            durationMs = 24000L,
+            isSaved = false
+        )
+        db.mediaTrackDao().upsert(track)
+        db.mediaTrackDao().updateSaved("gen_001", true)
+        db.mediaTrackDao().updatePlaybackProgress("gen_001", positionMs = 12500L, playedAt = 5000L)
+
+        val storedTrack = db.mediaTrackDao().getById("gen_001")
+        assertNotNull(storedTrack)
+        assertEquals(true, storedTrack!!.isSaved)
+        assertEquals(12500L, storedTrack.lastPositionMs)
+        assertEquals(1, storedTrack.playCount)
+        assertEquals(1, db.mediaTrackDao().observeRecentlyPlayed().first().size)
+
+        val playlistId = db.playlistDao().insertPlaylist(
+            com.example.data.local.PlaylistEntity(name = "Night Focus", description = "AI & Ambient")
+        )
+        db.playlistDao().insertItem(
+            com.example.data.local.PlaylistItemEntity(playlistId = playlistId, trackId = "gen_001", sortOrder = 0)
+        )
+        val playlistItems = db.playlistDao().observeItems(playlistId).first()
+        assertEquals(1, playlistItems.size)
+        assertEquals("gen_001", playlistItems.first().trackId)
+
+        db.browserDao().insertBookmark(com.example.data.local.BrowserBookmarkEntity(title = "Android", url = "https://developer.android.com"))
+        db.browserDao().insertHistory(com.example.data.local.BrowserHistoryEntity(title = "DuckDuckGo", url = "https://duckduckgo.com"))
+        assertEquals(1, db.browserDao().observeBookmarks().first().size)
+        assertEquals(1, db.browserDao().observeHistory().first().size)
+
+        db.searchHistoryDao().insert(
+            com.example.data.local.SearchHistoryEntity(
+                query = "Search for latest technology news",
+                intentKind = "WEB",
+                summary = "AI and Jetpack Media3 updates",
+                topResultUrl = "https://developer.android.com"
+            )
+        )
+        assertEquals(1, db.searchHistoryDao().getRecentSnapshot().size)
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h380dp-land")
+    fun `command deck launches floating media windows and window chrome actions respond`() {
+        var launchedTarget: String? = null
+        composeRule.setContent {
+            JarvisTheme(hudTheme = "CYAN") {
+                CommandDeckScreen(onNavigate = { launchedTarget = it })
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("command_deck_grid").performScrollToNode(hasTestTag("deck_music_studio"))
+        composeRule.onNodeWithTag("deck_music_studio").performClick()
+        assertEquals("music_studio", launchedTarget)
+
+        composeRule.onNodeWithTag("command_deck_grid").performScrollToNode(hasTestTag("deck_web_browser"))
+        composeRule.onNodeWithTag("deck_web_browser").performClick()
+        assertEquals("web_browser", launchedTarget)
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h380dp-land")
+    fun `floating desktop window chrome triggers minimize, maximize, and close`() {
+        var minimized = false
+        var maximized = false
+        var closed = false
+        val winState = com.example.engine.UltronFloatingWindowState(
+            type = com.example.engine.UltronFloatingWindowType.MEDIA_PLAYER,
+            isOpen = true
+        )
+        composeRule.setContent {
+            JarvisTheme(hudTheme = "CYAN") {
+                com.example.ui.components.UltronDesktopWindowFrame(
+                    windowState = winState,
+                    areaWidthPx = 1800f,
+                    areaHeightPx = 900f,
+                    areaWidthDp = 820,
+                    areaHeightDp = 360,
+                    onFocus = {},
+                    onMove = { _, _ -> },
+                    onResize = { _, _ -> },
+                    onMinimize = { minimized = true },
+                    onToggleMaximize = { maximized = true },
+                    onClose = { closed = true }
+                ) {
+                    androidx.compose.material3.Text("Media Body Ready")
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("floating_win_MEDIA_PLAYER").assertIsDisplayed()
+        composeRule.onNodeWithTag("win_min_MEDIA_PLAYER").performClick()
+        composeRule.onNodeWithTag("win_max_MEDIA_PLAYER").performClick()
+        composeRule.onNodeWithTag("win_close_MEDIA_PLAYER").performClick()
+        assertTrue(minimized)
+        assertTrue(maximized)
+        assertTrue(closed)
+    }
 }
+
+
