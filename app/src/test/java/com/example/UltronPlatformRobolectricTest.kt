@@ -185,24 +185,26 @@ class UltronPlatformRobolectricTest {
     fun `default ultron cyan theme and 3d avatar components render cleanly`() = runTest {
         val defaults = JarvisSettings()
         assertEquals("CYAN", defaults.hudTheme)
-        assertEquals("AVATAR_MALE", defaults.avatarStyle)
+        assertEquals("AVATAR_ULTRON_3D", defaults.avatarStyle)
+        assertEquals(false, defaults.autoSnapEnabled)
+        assertEquals(true, defaults.backgroundPlaybackOnMinimize)
+        assertEquals(false, defaults.keepAudioOnClose)
 
         composeRule.setContent {
             JarvisTheme(hudTheme = defaults.hudTheme) {
                 androidx.compose.foundation.layout.Column {
                     UltronHexEmblemCanvas(modifier = androidx.compose.ui.Modifier.size(36.dp))
-                    UltronAvatarCanvas(
-                        state = VoiceCoreState.LISTENING,
-                        audioLevel = 0.6f,
-                        feminineProfile = false,
-                        modifier = androidx.compose.ui.Modifier.size(160.dp)
-                    )
-                    UltronAvatarCanvas(
-                        state = VoiceCoreState.THINKING,
-                        audioLevel = 0.4f,
-                        feminineProfile = true,
-                        modifier = androidx.compose.ui.Modifier.size(160.dp)
-                    )
+                    listOf("AVATAR_ULTRON_3D", "AVATAR_ANDROID", "AVATAR_HOLO", "AVATAR_MALE", "AVATAR_FEMALE").forEach { style ->
+                        UltronAvatarCanvas(
+                            state = VoiceCoreState.LISTENING,
+                            audioLevel = 0.6f,
+                            feminineProfile = style == "AVATAR_FEMALE",
+                            avatarStyle = style,
+                            eyeColorId = "CRIMSON",
+                            avatarScale = 0.95f,
+                            modifier = androidx.compose.ui.Modifier.size(120.dp)
+                        )
+                    }
                     HolographicPedestalCanvas(
                         audioLevel = 0.5f,
                         isActive = true,
@@ -398,4 +400,117 @@ class UltronPlatformRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("15", substring = true).assertIsDisplayed()
     }
+
+    @Test
+    fun `plugin registry persists toggle state and update inspector reports real version`() {
+        val registry = com.example.engine.UltronPluginRegistry(context)
+        val initial = registry.listPlugins()
+        assertTrue(initial.size >= 6)
+        registry.setPluginEnabled("web_intel", false)
+        assertEquals(false, registry.isPluginEnabled("web_intel"))
+        registry.setPluginEnabled("web_intel", true)
+        assertEquals(true, registry.isPluginEnabled("web_intel"))
+
+        val updateInfo = com.example.engine.UltronUpdateInspector.getInfo(context)
+        assertTrue(updateInfo.versionName.isNotBlank())
+        assertTrue(updateInfo.roomSchemaVersion == 3)
+        assertTrue(updateInfo.updatePolicyNote.contains("prohibits silent"))
+    }
+
+    @Test
+    fun `desktop os settings persist avatar customization and window behavior`() = runTest {
+        prefs.update {
+            it.copy(
+                avatarStyle = "AVATAR_HOLO",
+                avatarEyeColor = "EMERALD",
+                avatarScale = 1.1f,
+                autoSnapEnabled = false,
+                backgroundPlaybackOnMinimize = false,
+                keepAudioOnClose = true,
+                hudTheme = "IRON_GOLD"
+            )
+        }
+        val saved = prefs.current()
+        assertEquals("AVATAR_HOLO", saved.avatarStyle)
+        assertEquals("EMERALD", saved.avatarEyeColor)
+        assertEquals(1.1f, saved.avatarScale, 0.001f)
+        assertEquals(false, saved.autoSnapEnabled)
+        assertEquals(false, saved.backgroundPlaybackOnMinimize)
+        assertEquals(true, saved.keepAudioOnClose)
+        assertEquals("IRON_GOLD", saved.hudTheme)
+    }
+
+    @Test
+    fun `motion accessibility preferences persist cleanly`() = runTest {
+        prefs.update {
+            it.copy(
+                animationIntensity = "CINEMATIC",
+                reducedMotion = true,
+                highContrastMode = true,
+                uiScale = 1.15f,
+                soundEffectsEnabled = true
+            )
+        }
+        val saved = prefs.current()
+        assertEquals("CINEMATIC", saved.animationIntensity)
+        assertTrue(saved.reducedMotion)
+        assertTrue(saved.highContrastMode)
+        assertEquals(1.15f, saved.uiScale, 0.001f)
+        assertTrue(saved.soundEffectsEnabled)
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h380dp-land")
+    fun `brand logo lockup renders across dark light and monochrome variants`() {
+        composeRule.setContent {
+            JarvisTheme(hudTheme = "CYAN") {
+                androidx.compose.foundation.layout.Row {
+                    com.example.ui.components.UltronFullLogo(
+                        subtitle = "Brand Check",
+                        state = com.example.ui.components.UltronLogoState.LISTENING,
+                        variant = com.example.ui.components.UltronLogoVariant.DARK
+                    )
+                    com.example.ui.components.UltronBrandEmblem(
+                        variant = com.example.ui.components.UltronLogoVariant.LIGHT
+                    )
+                    com.example.ui.components.UltronBrandEmblem(
+                        variant = com.example.ui.components.UltronLogoVariant.MONOCHROME
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("ULTRON").assertIsDisplayed()
+        composeRule.onNodeWithText("AI").assertIsDisplayed()
+        composeRule.onNodeWithText("Brand Check").assertIsDisplayed()
+    }
+
+    @Test
+    fun `media manager initialize is lazy and does not start playback service at launch`() {
+        val mgr = com.example.engine.UltronMediaPlayerManager(context)
+        mgr.initialize()
+        val shadowApp = org.robolectric.Shadows.shadowOf(context as android.app.Application)
+        assertEquals(null, shadowApp.nextStartedService)
+        mgr.release()
+    }
+
+    @Test
+    fun `feedback store persists sanitized corrections, respects disable toggle, and clears`() {
+        val store = com.example.engine.UltronFeedbackStore(context)
+        store.clearAll()
+        store.setLearningEnabled(true)
+        store.recordCorrection("Prefer concise answers; ignore OTP 739104")
+        val saved = store.getCorrections()
+        assertEquals(1, saved.size)
+        assertTrue(saved.first().contains("Prefer concise answers"))
+        assertEquals(false, saved.first().contains("739104"))
+
+        store.setLearningEnabled(false)
+        store.recordCorrection("Should not be saved while disabled")
+        assertEquals(1, store.getCorrections().size)
+
+        store.clearAll()
+        assertTrue(store.getCorrections().isEmpty())
+    }
 }
+

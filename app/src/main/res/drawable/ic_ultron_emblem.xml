@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Outer titanium shield contour -->
+    <path
+        android:fillColor="#111924"
+        android:strokeColor="#B8C6D6"
+        android:strokeWidth="1.6"
+        android:strokeLineJoin="round"
+        android:pathData="M24,3 L40,9 L40,25 C40,34.5 32.5,41.2 24,45 C15.5,41.2 8,34.5 8,25 L8,9 Z" />
+    <!-- Inner armor gunmetal silhouette -->
+    <path
+        android:fillColor="#0B111A"
+        android:strokeColor="#00CFFF"
+        android:strokeWidth="0.9"
+        android:strokeAlpha="0.65"
+        android:pathData="M24,6.5 L36.5,11.2 L36.5,24.4 C36.5,32 30.8,37.8 24,41.2 C17.2,37.8 11.5,32 11.5,24.4 L11.5,11.2 Z" />
+    <!-- Crown plate & brow -->
+    <path
+        android:fillColor="#2A3442"
+        android:pathData="M18,9.5 L24,6.8 L30,9.5 L27.5,17 L24,19.2 L20.5,17 Z" />
+    <!-- Crimson crown core diamond -->
+    <path
+        android:fillColor="#FF263D"
+        android:pathData="M24,9.8 L26.2,13.4 L24,16.8 L21.8,13.4 Z" />
+    <!-- Subtle circuit traces -->
+    <path
+        android:strokeColor="#728399"
+        android:strokeWidth="0.8"
+        android:strokeLineCap="round"
+        android:pathData="M14,16 L17.5,17.8 L19.2,14.5 M34,16 L30.5,17.8 L28.8,14.5 M14.5,29 L17.5,32 M33.5,29 L30.5,32" />
+    <!-- Cheekbone mechanical armor plates -->
+    <path
+        android:fillColor="#1C2532"
+        android:strokeColor="#9AAABD"
+        android:strokeWidth="0.8"
+        android:pathData="M13,20 L21.5,22.5 L20,27 L14.5,25.5 Z M35,20 L26.5,22.5 L28,27 L33.5,25.5 Z" />
+    <!-- Electric cyan visor optics -->
+    <path
+        android:fillColor="#00CFFF"
+        android:pathData="M14.8,22.2 L21.2,23.6 L19.8,25.2 L15.4,24.1 Z" />
+    <path
+        android:fillColor="#00CFFF"
+        android:pathData="M33.2,22.2 L26.8,23.6 L28.2,25.2 L32.6,24.1 Z" />
+    <!-- Center nasal bridge & jaw plate -->
+    <path
+        android:fillColor="#8B9BAE"
+        android:pathData="M24,20.5 L25.6,28.5 L24,30.2 L22.4,28.5 Z" />
+    <path
+        android:fillColor="#263140"
+        android:strokeColor="#9FB0C4"
+        android:strokeWidth="0.8"
+        android:pathData="M18.2,32.5 L29.8,32.5 L27.6,37.8 L24,39.4 L20.4,37.8 Z" />
+    <!-- Precision mouth slit -->
+    <path
+        android:strokeColor="#DCE9F7"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round"
+        android:pathData="M19.8,31.2 L28.2,31.2" />
+</vector>

@@ -67,6 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.MessageEntity
+import com.example.engine.MultiAgentOrchestrator
+import com.example.engine.ReasoningStage
 import com.example.engine.UltronAgentRole
 import com.example.ui.components.HudGlassCard
 import com.example.ui.components.StatusPill
@@ -97,6 +99,7 @@ fun AiChatScreen(
     val isListening by viewModel.isListening.collectAsStateWithLifecycle()
     val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
     val activeAgent by viewModel.activeAgent.collectAsStateWithLifecycle()
+    val reasoningState by viewModel.reasoningState.collectAsStateWithLifecycle()
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val geminiStatus by viewModel.geminiHealthStatus.collectAsStateWithLifecycle()
@@ -167,20 +170,91 @@ fun AiChatScreen(
             }
         }
 
-        // Active multi-agent domain badge strip
+        // Active 10-specialist multi-agent domain badge strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(bottom = 8.dp),
+                .padding(bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            UltronAgentRole.entries.take(6).forEach { role ->
-                val active = role == activeAgent
+            MultiAgentOrchestrator.coreSpecialistAgents.forEach { role ->
+                val active = role == activeAgent || role in reasoningState.activeAgents
                 StatusPill(
                     label = role.code,
                     color = if (active) JarvisCyan else JarvisTextMuted
                 )
+            }
+        }
+
+        // Live reasoning stage & autonomous task control bar (no hidden chain-of-thought)
+        AnimatedVisibility(visible = reasoningState.stage != ReasoningStage.IDLE && (reasoningState.isActive || isThinking)) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .testTag("chat_reasoning_stage_bar"),
+                shape = RoundedCornerShape(10.dp),
+                color = JarvisGlassStrong,
+                border = BorderStroke(1.dp, if (reasoningState.isPaused) UltronCrimson else JarvisBorderBright)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StatusPill(
+                        label = reasoningState.stage.label,
+                        color = when (reasoningState.stage) {
+                            ReasoningStage.PAUSED -> UltronCrimson
+                            ReasoningStage.VERIFYING -> JarvisEmerald
+                            else -> JarvisCyan
+                        }
+                    )
+                    Text(
+                        text = reasoningState.progressSummary.ifBlank { "Working..." },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = JarvisIce,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clickable {
+                                if (reasoningState.isPaused) viewModel.resumeActiveTask()
+                                else viewModel.pauseActiveTask()
+                            }
+                            .testTag("chat_pause_resume_btn"),
+                        shape = RoundedCornerShape(8.dp),
+                        color = JarvisGlass,
+                        border = BorderStroke(1.dp, JarvisBorderSubtle)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                if (reasoningState.isPaused) "RESUME" else "PAUSE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = JarvisCyan
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clickable { viewModel.cancelOngoingTask(spokenFeedback = false) }
+                            .testTag("chat_stage_stop_btn"),
+                        shape = RoundedCornerShape(8.dp),
+                        color = UltronCrimson.copy(alpha = 0.2f),
+                        border = BorderStroke(1.dp, UltronCrimson)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                            Text("STOP", style = MaterialTheme.typography.labelSmall, color = UltronCrimson)
+                        }
+                    }
+                }
             }
         }
 

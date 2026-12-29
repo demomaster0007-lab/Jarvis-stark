@@ -2,11 +2,13 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MusicNote
@@ -34,13 +37,19 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,11 +62,14 @@ import com.example.engine.UltronFloatingWindowType
 import com.example.ui.theme.JarvisAmber
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisBorderBright
+import com.example.ui.theme.JarvisBorderSubtle
 import com.example.ui.theme.JarvisCyan
 import com.example.ui.theme.JarvisElectricBlue
 import com.example.ui.theme.JarvisEmerald
 import com.example.ui.theme.JarvisGlassStrong
 import com.example.ui.theme.JarvisIce
+import com.example.ui.theme.JarvisObsidian
+import com.example.ui.theme.JarvisTitanium
 import com.example.ui.theme.UltronCrimson
 import com.example.viewmodel.JarvisViewModel
 
@@ -69,10 +81,14 @@ fun UltronFloatingDesktopOverlay(
 ) {
     val windowsMap by viewModel.floatingWindows.collectAsStateWithLifecycle()
     val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
-    val openVisible = windowsMap.values
-        .filter { it.isOpen && !it.isMinimized }
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    var showSwitcher by remember { mutableStateOf(false) }
+
+    val openAll = windowsMap.values.filter { it.isOpen }
+    val openVisible = openAll
+        .filter { !it.isMinimized }
         .sortedBy { if (it.alwaysOnTop) it.zOrder + 500f else it.zOrder }
-    val minimized = windowsMap.values.filter { it.isOpen && it.isMinimized }
+    val minimized = openAll.filter { it.isMinimized }
 
     val topMost = openVisible.lastOrNull()
     BackHandler(enabled = topMost != null) {
@@ -105,6 +121,7 @@ fun UltronFloatingDesktopOverlay(
                         areaWidthDp = areaWidthDp,
                         areaHeightDp = areaHeightDp,
                         accentColor = accent,
+                        autoSnapEnabled = settings.autoSnapEnabled,
                         onFocus = { viewModel.focusFloatingWindow(win.type) },
                         onMove = { nx, ny -> viewModel.moveFloatingWindow(win.type, nx, ny) },
                         onResize = { nw, nh -> viewModel.resizeFloatingWindow(win.type, nw, nh) },
@@ -112,18 +129,12 @@ fun UltronFloatingDesktopOverlay(
                             viewModel.updateFloatingWindowBounds(win.type, nx, ny, nw, nh)
                         },
                         onSnap = { mode -> viewModel.snapFloatingWindow(win.type, mode) },
+                        onCenter = { viewModel.centerFloatingWindow(win.type, areaWidthPx, areaHeightPx, density.density) },
                         onToggleAlwaysOnTop = { viewModel.toggleFloatingWindowPin(win.type) },
                         onOpacityChange = { alpha -> viewModel.setFloatingWindowOpacity(win.type, alpha) },
                         onMinimize = { viewModel.minimizeFloatingWindow(win.type) },
                         onToggleMaximize = { viewModel.toggleMaximizeFloatingWindow(win.type) },
-                        onClose = {
-                            if (win.type == UltronFloatingWindowType.VIDEO_PLAYER) {
-                                viewModel.mediaManager.stopVideo()
-                            } else if (win.type == UltronFloatingWindowType.MEDIA_PLAYER) {
-                                viewModel.mediaManager.stopAudio()
-                            }
-                            viewModel.closeFloatingWindow(win.type)
-                        }
+                        onClose = { viewModel.closeFloatingWindow(win.type) }
                     ) {
                         when (win.type) {
                             UltronFloatingWindowType.AI_MUSIC_STUDIO -> AiMusicStudioWindowBody(viewModel)
@@ -142,9 +153,9 @@ fun UltronFloatingDesktopOverlay(
             }
         }
 
-        // Minimized / Active Background Media Pill Taskbar
+        // Persistent Mini-Player (with Play/Pause + STOP!) + Minimized Taskbar + Window Switcher + Global Search Pill
         val showBackgroundAudioPill = audioState.currentTrack != null &&
-            windowsMap[UltronFloatingWindowType.MEDIA_PLAYER]?.let { !it.isOpen || it.isMinimized } != false
+            (windowsMap[UltronFloatingWindowType.MEDIA_PLAYER]?.let { !it.isOpen || it.isMinimized } != false)
 
         if (minimized.isNotEmpty() || showBackgroundAudioPill) {
             Row(
@@ -157,6 +168,49 @@ fun UltronFloatingDesktopOverlay(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Always-reachable Global Search trigger even while windows are minimized
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = JarvisGlassStrong.copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, JarvisAmber.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clickable { viewModel.openFloatingWindow(UltronFloatingWindowType.UNIVERSAL_SEARCH) }
+                        .testTag("taskbar_global_search_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = "Global search", tint = JarvisAmber, modifier = Modifier.size(16.dp))
+                        Text("Search", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                    }
+                }
+
+                // Alt+Tab Window Switcher pill when 2+ windows exist
+                if (openAll.size >= 2) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = JarvisGlassStrong.copy(alpha = 0.96f),
+                        border = BorderStroke(1.dp, JarvisCyan.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clickable { showSwitcher = true }
+                            .testTag("taskbar_window_switcher_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Default.Layers, contentDescription = "Switch windows", tint = JarvisCyan, modifier = Modifier.size(16.dp))
+                            Text("${openAll.size} Open", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                        }
+                    }
+                }
+
+                // Persistent Mini-Player with BOTH Play/Pause AND Stop!
                 if (showBackgroundAudioPill && audioState.currentTrack != null) {
                     val track = audioState.currentTrack!!
                     Surface(
@@ -166,6 +220,7 @@ fun UltronFloatingDesktopOverlay(
                         modifier = Modifier
                             .height(48.dp)
                             .clickable { viewModel.openFloatingWindow(UltronFloatingWindowType.MEDIA_PLAYER) }
+                            .testTag("mini_player_pill")
                     ) {
                         Row(
                             modifier = Modifier.padding(start = 10.dp),
@@ -174,17 +229,31 @@ fun UltronFloatingDesktopOverlay(
                             Icon(Icons.Default.MusicNote, contentDescription = null, tint = JarvisEmerald, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                track.title.take(18),
+                                track.title.take(16),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = JarvisArcWhite,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            IconButton(onClick = { viewModel.mediaManager.toggleAudioPlayPause() }) {
+                            IconButton(
+                                onClick = { viewModel.mediaManager.toggleAudioPlayPause() },
+                                modifier = Modifier.testTag("mini_player_play_pause")
+                            ) {
                                 Icon(
                                     if (audioState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                     contentDescription = "Play pause background audio",
                                     tint = JarvisEmerald,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.mediaManager.closeAndReleaseAudio() },
+                                modifier = Modifier.testTag("mini_player_stop")
+                            ) {
+                                Icon(
+                                    Icons.Default.Stop,
+                                    contentDescription = "Stop and dismiss audio",
+                                    tint = UltronCrimson,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -210,17 +279,16 @@ fun UltronFloatingDesktopOverlay(
                             Icon(iconForWindowType(win.type), contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                win.type.title,
+                                win.title,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = JarvisArcWhite,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            IconButton(onClick = {
-                                if (win.type == UltronFloatingWindowType.VIDEO_PLAYER) viewModel.mediaManager.stopVideo()
-                                else if (win.type == UltronFloatingWindowType.MEDIA_PLAYER) viewModel.mediaManager.stopAudio()
-                                viewModel.closeFloatingWindow(win.type)
-                            }) {
+                            IconButton(
+                                onClick = { viewModel.closeFloatingWindow(win.type) },
+                                modifier = Modifier.testTag("taskbar_close_${win.type.name}")
+                            ) {
                                 Icon(Icons.Default.Close, contentDescription = "Close minimized window", tint = UltronCrimson, modifier = Modifier.size(16.dp))
                             }
                         }
@@ -228,6 +296,57 @@ fun UltronFloatingDesktopOverlay(
                 }
             }
         }
+    }
+
+    if (showSwitcher) {
+        AlertDialog(
+            onDismissRequest = { showSwitcher = false },
+            containerColor = JarvisObsidian,
+            title = { Text("ACTIVE WINDOWS (${openAll.size})", color = JarvisArcWhite, style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    openAll.forEach { win ->
+                        val accent = accentForWindowType(win.type)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = JarvisTitanium.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, if (!win.isMinimized) accent else JarvisBorderSubtle),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clickable {
+                                    viewModel.focusFloatingWindow(win.type)
+                                    showSwitcher = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(iconForWindowType(win.type), contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(win.title, color = JarvisArcWhite, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                    Text(win.lifecycleState.name, color = accent, style = MaterialTheme.typography.labelSmall)
+                                }
+                                IconButton(onClick = { viewModel.closeFloatingWindow(win.type) }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Close ${win.title}", tint = UltronCrimson, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.closeAllFloatingWindows()
+                    showSwitcher = false
+                }) { Text("CLOSE ALL", color = UltronCrimson) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSwitcher = false }) { Text("DONE", color = JarvisCyan) }
+            }
+        )
     }
 }
 

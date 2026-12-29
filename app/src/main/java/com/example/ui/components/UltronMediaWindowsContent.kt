@@ -70,6 +70,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -674,6 +675,23 @@ fun VideoTheaterWindowBody(
                     modifier = Modifier.padding(14.dp)
                 )
             } else if (videoState.useWebEmbed) {
+                var activeWebView by remember { mutableStateOf<WebView?>(null) }
+                DisposableEffect(Unit) {
+                    onDispose {
+                        activeWebView?.let { wv ->
+                            runCatching {
+                                wv.onPause()
+                                wv.pauseTimers()
+                                wv.stopLoading()
+                                wv.loadUrl("about:blank")
+                                wv.clearHistory()
+                                wv.removeAllViews()
+                                wv.destroy()
+                            }
+                        }
+                        activeWebView = null
+                    }
+                }
                 AndroidView(
                     factory = { ctx ->
                         WebView(ctx).apply {
@@ -691,13 +709,32 @@ fun VideoTheaterWindowBody(
                                     return false // keep navigation inside ULTRON video viewport
                                 }
                             }
+                            activeWebView = this
                         }
                     },
                     update = { webView ->
+                        activeWebView = webView
                         val target = videoState.embedOrWatchUrl
-                        if (target.isNotBlank() && webView.tag != target) {
+                        if (target.isBlank()) {
+                            if (webView.tag != "about:blank") {
+                                webView.tag = "about:blank"
+                                webView.onPause()
+                                webView.stopLoading()
+                                webView.loadUrl("about:blank")
+                            }
+                        } else if (webView.tag != target) {
                             webView.tag = target
+                            webView.onResume()
+                            webView.resumeTimers()
                             webView.loadUrl(target)
+                        }
+                    },
+                    onRelease = { webView ->
+                        runCatching {
+                            webView.onPause()
+                            webView.stopLoading()
+                            webView.loadUrl("about:blank")
+                            webView.destroy()
                         }
                     },
                     modifier = Modifier.fillMaxSize()
@@ -867,4 +904,11 @@ fun SelectableStudioChip(
             )
         }
     }
+}
+
+private fun formatMediaMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val min = totalSec / 60L
+    val sec = totalSec % 60L
+    return "%d:%02d".format(min, sec)
 }

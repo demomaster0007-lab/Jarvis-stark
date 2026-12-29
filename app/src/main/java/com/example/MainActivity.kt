@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -64,6 +65,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,11 +78,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -88,12 +95,19 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.configureAppCheck
 import com.example.engine.UltronFloatingWindowType
+import com.example.engine.UltronPerformanceEngine
 import com.example.engine.VoiceCoreState
 import com.example.service.UltronBootReceiver
 import com.example.ui.components.HudBackdrop
 import com.example.ui.components.UltronAvatarCanvas
+import com.example.ui.components.UltronBrandEmblem
 import com.example.ui.components.UltronFloatingDesktopOverlay
 import com.example.ui.components.UltronHexEmblemCanvas
+import com.example.ui.components.UltronLogoState
+import com.example.ui.components.UltronStartupLogoReveal
+import com.example.ui.theme.LocalUltronMotionConfig
+import com.example.ui.theme.UltronAnimationIntensity
+import com.example.ui.theme.UltronMotionConfig
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.AppLauncherScreen
 import com.example.ui.screens.AssistantToolsScreen
@@ -144,6 +158,7 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         applyImmersiveLandscapeMode()
+        requestHighestSupportedRefreshRate()
 
         val autoArmWake = intent?.getBooleanExtra(UltronBootReceiver.EXTRA_AUTO_ARM_WAKE, false) == true
 
@@ -151,22 +166,75 @@ class MainActivity : ComponentActivity() {
             val vm: JarvisViewModel = viewModel()
             vmRef = vm
             val settings by vm.settings.collectAsStateWithLifecycle()
-            JarvisTheme(hudTheme = settings.hudTheme) {
-                JarvisRootApp(
-                    viewModel = vm,
-                    autoArmWake = autoArmWake,
-                    onRequestPip = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            runCatching {
-                                enterPictureInPictureMode(
-                                    PictureInPictureParams.Builder()
-                                        .setAspectRatio(Rational(16, 9))
-                                        .build()
-                                )
+            val perfContext = LocalContext.current
+            val perfEngine = remember { UltronPerformanceEngine(perfContext.applicationContext) }
+            val perfSnapshot by perfEngine.snapshot.collectAsStateWithLifecycle()
+            val openWindows by vm.floatingWindows.collectAsStateWithLifecycle()
+            val lifecycleOwner = LocalLifecycleOwner.current
+
+            LaunchedEffect(openWindows.size) {
+                perfEngine.updateActiveWindowCount(openWindows.values.count { it.isOpen && !it.isMinimized })
+            }
+
+            DisposableEffect(lifecycleOwner, perfEngine) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> perfEngine.startFrameMonitoring()
+                        Lifecycle.Event.ON_PAUSE -> perfEngine.stopFrameMonitoring()
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    perfEngine.startFrameMonitoring()
+                }
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                    perfEngine.stopFrameMonitoring()
+                }
+            }
+
+            val motionConfig = remember(
+                settings.animationIntensity,
+                settings.reducedMotion,
+                settings.highContrastMode,
+                settings.uiScale,
+                settings.soundEffectsEnabled,
+                perfSnapshot.thermalLevel,
+                perfSnapshot.isLowMemory
+            ) {
+                UltronMotionConfig(
+                    intensity = UltronAnimationIntensity.fromId(settings.animationIntensity),
+                    reducedMotion = settings.reducedMotion,
+                    thermalThrottled = UltronPerformanceEngine.shouldThrottleVisualEffects(
+                        perfSnapshot.thermalLevel,
+                        perfSnapshot.isLowMemory
+                    ),
+                    highContrast = settings.highContrastMode,
+                    uiScale = settings.uiScale.coerceIn(0.85f, 1.20f),
+                    soundEffectsEnabled = settings.soundEffectsEnabled
+                )
+            }
+
+            CompositionLocalProvider(LocalUltronMotionConfig provides motionConfig) {
+                JarvisTheme(hudTheme = settings.hudTheme) {
+                    JarvisRootApp(
+                        viewModel = vm,
+                        performanceEngine = perfEngine,
+                        autoArmWake = autoArmWake,
+                        onRequestPip = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                runCatching {
+                                    enterPictureInPictureMode(
+                                        PictureInPictureParams.Builder()
+                                            .setAspectRatio(Rational(16, 9))
+                                            .build()
+                                    )
+                                }
                             }
                         }
-                    }
-                )
+                    )
+                }
             }
         }
     }
@@ -195,12 +263,66 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val vm = vmRef
+        if (vm != null && event.action == KeyEvent.ACTION_DOWN) {
+            when {
+                event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_F -> {
+                    vm.openFloatingWindow(UltronFloatingWindowType.UNIVERSAL_SEARCH)
+                    return true
+                }
+                event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_M -> {
+                    vm.openFloatingWindow(UltronFloatingWindowType.MEDIA_PLAYER)
+                    return true
+                }
+                event.isAltPressed && event.keyCode == KeyEvent.KEYCODE_TAB -> {
+                    val openList = vm.floatingWindows.value.values.filter { it.isOpen }.sortedBy { it.zOrder }
+                    if (openList.size >= 2) {
+                        val next = openList.first()
+                        vm.focusFloatingWindow(next.type)
+                        return true
+                    }
+                }
+                event.keyCode == KeyEvent.KEYCODE_ESCAPE -> {
+                    val topVisible = vm.floatingWindows.value.values
+                        .filter { it.isOpen && !it.isMinimized }
+                        .maxByOrNull { it.zOrder }
+                    if (topVisible != null) {
+                        vm.minimizeFloatingWindow(topVisible.type)
+                        return true
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun applyImmersiveLandscapeMode() {
         runCatching {
             val controller = WindowCompat.getInsetsController(window, window.decorView)
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    private fun requestHighestSupportedRefreshRate() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        runCatching {
+            val currentDisplay = display ?: return
+            val currentMode = currentDisplay.mode ?: return
+            val bestMode = currentDisplay.supportedModes
+                ?.filter {
+                    it.physicalWidth == currentMode.physicalWidth &&
+                        it.physicalHeight == currentMode.physicalHeight
+                }
+                ?.maxByOrNull { it.refreshRate }
+                ?: return
+            if (bestMode.refreshRate > currentMode.refreshRate + 1f) {
+                val attrs = window.attributes
+                attrs.preferredDisplayModeId = bestMode.modeId
+                window.attributes = attrs
+            }
         }
     }
 }
@@ -233,6 +355,7 @@ private val primaryTabs = leftDockTabs + rightDockTabs
 @Composable
 fun JarvisRootApp(
     viewModel: JarvisViewModel,
+    performanceEngine: UltronPerformanceEngine? = null,
     autoArmWake: Boolean = false,
     onRequestPip: () -> Unit = {}
 ) {
@@ -256,13 +379,6 @@ fun JarvisRootApp(
     LaunchedEffect(autoArmWake) {
         if (autoArmWake) {
             viewModel.autoArmStandbyIfEligible()
-        }
-    }
-
-    LaunchedEffect(settings.cinematicStartup) {
-        if (settings.cinematicStartup && showBootSequence) {
-            delay(1100L)
-            showBootSequence = false
         }
     }
 
@@ -311,6 +427,16 @@ fun JarvisRootApp(
                 if (useRail && showPrimaryNav) {
                     NavigationRail(
                         containerColor = JarvisTitanium.copy(alpha = 0.94f),
+                        header = {
+                            UltronBrandEmblem(
+                                size = 34.dp,
+                                primaryColor = MaterialTheme.colorScheme.primary,
+                                state = UltronLogoState.IDLE,
+                                modifier = Modifier
+                                    .padding(vertical = 6.dp)
+                                    .clickable { navigatePrimary("core") }
+                            )
+                        },
                         modifier = Modifier
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState())
@@ -438,7 +564,11 @@ fun JarvisRootApp(
                                 DeveloperStudioScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
                             }
                             composable("diagnostics") {
-                                DiagnosticsCenterScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                                DiagnosticsCenterScreen(
+                                    viewModel = viewModel,
+                                    performanceEngine = performanceEngine,
+                                    onBack = { navController.popBackStack() }
+                                )
                             }
                         }
 
@@ -475,41 +605,18 @@ fun JarvisRootApp(
                             }
                         }
 
-                        // Skippable Holographic Boot Sequence Overlay
+                        // Skippable 7-stage ULTRON AI Brand Startup Reveal (plays once per launch)
                         androidx.compose.animation.AnimatedVisibility(
                             visible = showBootSequence,
                             enter = fadeIn(),
                             exit = fadeOut()
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(JarvisVoid.copy(alpha = 0.96f))
-                                    .clickable { showBootSequence = false },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    UltronAvatarCanvas(
-                                        state = VoiceCoreState.THINKING,
-                                        audioLevel = 0.45f,
-                                        feminineProfile = settings.avatarStyle == "AVATAR_FEMALE",
-                                        accentPrimary = MaterialTheme.colorScheme.primary,
-                                        visualEffects = settings.visualEffects,
-                                        modifier = Modifier.size(bootAvatarSize)
-                                    )
-                                    Text(
-                                        text = "ULTRON NEURAL OS",
-                                        style = (if (compactLandscape) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineLarge)
-                                            .copy(fontWeight = FontWeight.Bold),
-                                        color = JarvisArcWhite
-                                    )
-                                    Text(
-                                        text = "INITIALIZING AUTONOMOUS SUBSYSTEMS • TAP TO SKIP",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
+                            UltronStartupLogoReveal(
+                                primaryColor = MaterialTheme.colorScheme.primary,
+                                compactLandscape = compactLandscape,
+                                onComplete = { showBootSequence = false },
+                                onSkip = { showBootSequence = false }
+                            )
                         }
                     }
                 }

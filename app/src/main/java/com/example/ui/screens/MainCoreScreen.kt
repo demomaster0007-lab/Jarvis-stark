@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.Star
@@ -105,7 +106,9 @@ import com.example.ui.components.HolographicPedestalCanvas
 import com.example.ui.components.HudGlassCard
 import com.example.ui.components.LiveWaveformCanvas
 import com.example.ui.components.UltronAvatarCanvas
+import com.example.ui.components.UltronFullLogo
 import com.example.ui.components.UltronHexEmblemCanvas
+import com.example.ui.components.UltronLogoState
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisBorderSubtle
 import com.example.ui.theme.JarvisCyan
@@ -117,6 +120,7 @@ import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTextPrimary
 import com.example.ui.theme.JarvisTextSecondary
 import com.example.ui.theme.JarvisVoid
+import com.example.ui.theme.LocalUltronMotionConfig
 import com.example.ui.theme.UltronCrimson
 import com.example.viewmodel.JarvisViewModel
 import kotlinx.coroutines.delay
@@ -156,6 +160,17 @@ fun MainCoreScreen(
     val isWakePrivacyMuted by viewModel.isWakePrivacyMuted.collectAsStateWithLifecycle()
     val wakeStandbyStatus by viewModel.wakeStandbyStatus.collectAsStateWithLifecycle()
     val liveWakeRms by viewModel.liveWakeRms.collectAsStateWithLifecycle()
+    val audioPlayback by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
+    val videoPlayback by viewModel.videoPlaybackState.collectAsStateWithLifecycle()
+    val openWindowsMap by viewModel.floatingWindows.collectAsStateWithLifecycle()
+
+    val activityMode = remember(audioPlayback.isPlaying, videoPlayback.isPlaying, openWindowsMap) {
+        com.example.engine.UltronActivityModeResolver.resolve(
+            isAudioPlaying = audioPlayback.isPlaying,
+            isVideoPlaying = videoPlayback.isPlaying,
+            openWindows = openWindowsMap.values
+        )
+    }
 
     var inputText by remember { mutableStateOf("") }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -252,9 +267,11 @@ fun MainCoreScreen(
             // === REFERENCE TOP HEADER BAR ===
             ReferenceTopHeaderBar(
                 telemetry = telemetry,
+                logoState = UltronLogoState.fromVoiceCore(coreState, telemetry.isOnline),
                 dateString = dateString,
                 timeString = timeString,
                 primaryAccent = primaryAccent,
+                onOpenSearch = { viewModel.openFloatingWindow(com.example.engine.UltronFloatingWindowType.UNIVERSAL_SEARCH) },
                 onOpenDeck = { onNavigate("deck") },
                 onNewChat = { viewModel.startNewConversation() }
             )
@@ -334,6 +351,9 @@ fun MainCoreScreen(
                                 ) {
                                     CentralAvatarViewport(
                                         avatarStyle = settings.avatarStyle,
+                                        eyeColorId = settings.avatarEyeColor,
+                                        customAvatarUri = settings.customAvatarUri,
+                                        avatarScale = settings.avatarScale,
                                         coreState = coreState,
                                         effectiveLevel = effectiveLevel,
                                         visualEffects = settings.visualEffects,
@@ -362,6 +382,33 @@ fun MainCoreScreen(
                                             .fillMaxWidth(0.92f)
                                             .clickable { if (latestReplyText.isNotBlank()) onNavigate("chat") }
                                     )
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = primaryAccent.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, primaryAccent.copy(alpha = 0.55f)),
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .clickable {
+                                                when (activityMode) {
+                                                    com.example.engine.UltronActivityMode.MUSIC -> viewModel.openFloatingWindow(com.example.engine.UltronFloatingWindowType.MEDIA_PLAYER)
+                                                    com.example.engine.UltronActivityMode.VIDEO -> viewModel.openFloatingWindow(com.example.engine.UltronFloatingWindowType.VIDEO_PLAYER)
+                                                    com.example.engine.UltronActivityMode.CODING -> onNavigate("developer_studio")
+                                                    com.example.engine.UltronActivityMode.RESEARCH -> viewModel.openFloatingWindow(com.example.engine.UltronFloatingWindowType.UNIVERSAL_SEARCH)
+                                                    com.example.engine.UltronActivityMode.SYSTEM -> onNavigate("diagnostics")
+                                                    else -> onOpenVoice()
+                                                }
+                                            }
+                                            .testTag("dynamic_activity_mode_chip")
+                                    ) {
+                                        Text(
+                                            text = "${activityMode.badge} • ${activityMode.hint}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                                            color = JarvisIce,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                                        )
+                                    }
                                     LiveWaveformCanvas(
                                         audioLevel = effectiveLevel,
                                         isActive = isListening || isSpeaking || isThinking || isWakeMicMonitoring,
@@ -455,6 +502,9 @@ fun MainCoreScreen(
                     ) {
                         CentralAvatarViewport(
                             avatarStyle = settings.avatarStyle,
+                            eyeColorId = settings.avatarEyeColor,
+                            customAvatarUri = settings.customAvatarUri,
+                            avatarScale = settings.avatarScale,
                             coreState = coreState,
                             effectiveLevel = effectiveLevel,
                             visualEffects = settings.visualEffects,
@@ -609,9 +659,11 @@ private fun JarvisObsidianOrGlass(): Color = JarvisGlassStrong.copy(alpha = 0.92
 @Composable
 private fun ReferenceTopHeaderBar(
     telemetry: DeviceTelemetry,
+    logoState: UltronLogoState,
     dateString: String,
     timeString: String,
     primaryAccent: Color,
+    onOpenSearch: () -> Unit,
     onOpenDeck: () -> Unit,
     onNewChat: () -> Unit
 ) {
@@ -622,33 +674,14 @@ private fun ReferenceTopHeaderBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Left: Original ULTRON Hex Emblem + Identity
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            UltronHexEmblemCanvas(
-                modifier = Modifier.size(32.dp),
-                primaryColor = primaryAccent,
-                accentColor = UltronCrimson
-            )
-            Column {
-                Text(
-                    text = "ULTRON",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.6.sp
-                    ),
-                    color = primaryAccent
-                )
-                Text(
-                    text = "Advanced AI Assistant",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = JarvisArcWhite,
-                    maxLines = 1
-                )
-            }
-        }
+        // Left: Official unified ULTRON AI Brand Lockup
+        UltronFullLogo(
+            emblemSize = 32.dp,
+            fontSize = 18.sp,
+            subtitle = "Advanced AI Assistant",
+            state = logoState,
+            primaryColor = primaryAccent
+        )
 
         // Center: Reference Tagline Banner with glowing chevrons
         Row(
@@ -731,6 +764,12 @@ private fun ReferenceTopHeaderBar(
                 )
             }
             IconButton(
+                onClick = onOpenSearch,
+                modifier = Modifier.testTag("home_global_search_btn")
+            ) {
+                Icon(Icons.Default.Search, contentDescription = "Global desktop search", tint = primaryAccent, modifier = Modifier.size(18.dp))
+            }
+            IconButton(
                 onClick = onOpenDeck,
                 modifier = Modifier.testTag("home_deck_button")
             ) {
@@ -749,6 +788,9 @@ private fun ReferenceTopHeaderBar(
 @Composable
 private fun CentralAvatarViewport(
     avatarStyle: String,
+    eyeColorId: String,
+    customAvatarUri: String,
+    avatarScale: Float,
     coreState: VoiceCoreState,
     effectiveLevel: Float,
     visualEffects: String,
@@ -774,6 +816,10 @@ private fun CentralAvatarViewport(
             feminineProfile = avatarStyle == "AVATAR_FEMALE",
             accentPrimary = MaterialTheme.colorScheme.primary,
             visualEffects = visualEffects,
+            avatarStyle = avatarStyle,
+            eyeColorId = eyeColorId,
+            customAvatarUri = customAvatarUri,
+            avatarScale = avatarScale,
             modifier = coreMod
         )
     }
@@ -784,13 +830,17 @@ private fun RadarReticleCanvas(
     primaryAccent: Color,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "radar")
-    val deg by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing)),
-        label = "radarSweep"
-    )
+    val motion = LocalUltronMotionConfig.current
+    val deg = if (motion.allowParticlesAndScan) {
+        val transition = rememberInfiniteTransition(label = "radar")
+        val d by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing)),
+            label = "radarSweep"
+        )
+        d
+    } else 45f
     Canvas(modifier = modifier) {
         val c = center
         val r = size.minDimension * 0.44f

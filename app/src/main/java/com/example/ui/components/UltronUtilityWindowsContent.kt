@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
@@ -58,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.engine.FreeformWindowHelper
 import com.example.engine.JarvisTools
+import com.example.ui.theme.JarvisAmber
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisBorderBright
 import com.example.ui.theme.JarvisBorderSubtle
@@ -211,51 +213,101 @@ fun TextEditorWindowBody(viewModel: JarvisViewModel) {
 
 @Composable
 fun ClipboardManagerWindowBody(viewModel: JarvisViewModel) {
-    val entries = remember { mutableStateListOf<String>() }
+    val entries = remember { mutableStateListOf<Pair<String, Boolean>>() } // text to pinned
     var current by remember { mutableStateOf(viewModel.deviceController.readClipboardText()) }
+    var searchQuery by remember { mutableStateOf("") }
+    var revealSensitive by remember { mutableStateOf(false) }
+
+    val filtered = entries
+        .filter { searchQuery.isBlank() || it.first.contains(searchQuery, ignoreCase = true) }
+        .sortedByDescending { it.second }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SelectableStudioChip(label = "Read Clipboard", selected = true, modifier = Modifier.weight(1f)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            SelectableStudioChip(label = "Read", selected = true, modifier = Modifier.weight(1f)) {
                 val clip = viewModel.deviceController.readClipboardText()
                 current = clip
-                if (clip.isNotBlank() && clip !in entries) {
-                    entries.add(0, clip)
+                if (clip.isNotBlank() && entries.none { it.first == clip }) {
+                    entries.add(0, clip to false)
                 }
             }
+            SelectableStudioChip(label = if (revealSensitive) "Mask" else "Reveal", selected = revealSensitive, modifier = Modifier.weight(1f)) {
+                revealSensitive = !revealSensitive
+            }
             SelectableStudioChip(label = "Ask AI", selected = false, modifier = Modifier.weight(1f)) {
-                if (current.isNotBlank()) viewModel.sendUserMessage("Explain or summarize this:\n$current")
+                if (current.isNotBlank()) {
+                    val guarded = com.example.engine.UltronPromptSecurityGuard
+                        .wrapUntrustedExternalContent("clipboard", current)
+                    viewModel.sendUserMessage("Explain or summarize this safely:\n${guarded.safeText}")
+                }
+            }
+            SelectableStudioChip(label = "Clear", selected = false, modifier = Modifier.weight(1f)) {
+                entries.clear()
+                current = ""
             }
         }
+        androidx.compose.material3.OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text("Search clipboard history...", color = JarvisTextMuted) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("clipboard_search_input")
+        )
         Surface(
             shape = RoundedCornerShape(8.dp),
             color = JarvisObsidian,
             border = BorderStroke(1.dp, JarvisBorderSubtle),
             modifier = Modifier.fillMaxWidth()
         ) {
+            val isCurrentSensitive = com.example.engine.JarvisTools.containsSensitiveOtp(current)
+            val displayCurrent = when {
+                current.isBlank() -> "Clipboard is currently empty."
+                isCurrentSensitive && !revealSensitive -> com.example.engine.UltronSecurityManager.sanitizeForLogOrBackup(current)
+                else -> current
+            }
             Text(
-                text = current.ifBlank { "Clipboard is currently empty." },
+                text = if (isCurrentSensitive && !revealSensitive) "SENSITIVE MASKED • $displayCurrent" else displayCurrent,
                 style = MaterialTheme.typography.bodySmall,
-                color = JarvisArcWhite,
-                maxLines = 4,
+                color = if (isCurrentSensitive && !revealSensitive) JarvisAmber else JarvisArcWhite,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(8.dp)
             )
         }
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(entries) { item ->
+            items(filtered, key = { it.first }) { (item, pinned) ->
+                val sensitive = com.example.engine.JarvisTools.containsSensitiveOtp(item)
+                val shown = if (sensitive && !revealSensitive) com.example.engine.UltronSecurityManager.sanitizeForLogOrBackup(item) else item
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = JarvisGlass,
-                    border = BorderStroke(1.dp, JarvisBorderSubtle),
+                    color = if (pinned) JarvisCyan.copy(alpha = 0.14f) else JarvisGlass,
+                    border = BorderStroke(1.dp, if (pinned) JarvisBorderBright else JarvisBorderSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(modifier = Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(item, style = MaterialTheme.typography.labelSmall, color = JarvisIce, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(
+                            text = (if (pinned) "★ " else "") + shown,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (sensitive && !revealSensitive) JarvisAmber else JarvisIce,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = {
+                            val idx = entries.indexOfFirst { it.first == item }
+                            if (idx >= 0) entries[idx] = item to !pinned
+                        }) {
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = if (pinned) "Unpin item" else "Pin item",
+                                tint = if (pinned) JarvisAmber else JarvisTextMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                         IconButton(onClick = { viewModel.deviceController.copyToClipboard(item, "ULTRON") }) {
                             Icon(Icons.Default.ContentPaste, contentDescription = "Copy entry", tint = JarvisCyan, modifier = Modifier.size(16.dp))
                         }
-                        IconButton(onClick = { entries.remove(item) }) {
+                        IconButton(onClick = { entries.removeAll { it.first == item } }) {
                             Icon(Icons.Default.Delete, contentDescription = "Remove", tint = UltronCrimson, modifier = Modifier.size(16.dp))
                         }
                     }

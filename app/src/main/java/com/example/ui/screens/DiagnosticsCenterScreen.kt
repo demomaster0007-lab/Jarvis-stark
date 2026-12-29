@@ -17,18 +17,28 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.engine.DiagnosticsEngine
+import com.example.engine.ThermalLevel
+import com.example.engine.UltronPerformanceEngine
 import com.example.ui.components.HudGlassCard
 import com.example.ui.components.HudSubScreenHeader
 import com.example.ui.components.MetricRow
@@ -50,11 +60,20 @@ import com.example.viewmodel.JarvisViewModel
 @Composable
 fun DiagnosticsCenterScreen(
     viewModel: JarvisViewModel,
+    performanceEngine: UltronPerformanceEngine? = null,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val localPerf = remember(performanceEngine) {
+        performanceEngine ?: UltronPerformanceEngine(context.applicationContext).also { it.refreshNow() }
+    }
+    val perf by localPerf.snapshot.collectAsStateWithLifecycle()
     val usage by viewModel.aiUsageMetrics.collectAsStateWithLifecycle()
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     val events by viewModel.diagnosticEvents.collectAsStateWithLifecycle()
+    val auditLog by viewModel.actionAuditLog.collectAsStateWithLifecycle()
+    val learningEnabled by viewModel.learningEnabled.collectAsStateWithLifecycle()
+    val corrections by viewModel.learnedCorrections.collectAsStateWithLifecycle()
     val lastCrash by viewModel.lastCrashReport.collectAsStateWithLifecycle()
     val netCheck by viewModel.networkDiagnostic.collectAsStateWithLifecycle()
     val a11yConnected by viewModel.accessibilityConnected.collectAsStateWithLifecycle()
@@ -106,6 +125,73 @@ fun DiagnosticsCenterScreen(
                         MetricRow("Output Tokens", "${usage.outputTokens}")
                         MetricRow("Latency (Last / Avg)", "${usage.lastLatencyMs}ms / ${usage.avgLatencyMs}ms", JarvisEmerald)
                         MetricRow("Active Model / Agent", "${usage.lastModelUsed} • ${usage.lastAgentUsed.code}", JarvisCyan)
+                    }
+                }
+            }
+
+            @Composable
+            fun PerformanceCard(modifier: Modifier = Modifier) {
+                val fpsColor = when {
+                    perf.currentFps <= 0f -> JarvisIce
+                    perf.currentFps >= 55f -> JarvisEmerald
+                    perf.currentFps >= 40f -> JarvisAmber
+                    else -> JarvisCoral
+                }
+                val thermalColor = when (perf.thermalLevel) {
+                    ThermalLevel.NORMAL, ThermalLevel.LIGHT -> JarvisEmerald
+                    ThermalLevel.MODERATE -> JarvisAmber
+                    ThermalLevel.SEVERE, ThermalLevel.CRITICAL -> JarvisCoral
+                    ThermalLevel.UNKNOWN -> JarvisIce
+                }
+                Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeaderText("Rendering & Hardware Performance", Modifier.padding(horizontal = 4.dp))
+                    HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("diag_perf_card")) {
+                        MetricRow(
+                            "Live Frame Rate",
+                            if (perf.currentFps > 0f) "${"%.1f".format(perf.currentFps)} FPS (${"%.1f".format(perf.avgFrameMs)} ms)" else "Sampling...",
+                            fpsColor
+                        )
+                        MetricRow("Dropped / Sampled Frames", "${perf.droppedFrames} / ${perf.sampledFrames}")
+                        MetricRow("Display Refresh Rate", "${perf.displayRefreshHz.toInt()} Hz (Max ${perf.maxSupportedRefreshHz.toInt()} Hz)", JarvisCyan)
+                        MetricRow("Thermal Status", perf.thermalLevel.label, thermalColor)
+                        MetricRow("JVM Heap Usage", "${perf.usedHeapMb} / ${perf.maxHeapMb} MB")
+                        if (perf.systemRamTotalMb > 0L) {
+                            MetricRow("System RAM Available", "${perf.systemRamAvailMb} / ${perf.systemRamTotalMb} MB", if (perf.isLowMemory) JarvisCoral else JarvisEmerald)
+                        }
+                        MetricRow("Active Floating Windows", "${perf.activeWindowCount}")
+                        Text(
+                            perf.adaptiveQualityNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = JarvisIce
+                        )
+                        if (perf.fpsHistory.size >= 2) {
+                            Spacer(Modifier.height(6.dp))
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                            ) {
+                                val pts = perf.fpsHistory
+                                val maxVal = maxOf(perf.maxSupportedRefreshHz, pts.maxOrNull() ?: 60f, 60f)
+                                val path = Path()
+                                pts.forEachIndexed { idx, v ->
+                                    val x = if (pts.size <= 1) 0f else idx.toFloat() / (pts.size - 1) * size.width
+                                    val y = size.height - (v / maxVal).coerceIn(0f, 1f) * (size.height - 6.dp.toPx()) - 3.dp.toPx()
+                                    if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                                }
+                                drawLine(
+                                    color = JarvisBorderSubtle,
+                                    start = Offset(0f, size.height - 1f),
+                                    end = Offset(size.width, size.height - 1f),
+                                    strokeWidth = 1f
+                                )
+                                drawPath(
+                                    path = path,
+                                    color = fpsColor,
+                                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -244,7 +330,97 @@ fun DiagnosticsCenterScreen(
                 }
             }
 
+            @Composable
+            fun AuditAndLearningCard(modifier: Modifier = Modifier) {
+                Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeaderText("Reasoning Audit Log & Feedback", Modifier.padding(horizontal = 4.dp))
+                    HudGlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp)
+                            .testTag("diag_audit_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("EXPLICIT FEEDBACK LEARNING", style = MaterialTheme.typography.labelLarge, color = JarvisArcWhite)
+                                Text(
+                                    "${corrections.size} saved user correction(s) • Local only",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = JarvisTextSecondary
+                                )
+                            }
+                            Switch(
+                                checked = learningEnabled,
+                                onCheckedChange = { viewModel.setLearningEnabled(it) },
+                                modifier = Modifier.testTag("diag_learning_switch")
+                            )
+                        }
+                        if (corrections.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .clickable { viewModel.clearLearnedCorrections() },
+                                shape = RoundedCornerShape(8.dp),
+                                color = JarvisGlass,
+                                border = BorderStroke(1.dp, JarvisBorderSubtle)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("CLEAR LEARNED CORRECTIONS", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("ACTION AUDIT LOG (${auditLog.size})", style = MaterialTheme.typography.labelLarge, color = JarvisArcWhite)
+                            if (auditLog.isNotEmpty()) {
+                                Surface(
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clickable { viewModel.clearActionAuditLog() }
+                                        .testTag("diag_clear_audit_btn"),
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = JarvisGlass,
+                                    border = BorderStroke(1.dp, JarvisBorderSubtle)
+                                ) {
+                                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                        Text("CLEAR", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        if (auditLog.isEmpty()) {
+                            Text(
+                                "No autonomous actions recorded in this session yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = JarvisTextSecondary
+                            )
+                        } else {
+                            auditLog.take(6).forEach { entry ->
+                                MetricRow(
+                                    "${entry.agentCode} • ${entry.stage.label}",
+                                    entry.summary.take(56),
+                                    if (entry.verified) JarvisEmerald else JarvisAmber
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (wideLandscape) {
+                PerformanceCard(Modifier.fillMaxWidth())
+                AuditAndLearningCard(Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TelemetryCard(Modifier.weight(1f))
                     ConnectivityCard(Modifier.weight(1f))
@@ -268,6 +444,8 @@ fun DiagnosticsCenterScreen(
                     }
                 }
             } else {
+                PerformanceCard(Modifier.fillMaxWidth())
+                AuditAndLearningCard(Modifier.fillMaxWidth())
                 TelemetryCard(Modifier.fillMaxWidth())
                 ConnectivityCard(Modifier.fillMaxWidth())
                 BackupCard(Modifier.fillMaxWidth())

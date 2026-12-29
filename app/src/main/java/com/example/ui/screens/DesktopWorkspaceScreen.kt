@@ -66,6 +66,7 @@ import com.example.ui.theme.JarvisObsidian
 import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTextPrimary
 import com.example.ui.theme.JarvisTextSecondary
+import com.example.ui.theme.UltronCrimson
 import com.example.viewmodel.JarvisViewModel
 import kotlin.math.roundToInt
 
@@ -74,7 +75,8 @@ private enum class DesktopAppKind(val title: String, val workspaceIdx: Int) {
     NOTES_CLIPBOARD("Notes & Clipboard", 0),
     TELEMETRY("System Telemetry", 1),
     CALCULATOR("Sci Calculator", 1),
-    SCRATCHPAD("Code & File Transfer", 2)
+    SCRATCHPAD("Code & File Transfer", 2),
+    GAMING_HUD("Gaming Hub", 3)
 }
 
 private data class FloatingWindowState(
@@ -108,7 +110,8 @@ fun DesktopWorkspaceScreen(
             FloatingWindowState(DesktopAppKind.NOTES_CLIPBOARD, 330f, 8f, 290, 185, 1f, true),
             FloatingWindowState(DesktopAppKind.TELEMETRY, 12f, 8f, 290, 185, 2f, true),
             FloatingWindowState(DesktopAppKind.CALCULATOR, 320f, 8f, 290, 185, 1f, true),
-            FloatingWindowState(DesktopAppKind.SCRATCHPAD, 16f, 8f, 340, 200, 2f, true)
+            FloatingWindowState(DesktopAppKind.SCRATCHPAD, 16f, 8f, 340, 200, 2f, true),
+            FloatingWindowState(DesktopAppKind.GAMING_HUD, 16f, 8f, 360, 200, 2f, true)
         )
     }
 
@@ -133,7 +136,7 @@ fun DesktopWorkspaceScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("WS 1: NEURAL", "WS 2: UTILITY", "WS 3: STUDIO").forEachIndexed { idx, label ->
+            listOf("WS 1: NEURAL", "WS 2: UTILITY", "WS 3: STUDIO", "WS 4: GAMING").forEachIndexed { idx, label ->
                 val active = activeWorkspace == idx
                 Surface(
                     modifier = Modifier
@@ -484,6 +487,70 @@ fun DesktopWorkspaceScreen(
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Text("SEND TO STUDIO", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    DesktopAppKind.GAMING_HUD -> {
+                                        Text(
+                                            "GAMING WORKSPACE (No overclock claims • Real Android metrics)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = JarvisCyan
+                                        )
+                                        Text(
+                                            "BATTERY: ${telemetry.batteryPercent}% • ${telemetry.batteryTempC.toInt()}°C • RAM FREE: %.1f GB".format(telemetry.ramAvailableGb),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = JarvisEmerald
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Surface(
+                                                modifier = Modifier.weight(1f).height(48.dp).clickable {
+                                                    viewModel.mediaManager.toggleAudioPlayPause()
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = JarvisCyan.copy(alpha = 0.16f),
+                                                border = BorderStroke(1.dp, JarvisBorderBright)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text("PLAY / PAUSE", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                                                }
+                                            }
+                                            Surface(
+                                                modifier = Modifier.weight(1f).height(48.dp).clickable {
+                                                    viewModel.mediaManager.closeAndReleaseAudio()
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = UltronCrimson.copy(alpha = 0.16f),
+                                                border = BorderStroke(1.dp, UltronCrimson)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text("STOP AUDIO", style = MaterialTheme.typography.labelSmall, color = UltronCrimson)
+                                                }
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Surface(
+                                                modifier = Modifier.weight(1f).height(48.dp).clickable {
+                                                    viewModel.appLauncher.openSystemSettings(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = JarvisGlass,
+                                                border = BorderStroke(1.dp, JarvisBorderSubtle)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text("DND SETTINGS", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
+                                                }
+                                            }
+                                            Surface(
+                                                modifier = Modifier.weight(1f).height(48.dp).clickable {
+                                                    viewModel.openFloatingWindow(UltronFloatingWindowType.SYSTEM_INFO)
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = JarvisGlass,
+                                                border = BorderStroke(1.dp, JarvisBorderSubtle)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text("SYS OVERLAY", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
                                                 }
                                             }
                                         }

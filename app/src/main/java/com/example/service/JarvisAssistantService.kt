@@ -482,7 +482,7 @@ class JarvisAssistantService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_ultron_notification)
             .setContentTitle(getString(R.string.assistant_service_title))
             .setContentText(_standbyStatusText.value)
             .setContentIntent(openAppIntent)

@@ -94,11 +94,23 @@ import com.example.engine.MultiAgentOrchestrator
 import com.example.engine.MusicGenerationRequest
 import com.example.engine.NetworkDiagnosticResult
 import com.example.engine.PdfPreviewData
+import com.example.engine.AuditLogEntry
+import com.example.engine.BrainContextSnapshot
+import com.example.engine.InputSource
+import com.example.engine.ReasoningStage
 import com.example.engine.SearchIntentType
+import com.example.engine.UltronActionAuditLog
 import com.example.engine.UltronAgentRole
+import com.example.engine.UltronContextResolver
+import com.example.engine.UltronFeedbackStore
 import com.example.engine.UltronFloatingWindowState
 import com.example.engine.UltronFloatingWindowType
+import com.example.engine.UltronInputManager
 import com.example.engine.UltronMediaPlayerManager
+import com.example.engine.UltronReasoningPromptBuilder
+import com.example.engine.UltronRiskEvaluator
+import com.example.engine.UltronTaskExecutionController
+import com.example.engine.UltronTaskSessionState
 import com.example.engine.UniversalSearchBundle
 import com.example.engine.UniversalSearchEngine
 import com.example.engine.VideoPlaybackUiState
@@ -239,6 +251,21 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _activeAgent = MutableStateFlow(UltronAgentRole.MAIN)
     val activeAgent: StateFlow<UltronAgentRole> = _activeAgent.asStateFlow()
+
+    private val taskController = UltronTaskExecutionController()
+    private val feedbackStore = UltronFeedbackStore(appContext)
+    private val actionAuditLogStore = UltronActionAuditLog()
+
+    private val _reasoningState = MutableStateFlow(UltronTaskSessionState())
+    val reasoningState: StateFlow<UltronTaskSessionState> = _reasoningState.asStateFlow()
+
+    val actionAuditLog: StateFlow<List<AuditLogEntry>> = actionAuditLogStore.entries
+
+    private val _learningEnabled = MutableStateFlow(feedbackStore.isLearningEnabled())
+    val learningEnabled: StateFlow<Boolean> = _learningEnabled.asStateFlow()
+
+    private val _learnedCorrections = MutableStateFlow(feedbackStore.getCorrections())
+    val learnedCorrections: StateFlow<List<String>> = _learnedCorrections.asStateFlow()
 
     private val _streamingReply = MutableStateFlow("")
     val streamingReply: StateFlow<String> = _streamingReply.asStateFlow()
@@ -612,11 +639,91 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun pauseActiveTask() {
+        if (!_reasoningState.value.isActive) return
+        taskController.pause()
+        _reasoningState.value = _reasoningState.value.copy(
+            stage = ReasoningStage.PAUSED,
+            isPaused = true,
+            progressSummary = "Paused by user. Tap Resume to continue or Stop to cancel.",
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+        showBanner("Task paused.")
+    }
+
+    fun resumeActiveTask() {
+        if (!_reasoningState.value.isPaused) return
+        taskController.resume()
+        _reasoningState.value = _reasoningState.value.copy(
+            stage = ReasoningStage.EXECUTING,
+            isPaused = false,
+            progressSummary = "Resuming task execution...",
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+        showBanner("Task resumed.")
+    }
+
+    fun setLearningEnabled(enabled: Boolean) {
+        feedbackStore.setLearningEnabled(enabled)
+        _learningEnabled.value = enabled
+        showBanner(if (enabled) "Explicit feedback learning enabled." else "Feedback learning paused.")
+    }
+
+    fun recordUserCorrection(note: String) {
+        feedbackStore.recordCorrection(note)
+        _learnedCorrections.value = feedbackStore.getCorrections()
+        if (_learningEnabled.value) {
+            showBanner("Preference correction saved.")
+        }
+    }
+
+    fun clearLearnedCorrections() {
+        feedbackStore.clearAll()
+        _learnedCorrections.value = emptyList()
+        showBanner("Cleared learned corrections.")
+    }
+
+    fun clearActionAuditLog() {
+        actionAuditLogStore.clear()
+        showBanner("Action audit log cleared.")
+    }
+
+    private fun buildBrainContextSnapshot(): BrainContextSnapshot {
+        val activeWin = _floatingWindows.value.values
+            .filter { !it.isMinimized }
+            .maxByOrNull { it.zOrder }
+            ?.type
+        val audio = audioPlaybackState.value
+        val video = videoPlaybackState.value
+        val ctx = _executionContext.value
+        return BrainContextSnapshot(
+            activeWindow = activeWin,
+            openWindowCount = _floatingWindows.value.size,
+            isAudioPlaying = audio.isPlaying,
+            currentTrackTitle = audio.currentTrack?.title ?: video.currentVideo?.title.orEmpty(),
+            isVideoPlaying = video.isPlaying,
+            selectedFileName = _selectedManagedFile.value?.name.orEmpty(),
+            lastOpenedApp = ctx.lastOpenedAppName,
+            lastSearchQuery = ctx.lastSearchQuery,
+            isOnline = deviceController.telemetry.value.isOnline
+        )
+    }
+
     fun cancelOngoingTask(spokenFeedback: Boolean = true) {
+        taskController.cancel()
         activeExecutionJob?.cancel()
         activeExecutionJob = null
         _isThinking.value = false
         _streamingReply.value = ""
+        val prevAgent = _activeAgent.value
+        _reasoningState.value = _reasoningState.value.copy(
+            stage = ReasoningStage.CANCELLED,
+            isPaused = false,
+            isCancellable = false,
+            progressSummary = "Cancelled by user.",
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+        actionAuditLogStore.record(ReasoningStage.CANCELLED, prevAgent, "Task cancelled by user", verified = true)
         voiceEngine.stopSpeaking()
         voiceEngine.stopListening()
         showBanner("Ongoing task cancelled.")
@@ -733,6 +840,21 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
         _aiError.value = null
         _streamingReply.value = ""
+        taskController.reset()
+        val taskId = UUID.randomUUID().toString().take(8)
+        val initialTeam = MultiAgentOrchestrator.selectAgentTeam(text, isVoiceMode = forceSpeak)
+        _activeAgent.value = initialTeam.primary
+        _reasoningState.value = UltronTaskSessionState(
+            taskId = taskId,
+            goal = text.take(120),
+            stage = ReasoningStage.ANALYSING,
+            primaryAgent = initialTeam.primary,
+            activeAgents = initialTeam.allRoles,
+            progressSummary = "Analysing intent and context...",
+            isPaused = false,
+            isCancellable = true,
+            lastUpdatedMs = System.currentTimeMillis()
+        )
 
         activeExecutionJob = viewModelScope.launch {
             val convId = _activeConversationId.value ?: run {
@@ -750,14 +872,84 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             db.messageDao().insert(MessageEntity(conversationId = convId, role = "user", content = text))
 
             val currentSettings = prefs.current()
+            val brainCtx = buildBrainContextSnapshot()
+            val brainInput = UltronInputManager.process(
+                raw = text,
+                source = if (forceSpeak) InputSource.VOICE else InputSource.TEXT
+            )
+            val lastAssistantMsg = historyBefore.lastOrNull { it.role == "model" }?.content.orEmpty()
+            val resolved = UltronContextResolver.resolve(
+                input = brainInput.normalizedText,
+                context = brainCtx,
+                lastCommandRaw = _executionContext.value.lastCommandRaw,
+                lastAssistantReply = lastAssistantMsg
+            )
+            if (resolved.needsClarification && resolved.clarificationQuestion != null) {
+                val clarify = resolved.clarificationQuestion
+                db.messageDao().insert(
+                    MessageEntity(
+                        conversationId = convId,
+                        role = "model",
+                        content = clarify,
+                        actionBadge = "CLARIFY • ${UltronAgentRole.REASONING.code}"
+                    )
+                )
+                _reasoningState.value = _reasoningState.value.copy(
+                    stage = ReasoningStage.COMPLETED,
+                    isCancellable = false,
+                    progressSummary = "Clarification requested.",
+                    verificationSummary = "Avoided guessing missing referent.",
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                actionAuditLogStore.record(ReasoningStage.COMPLETED, UltronAgentRole.REASONING, "Requested clarification for ambiguous reference", verified = true)
+                if (forceSpeak || currentSettings.autoSpeakReplies) speakIfAllowed(clarify)
+                return@launch
+            }
+
+            val effectiveText = resolved.resolvedInput
+            val effectiveParsedPreCheck = AutonomousCommandParser.parse(effectiveText)
+            val team = MultiAgentOrchestrator.selectAgentTeam(effectiveText, isVoiceMode = forceSpeak)
+            val risk = UltronRiskEvaluator.evaluate(effectiveText)
+            _activeAgent.value = team.primary
+            _reasoningState.value = _reasoningState.value.copy(
+                stage = ReasoningStage.PLANNING,
+                primaryAgent = team.primary,
+                activeAgents = team.allRoles,
+                riskWarning = team.conflictWarning ?: risk.reason,
+                progressSummary = "Planning with ${team.allRoles.joinToString("/") { it.code }}...",
+                lastUpdatedMs = System.currentTimeMillis()
+            )
+
+            // Guard against contradictory instructions before executing local commands
+            if (team.conflictWarning != null && effectiveParsedPreCheck != null) {
+                val warnReply = "${team.conflictWarning} Which action should I perform first?"
+                db.messageDao().insert(
+                    MessageEntity(conversationId = convId, role = "model", content = warnReply, actionBadge = "CONFLICT CHECK")
+                )
+                _reasoningState.value = _reasoningState.value.copy(
+                    stage = ReasoningStage.COMPLETED,
+                    isCancellable = false,
+                    progressSummary = "Conflict detected; awaiting clarification.",
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                actionAuditLogStore.record(ReasoningStage.COMPLETED, UltronAgentRole.SECURITY, warnReply, verified = true)
+                if (forceSpeak || currentSettings.autoSpeakReplies) speakIfAllowed(warnReply)
+                return@launch
+            }
+
             // Custom Voice Command macro matching
             val customMatch = withContext(Dispatchers.IO) {
                 db.customCommandDao().getEnabledSnapshot().firstOrNull {
-                    it.triggerPhrase.equals(text, ignoreCase = true) ||
-                        text.lowercase().contains(it.triggerPhrase.lowercase())
+                    it.triggerPhrase.equals(effectiveText, ignoreCase = true) ||
+                        effectiveText.lowercase().contains(it.triggerPhrase.lowercase())
                 }
             }
             if (customMatch != null) {
+                _reasoningState.value = _reasoningState.value.copy(
+                    stage = ReasoningStage.EXECUTING,
+                    progressSummary = "Running macro: ${customMatch.triggerPhrase}",
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
                 val reply = runMultiStepPlan(customMatch.actionSteps)
                 db.messageDao().insert(
                     MessageEntity(
@@ -767,6 +959,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                         actionBadge = "MACRO • ${customMatch.agentRole}"
                     )
                 )
+                _reasoningState.value = _reasoningState.value.copy(
+                    stage = ReasoningStage.COMPLETED,
+                    isCancellable = false,
+                    progressSummary = "Macro completed.",
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                actionAuditLogStore.record(ReasoningStage.COMPLETED, team.primary, "Macro ${customMatch.triggerPhrase} executed", verified = true)
                 if (forceSpeak || currentSettings.autoSpeakReplies) {
                     speakIfAllowed(reply)
                 }
@@ -774,12 +973,17 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             // Multi-step compound native commands ("turn on flashlight and then open youtube")
-            val compoundSteps = if (parsedPreCheck is LocalNativeCommand.AppSearchWorkflow) {
+            val compoundSteps = if (effectiveParsedPreCheck is LocalNativeCommand.AppSearchWorkflow) {
                 emptyList()
             } else {
-                MultiAgentOrchestrator.decomposeCompoundCommands(text)
+                MultiAgentOrchestrator.decomposeCompoundCommands(effectiveText)
             }
             if (compoundSteps.size > 1 && compoundSteps.all { AutonomousCommandParser.parse(it.payload) != null }) {
+                _reasoningState.value = _reasoningState.value.copy(
+                    stage = ReasoningStage.EXECUTING,
+                    progressSummary = "Executing ${compoundSteps.size}-step workflow...",
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
                 val reply = executeAutonomousStepsList(compoundSteps, currentSettings.preferredAddressTitle)
                 db.messageDao().insert(
                     MessageEntity(
@@ -789,6 +993,20 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                         actionBadge = "MULTI-STEP (${compoundSteps.size})"
                     )
                 )
+                val allOk = !reply.contains("[FAILED]")
+                _reasoningState.value = _reasoningState.value.copy(
+                    stage = if (allOk) ReasoningStage.COMPLETED else ReasoningStage.FAILED,
+                    isCancellable = false,
+                    progressSummary = if (allOk) "All ${compoundSteps.size} steps verified." else "Completed with step issues.",
+                    verificationSummary = reply.lines().firstOrNull().orEmpty(),
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                actionAuditLogStore.record(
+                    if (allOk) ReasoningStage.COMPLETED else ReasoningStage.FAILED,
+                    team.primary,
+                    "Compound plan (${compoundSteps.size} steps): $effectiveText",
+                    verified = allOk
+                )
                 if (forceSpeak || currentSettings.autoSpeakReplies) {
                     speakIfAllowed(reply)
                 }
@@ -796,7 +1014,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             // Fast-path autonomous native command execution without waiting on cloud LLM roundtrip
-            val fastHandled = tryHandleLocalNativeCommand(text, currentSettings.preferredAddressTitle)
+            val fastHandled = tryHandleLocalNativeCommand(effectiveText, currentSettings.preferredAddressTitle)
             if (fastHandled != null) {
                 val (reply, badge) = fastHandled
                 val taskStatus = if (
@@ -808,10 +1026,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 ) "WARN" else "SUCCESS"
                 db.taskLogDao().insert(
                     TaskLogEntity(
-                        planId = UUID.randomUUID().toString().take(8),
+                        planId = taskId,
                         stepOrder = 1,
-                        agentName = UltronAgentRole.AUTOMATION.displayName,
-                        title = text.take(80),
+                        agentName = team.primary.displayName,
+                        title = effectiveText.take(80),
                         actionType = badge,
                         status = taskStatus,
                         resultMessage = reply
@@ -824,6 +1042,20 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                         content = reply,
                         actionBadge = badge
                     )
+                )
+                val ok = taskStatus == "SUCCESS"
+                _reasoningState.value = _reasoningState.value.copy(
+                    stage = if (ok) ReasoningStage.COMPLETED else ReasoningStage.FAILED,
+                    isCancellable = false,
+                    progressSummary = badge,
+                    verificationSummary = reply.take(120),
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                actionAuditLogStore.record(
+                    if (ok) ReasoningStage.COMPLETED else ReasoningStage.FAILED,
+                    team.primary,
+                    "$badge: $effectiveText",
+                    verified = ok
                 )
                 if (forceSpeak || currentSettings.autoSpeakReplies) {
                     voiceEngine.speak(
@@ -842,26 +1074,45 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 val offlineMsg = "Firebase AI Logic is not initialized in this APK (google-services.json missing). Local voice & device controls remain active."
                 _aiError.value = offlineMsg
                 _geminiHealthStatus.value = "Config Missing"
+                _reasoningState.value = _reasoningState.value.copy(
+                    stage = ReasoningStage.FAILED,
+                    isCancellable = false,
+                    progressSummary = "Offline / AI backend unavailable.",
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                actionAuditLogStore.record(ReasoningStage.FAILED, team.primary, "AI backend unavailable (offline/missing config)", verified = false)
                 db.messageDao().insert(MessageEntity(conversationId = convId, role = "system", content = offlineMsg))
                 return@launch
             }
 
-            val selectedAgent = MultiAgentOrchestrator.classifyAgentRole(text, isVoiceMode = forceSpeak)
+            val selectedAgent = team.primary
             _activeAgent.value = selectedAgent
             _isThinking.value = true
+            _reasoningState.value = _reasoningState.value.copy(
+                stage = ReasoningStage.EXECUTING,
+                progressSummary = "Reasoning with ${selectedAgent.displayName}...",
+                lastUpdatedMs = System.currentTimeMillis()
+            )
             speechMuted = false
             var spoken = 0
             var firstMs = 0L
             val started = System.currentTimeMillis()
             try {
+                taskController.awaitCheckpoint()
                 val (liveContext, allMemories, telemetrySummary) = coroutineScope {
                     val liveDeferred = async(Dispatchers.IO) {
-                        withTimeoutOrNull(2_500L) { maybeFetchLiveContext(text) }
+                        withTimeoutOrNull(2_500L) { maybeFetchLiveContext(effectiveText) }
                     }
                     val memDeferred = async(Dispatchers.IO) { db.memoryDao().getAllSnapshot() }
                     val telDeferred = async(Dispatchers.IO) { deviceController.buildTelemetrySummaryForAi() }
                     Triple(liveDeferred.await(), memDeferred.await(), telDeferred.await())
                 }
+                val reasoningAddendum = UltronReasoningPromptBuilder.buildAddendum(
+                    team = team,
+                    corrections = _learnedCorrections.value,
+                    learningEnabled = _learningEnabled.value,
+                    riskAssessment = risk
+                )
 
                 val response = aiEngine.chatStream(
                     preferredModel = currentSettings.preferredModel,
@@ -870,9 +1121,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     memories = allMemories,
                     telemetrySummary = telemetrySummary,
                     historyMessages = historyBefore,
-                    userMessage = text,
+                    userMessage = effectiveText,
                     liveContext = liveContext,
                     agentRole = selectedAgent,
+                    reasoningAddendum = reasoningAddendum,
                     onPartialText = { partial ->
                         _streamingReply.value = partial
                         if (firstMs == 0L) firstMs = System.currentTimeMillis() - started
@@ -893,9 +1145,18 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 )
 
+                taskController.awaitCheckpoint()
                 val executedBadges = mutableListOf<String>()
-                val planId = UUID.randomUUID().toString().take(8)
+                if (response.actions.isNotEmpty()) {
+                    _reasoningState.value = _reasoningState.value.copy(
+                        stage = ReasoningStage.VERIFYING,
+                        progressSummary = "Executing & verifying ${response.actions.size} action(s)...",
+                        lastUpdatedMs = System.currentTimeMillis()
+                    )
+                }
+                val planId = taskId
                 response.actions.forEachIndexed { idx, action ->
+                    taskController.awaitCheckpoint()
                     val badge = executeParsedAction(action)
                     if (badge != null) {
                         executedBadges.add(badge)
@@ -909,6 +1170,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                                 status = "SUCCESS",
                                 resultMessage = badge
                             )
+                        )
+                        actionAuditLogStore.record(
+                            ReasoningStage.VERIFYING,
+                            selectedAgent,
+                            "${action.type}: $badge",
+                            verified = !badge.contains("FAIL", ignoreCase = true) && !badge.contains("DENIED", ignoreCase = true)
                         )
                     }
                 }
@@ -925,6 +1192,19 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 )
                 val ttftSec = "%.2f".format(firstMs.coerceAtLeast(1L) / 1000.0)
                 _geminiHealthStatus.value = "Online • ${response.modelUsed} • ${selectedAgent.code} • TTFT ${ttftSec}s"
+                _reasoningState.value = _reasoningState.value.copy(
+                    stage = ReasoningStage.COMPLETED,
+                    isCancellable = false,
+                    progressSummary = "Completed via ${response.modelUsed}",
+                    verificationSummary = if (executedBadges.isNotEmpty()) executedBadges.joinToString(" • ") else "Response verified",
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                actionAuditLogStore.record(
+                    ReasoningStage.COMPLETED,
+                    selectedAgent,
+                    "AI response (${response.modelUsed}, ${response.latencyMs}ms)",
+                    verified = true
+                )
                 _streamingReply.value = ""
                 _isThinking.value = false
 
@@ -958,14 +1238,35 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 Log.e(TAG, "AI response timed out", e)
                 _aiError.value = "Connection to Gemini timed out. Please try again."
                 _geminiHealthStatus.value = "Timeout"
+                _reasoningState.value = _reasoningState.value.copy(
+                    stage = ReasoningStage.FAILED,
+                    isCancellable = false,
+                    progressSummary = "AI request timed out.",
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                actionAuditLogStore.record(ReasoningStage.FAILED, selectedAgent, "Gemini stream timeout", verified = false)
                 recordDiagnostic("NETWORK", "ERROR", "Gemini Stream Timeout", e.localizedMessage ?: "Timeout")
             } catch (e: CancellationException) {
+                _reasoningState.value = _reasoningState.value.copy(
+                    stage = ReasoningStage.CANCELLED,
+                    isPaused = false,
+                    isCancellable = false,
+                    progressSummary = "Cancelled.",
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Gemini chat error", e)
                 val msg = e.localizedMessage ?: "AI request failed."
                 _aiError.value = msg
                 _geminiHealthStatus.value = "Error • Check App Check / network"
+                _reasoningState.value = _reasoningState.value.copy(
+                    stage = ReasoningStage.FAILED,
+                    isCancellable = false,
+                    progressSummary = "Error: ${msg.take(60)}",
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                actionAuditLogStore.record(ReasoningStage.FAILED, selectedAgent, "AI failure: $msg", verified = false)
                 recordDiagnostic("AI_LATENCY", "ERROR", "Gemini Failure", msg)
                 db.messageDao().insert(
                     MessageEntity(
@@ -986,6 +1287,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         addressTitle: String,
         allowContextualRepeat: Boolean = true
     ): Pair<String, String>? {
+        handleDesktopOsVoiceCommand(rawText, addressTitle)?.let { return it }
         val parsed = AutonomousCommandParser.parse(rawText) ?: return null
         val replyAndBadge: Pair<String, String>? = when (parsed) {
             is LocalNativeCommand.SetFlashlight -> {
@@ -1614,7 +1916,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     "MINIMIZE" -> minimizeFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
                     "SMALL" -> restoreSmallWindow(UltronFloatingWindowType.VIDEO_PLAYER)
                     "CLOSE" -> {
-                        mediaManager.pauseVideo()
+                        mediaManager.closeAndReleaseVideo()
                         closeFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER)
                     }
                 }
@@ -2255,6 +2557,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         val planId = UUID.randomUUID().toString().take(8)
         val results = mutableListOf<String>()
         for (step in steps) {
+            taskController.awaitCheckpoint()
+            _reasoningState.value = _reasoningState.value.copy(
+                stage = ReasoningStage.EXECUTING,
+                primaryAgent = step.agent,
+                progressSummary = "Step ${step.order}/${steps.size}: ${step.title.take(40)}",
+                lastUpdatedMs = System.currentTimeMillis()
+            )
             val rowId = db.taskLogDao().insert(
                 TaskLogEntity(
                     planId = planId,
@@ -2269,6 +2578,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             if (handled == null) {
                 // Retry once after brief yield for transient lookup stability
                 delay(180L)
+                taskController.awaitCheckpoint()
                 handled = tryHandleLocalNativeCommand(step.payload, addressTitle)
             }
             val finalStatus = if (handled != null) "SUCCESS" else "FAILED"
@@ -2724,16 +3034,40 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             .apply()
     }
 
+    private fun focusWindowMap(
+        map: MutableMap<UltronFloatingWindowType, UltronFloatingWindowState>,
+        focusedType: UltronFloatingWindowType?
+    ) {
+        map.keys.toList().forEach { k ->
+            val st = map[k] ?: return@forEach
+            val shouldFocus = k == focusedType
+            if (st.isFocused != shouldFocus) {
+                map[k] = st.copy(isFocused = shouldFocus)
+            }
+        }
+    }
+
     fun openFloatingWindow(type: UltronFloatingWindowType) {
         topFloatingZ += 1f
         val curMap = _floatingWindows.value.toMutableMap()
-        val existing = curMap[type] ?: restoreWindowLayout(type)
+        val existing = curMap[type]
+        val base = existing ?: restoreWindowLayout(type)
         val openSiblings = curMap.values.count { it.isOpen && !it.isMinimized && it.type != type }
-        val defaultX = if (existing.isOpen) existing.xPx else (24f + (openSiblings % 3) * 140f)
-        val defaultY = if (existing.isOpen) existing.yPx else (16f + (openSiblings % 2) * 32f)
-        curMap[type] = existing.copy(
+        val defaultX = if (existing != null && existing.isOpen) existing.xPx else (24f + (openSiblings % 4) * 90f)
+        val defaultY = if (existing != null && existing.isOpen) existing.yPx else (16f + (openSiblings % 3) * 32f)
+        focusWindowMap(curMap, null)
+        val nextLifecycle = when {
+            existing == null -> com.example.engine.UltronWindowLifecycleState.OPEN
+            existing.isMinimized -> com.example.engine.UltronWindowLifecycleState.RESTORED
+            existing.isMaximized -> com.example.engine.UltronWindowLifecycleState.MAXIMIZED
+            else -> com.example.engine.UltronWindowLifecycleState.OPEN
+        }
+        curMap[type] = base.copy(
+            windowId = if (existing == null || !existing.isOpen) "${type.name}_${java.util.UUID.randomUUID().toString().take(8)}" else existing.windowId,
             isOpen = true,
             isMinimized = false,
+            isFocused = true,
+            lifecycleState = nextLifecycle,
             xPx = defaultX,
             yPx = defaultY,
             zOrder = topFloatingZ
@@ -2745,14 +3079,41 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
         topFloatingZ += 1f
-        curMap[type] = existing.copy(isOpen = true, isMinimized = false, zOrder = topFloatingZ)
+        focusWindowMap(curMap, null)
+        val nextLifecycle = if (existing.isMinimized) com.example.engine.UltronWindowLifecycleState.RESTORED
+        else if (existing.isMaximized) com.example.engine.UltronWindowLifecycleState.MAXIMIZED
+        else com.example.engine.UltronWindowLifecycleState.OPEN
+        curMap[type] = existing.copy(
+            isOpen = true,
+            isMinimized = false,
+            isFocused = true,
+            lifecycleState = nextLifecycle,
+            zOrder = topFloatingZ
+        )
         _floatingWindows.value = curMap
     }
 
     fun minimizeFloatingWindow(type: UltronFloatingWindowType) {
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
-        curMap[type] = existing.copy(isOpen = true, isMinimized = true, isMaximized = false, snapMode = "NONE")
+        if (type == UltronFloatingWindowType.MEDIA_PLAYER && !settings.value.backgroundPlaybackOnMinimize) {
+            mediaManager.pauseAudio()
+        }
+        val preservePrev = existing.isMaximized || existing.snapMode != "NONE"
+        curMap[type] = existing.copy(
+            isOpen = true,
+            isMinimized = true,
+            isMaximized = false,
+            isFocused = false,
+            lifecycleState = com.example.engine.UltronWindowLifecycleState.MINIMIZED,
+            previousXPx = if (preservePrev) existing.previousXPx else existing.xPx,
+            previousYPx = if (preservePrev) existing.previousYPx else existing.yPx,
+            previousWidthDp = if (preservePrev) existing.previousWidthDp else existing.widthDp,
+            previousHeightDp = if (preservePrev) existing.previousHeightDp else existing.heightDp
+        )
+        // Promote top remaining visible window to focused
+        val nextTop = curMap.values.filter { it.isOpen && !it.isMinimized }.maxByOrNull { it.zOrder }?.type
+        focusWindowMap(curMap, nextTop)
         _floatingWindows.value = curMap
     }
 
@@ -2760,14 +3121,38 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         topFloatingZ += 1f
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
+        val currentlySnappedOrMax = existing.isMaximized || existing.snapMode != "NONE"
         val nextMax = !(existing.isMaximized || existing.snapMode == "MAX")
-        curMap[type] = existing.copy(
-            isOpen = true,
-            isMinimized = false,
-            isMaximized = nextMax,
-            snapMode = if (nextMax) "MAX" else "NONE",
-            zOrder = topFloatingZ
-        )
+        focusWindowMap(curMap, null)
+        curMap[type] = if (nextMax) {
+            existing.copy(
+                isOpen = true,
+                isMinimized = false,
+                isMaximized = true,
+                isFocused = true,
+                lifecycleState = com.example.engine.UltronWindowLifecycleState.MAXIMIZED,
+                snapMode = "MAX",
+                previousXPx = if (currentlySnappedOrMax) existing.previousXPx else existing.xPx,
+                previousYPx = if (currentlySnappedOrMax) existing.previousYPx else existing.yPx,
+                previousWidthDp = if (currentlySnappedOrMax) existing.previousWidthDp else existing.widthDp,
+                previousHeightDp = if (currentlySnappedOrMax) existing.previousHeightDp else existing.heightDp,
+                zOrder = topFloatingZ
+            )
+        } else {
+            existing.copy(
+                isOpen = true,
+                isMinimized = false,
+                isMaximized = false,
+                isFocused = true,
+                lifecycleState = com.example.engine.UltronWindowLifecycleState.RESTORED,
+                snapMode = "NONE",
+                xPx = existing.previousXPx,
+                yPx = existing.previousYPx,
+                widthDp = existing.previousWidthDp.coerceIn(type.minWidthDp, 1200),
+                heightDp = existing.previousHeightDp.coerceIn(type.minHeightDp, 760),
+                zOrder = topFloatingZ
+            )
+        }
         _floatingWindows.value = curMap
     }
 
@@ -2775,10 +3160,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         topFloatingZ += 1f
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
+        focusWindowMap(curMap, null)
         val updated = existing.copy(
             isOpen = true,
             isMinimized = false,
             isMaximized = false,
+            isFocused = true,
+            lifecycleState = com.example.engine.UltronWindowLifecycleState.RESTORED,
             snapMode = "NONE",
             widthDp = type.defaultWidthDp,
             heightDp = type.defaultHeightDp,
@@ -2789,18 +3177,61 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         persistWindowLayout(updated)
     }
 
+    /**
+     * Truly closes a floating window:
+     * 1. Marks CLOSING and releases associated media/resources (respecting keepAudioOnClose).
+     * 2. Persists only layout geometry (never open state).
+     * 3. Removes the window instance from the active registry & taskbar so it cannot stay minimized.
+     */
     fun closeFloatingWindow(type: UltronFloatingWindowType) {
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
-        persistWindowLayout(existing)
-        curMap[type] = existing.copy(isOpen = false, isMinimized = false, isMaximized = false, snapMode = "NONE")
+        curMap[type] = existing.copy(
+            lifecycleState = com.example.engine.UltronWindowLifecycleState.CLOSING,
+            isFocused = false
+        )
+        _floatingWindows.value = curMap.toMap()
+
+        when (type) {
+            UltronFloatingWindowType.MEDIA_PLAYER -> {
+                if (!settings.value.keepAudioOnClose) {
+                    mediaManager.closeAndReleaseAudio()
+                }
+            }
+            UltronFloatingWindowType.VIDEO_PLAYER -> {
+                mediaManager.closeAndReleaseVideo()
+            }
+            else -> Unit
+        }
+
+        val layoutToSave = if (existing.isMaximized || existing.snapMode != "NONE") {
+            existing.copy(
+                xPx = existing.previousXPx,
+                yPx = existing.previousYPx,
+                widthDp = existing.previousWidthDp,
+                heightDp = existing.previousHeightDp
+            )
+        } else existing
+        persistWindowLayout(layoutToSave)
+
+        curMap.remove(type)
+        val nextTop = curMap.values.filter { it.isOpen && !it.isMinimized }.maxByOrNull { it.zOrder }?.type
+        focusWindowMap(curMap, nextTop)
         _floatingWindows.value = curMap
     }
 
     fun moveFloatingWindow(type: UltronFloatingWindowType, newX: Float, newY: Float) {
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
-        val updated = existing.copy(xPx = newX, yPx = newY)
+        val updated = existing.copy(
+            xPx = newX,
+            yPx = newY,
+            previousXPx = newX,
+            previousYPx = newY,
+            isMaximized = false,
+            snapMode = "NONE",
+            lifecycleState = com.example.engine.UltronWindowLifecycleState.OPEN
+        )
         curMap[type] = updated
         _floatingWindows.value = curMap
         persistWindowLayout(updated)
@@ -2809,11 +3240,16 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun resizeFloatingWindow(type: UltronFloatingWindowType, newWidthDp: Int, newHeightDp: Int) {
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
+        val w = newWidthDp.coerceIn(type.minWidthDp, 1200)
+        val h = newHeightDp.coerceIn(type.minHeightDp, 760)
         val updated = existing.copy(
-            widthDp = newWidthDp.coerceIn(type.minWidthDp, 1200),
-            heightDp = newHeightDp.coerceIn(type.minHeightDp, 760),
+            widthDp = w,
+            heightDp = h,
+            previousWidthDp = w,
+            previousHeightDp = h,
             isMaximized = false,
-            snapMode = "NONE"
+            snapMode = "NONE",
+            lifecycleState = com.example.engine.UltronWindowLifecycleState.OPEN
         )
         curMap[type] = updated
         _floatingWindows.value = curMap
@@ -2829,13 +3265,51 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     ) {
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
+        val w = newWidthDp.coerceIn(type.minWidthDp, 1200)
+        val h = newHeightDp.coerceIn(type.minHeightDp, 760)
         val updated = existing.copy(
             xPx = newX,
             yPx = newY,
-            widthDp = newWidthDp.coerceIn(type.minWidthDp, 1200),
-            heightDp = newHeightDp.coerceIn(type.minHeightDp, 760),
+            widthDp = w,
+            heightDp = h,
+            previousXPx = newX,
+            previousYPx = newY,
+            previousWidthDp = w,
+            previousHeightDp = h,
             isMaximized = false,
-            snapMode = "NONE"
+            snapMode = "NONE",
+            lifecycleState = com.example.engine.UltronWindowLifecycleState.OPEN
+        )
+        curMap[type] = updated
+        _floatingWindows.value = curMap
+        persistWindowLayout(updated)
+    }
+
+    fun centerFloatingWindow(
+        type: UltronFloatingWindowType,
+        areaWidthPx: Float,
+        areaHeightPx: Float,
+        density: Float
+    ) {
+        val curMap = _floatingWindows.value.toMutableMap()
+        val existing = curMap[type] ?: return
+        val wPx = existing.widthDp * density
+        val hPx = existing.heightDp * density
+        val cx = ((areaWidthPx - wPx) / 2f).coerceAtLeast(0f)
+        val cy = ((areaHeightPx - hPx) / 2f).coerceAtLeast(0f)
+        topFloatingZ += 1f
+        focusWindowMap(curMap, null)
+        val updated = existing.copy(
+            xPx = cx,
+            yPx = cy,
+            previousXPx = cx,
+            previousYPx = cy,
+            isMaximized = false,
+            isMinimized = false,
+            isFocused = true,
+            snapMode = "NONE",
+            lifecycleState = com.example.engine.UltronWindowLifecycleState.RESTORED,
+            zOrder = topFloatingZ
         )
         curMap[type] = updated
         _floatingWindows.value = curMap
@@ -2845,12 +3319,38 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun snapFloatingWindow(type: UltronFloatingWindowType, snapMode: String) {
         val curMap = _floatingWindows.value.toMutableMap()
         val existing = curMap[type] ?: return
+        val normalized = runCatching { com.example.engine.WindowSnapZone.valueOf(snapMode.uppercase()).name }
+            .getOrDefault("NONE")
+        val wasSnapped = existing.isMaximized || existing.snapMode != "NONE"
         topFloatingZ += 1f
-        curMap[type] = existing.copy(
-            snapMode = snapMode,
-            isMaximized = snapMode == "MAX",
-            zOrder = topFloatingZ
-        )
+        focusWindowMap(curMap, null)
+        curMap[type] = if (normalized == "NONE") {
+            existing.copy(
+                snapMode = "NONE",
+                isMaximized = false,
+                isMinimized = false,
+                isFocused = true,
+                lifecycleState = com.example.engine.UltronWindowLifecycleState.RESTORED,
+                xPx = existing.previousXPx,
+                yPx = existing.previousYPx,
+                widthDp = existing.previousWidthDp.coerceIn(type.minWidthDp, 1200),
+                heightDp = existing.previousHeightDp.coerceIn(type.minHeightDp, 760),
+                zOrder = topFloatingZ
+            )
+        } else {
+            existing.copy(
+                snapMode = normalized,
+                isMaximized = normalized == "MAX",
+                isMinimized = false,
+                isFocused = true,
+                lifecycleState = if (normalized == "MAX") com.example.engine.UltronWindowLifecycleState.MAXIMIZED else com.example.engine.UltronWindowLifecycleState.OPEN,
+                previousXPx = if (wasSnapped) existing.previousXPx else existing.xPx,
+                previousYPx = if (wasSnapped) existing.previousYPx else existing.yPx,
+                previousWidthDp = if (wasSnapped) existing.previousWidthDp else existing.widthDp,
+                previousHeightDp = if (wasSnapped) existing.previousHeightDp else existing.heightDp,
+                zOrder = topFloatingZ
+            )
+        }
         _floatingWindows.value = curMap
     }
 
@@ -2900,10 +3400,167 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun closeAllFloatingWindows() {
-        _floatingWindows.value = _floatingWindows.value.mapValues { (_, st) ->
-            persistWindowLayout(st)
-            st.copy(isOpen = false, isMinimized = false, isMaximized = false, snapMode = "NONE")
+        val snapshot = _floatingWindows.value
+        snapshot.values.forEach { st ->
+            val layoutToSave = if (st.isMaximized || st.snapMode != "NONE") {
+                st.copy(
+                    xPx = st.previousXPx,
+                    yPx = st.previousYPx,
+                    widthDp = st.previousWidthDp,
+                    heightDp = st.previousHeightDp
+                )
+            } else st
+            persistWindowLayout(layoutToSave)
         }
+        if (snapshot.containsKey(UltronFloatingWindowType.MEDIA_PLAYER) && !settings.value.keepAudioOnClose) {
+            mediaManager.closeAndReleaseAudio()
+        }
+        if (snapshot.containsKey(UltronFloatingWindowType.VIDEO_PLAYER)) {
+            mediaManager.closeAndReleaseVideo()
+        }
+        _floatingWindows.value = emptyMap()
+    }
+
+    private fun resolveWindowFromVoice(text: String): UltronFloatingWindowType? {
+        val lower = text.lowercase()
+        return when {
+            "music studio" in lower || "generator" in lower -> UltronFloatingWindowType.AI_MUSIC_STUDIO
+            "video" in lower || "youtube" in lower || "theater" in lower -> UltronFloatingWindowType.VIDEO_PLAYER
+            "music" in lower || "media" in lower || "player" in lower || "audio" in lower -> UltronFloatingWindowType.MEDIA_PLAYER
+            "browser" in lower || "web" in lower -> UltronFloatingWindowType.WEB_BROWSER
+            "search" in lower -> UltronFloatingWindowType.UNIVERSAL_SEARCH
+            "calc" in lower -> UltronFloatingWindowType.CALCULATOR
+            "editor" in lower || "notepad" in lower || "text" in lower -> UltronFloatingWindowType.TEXT_EDITOR
+            "clipboard" in lower -> UltronFloatingWindowType.CLIPBOARD_MANAGER
+            "system info" in lower || "specs" in lower -> UltronFloatingWindowType.SYSTEM_INFO
+            "image viewer" in lower || "gallery" in lower -> UltronFloatingWindowType.IMAGE_VIEWER
+            else -> null
+        }
+    }
+
+    private fun handleDesktopOsVoiceCommand(rawText: String, addressTitle: String): Pair<String, String>? {
+        val q = rawText.trim().lowercase()
+        if (q.isBlank()) return null
+
+        val topVisible = _floatingWindows.value.values
+            .filter { it.isOpen && !it.isMinimized }
+            .maxByOrNull { it.zOrder }
+
+        // Stop music / audio immediately
+        if (Regex("\\b(stop|kill|shut\\s+off|band\\s+koro|bondho\\s+koro)\\s+(the\\s+)?(music|song|audio|track|gaan)\\b").containsMatchIn(q) ||
+            q == "stop music" || q == "stop the music" || q == "stop audio"
+        ) {
+            mediaManager.closeAndReleaseAudio()
+            return "Stopped and cleared music playback, $addressTitle." to "AUDIO STOPPED"
+        }
+
+        // Close all windows
+        if (Regex("\\bclose\\s+all\\s+(floating\\s+)?windows\\b").containsMatchIn(q)) {
+            closeAllFloatingWindows()
+            return "All floating windows closed, $addressTitle." to "ALL CLOSED"
+        }
+
+        // Close active/named window
+        if (Regex("\\b(close|shut)\\s+(this|the|active|current)\\s+window\\b").containsMatchIn(q)) {
+            if (topVisible != null) {
+                closeFloatingWindow(topVisible.type)
+                return "Closed ${topVisible.type.title}, $addressTitle." to "WINDOW CLOSED"
+            }
+            return "No active floating window to close, $addressTitle." to "NO WINDOW"
+        }
+
+        // Minimize active/named window
+        if (Regex("\\bminimize\\s+(this|the|active|current)?\\s*(window|app|music|player|browser|video|search|calculator|editor)\\b").containsMatchIn(q)) {
+            val target = resolveWindowFromVoice(q) ?: topVisible?.type
+            if (target != null && _floatingWindows.value.containsKey(target)) {
+                minimizeFloatingWindow(target)
+                return "Minimized ${target.title}, $addressTitle." to "MINIMIZED"
+            }
+            return "No matching open window to minimize, $addressTitle." to "NO WINDOW"
+        }
+
+        // Move / snap window to corners or halves
+        if (Regex("\\b(move|snap|dock|put)\\b").containsMatchIn(q) &&
+            Regex("\\b(top[\\s-]?left|top[\\s-]?right|bottom[\\s-]?left|bottom[\\s-]?right|left|right|top|bottom|center|full\\s*screen|maximize)\\b").containsMatchIn(q)
+        ) {
+            val target = resolveWindowFromVoice(q) ?: topVisible?.type
+            if (target != null && _floatingWindows.value.containsKey(target)) {
+                val zone = when {
+                    Regex("top[\\s-]?left").containsMatchIn(q) -> "TOP_LEFT"
+                    Regex("top[\\s-]?right").containsMatchIn(q) -> "TOP_RIGHT"
+                    Regex("bottom[\\s-]?left").containsMatchIn(q) -> "BOTTOM_LEFT"
+                    Regex("bottom[\\s-]?right").containsMatchIn(q) -> "BOTTOM_RIGHT"
+                    "center" in q -> "CENTER"
+                    "full" in q || "maximize" in q -> "MAX"
+                    "left" in q -> "LEFT"
+                    "right" in q -> "RIGHT"
+                    "top" in q -> "TOP"
+                    "bottom" in q -> "BOTTOM"
+                    else -> "NONE"
+                }
+                if (zone == "CENTER") {
+                    val dm = appContext.resources.displayMetrics
+                    centerFloatingWindow(target, dm.widthPixels.toFloat(), dm.heightPixels.toFloat() * 0.78f, dm.density)
+                    return "Centered ${target.title}, $addressTitle." to "CENTERED"
+                }
+                snapFloatingWindow(target, zone)
+                return "Moved ${target.title} to ${zone.replace('_', ' ').lowercase()}, $addressTitle." to zone
+            }
+        }
+
+        // Resize active window bigger / smaller
+        if (Regex("\\b(make|resize)\\s+(this|the|current)?\\s*window\\s+(bigger|larger|smaller|tiny)\\b").containsMatchIn(q) ||
+            Regex("\\b(zoom|scale)\\s+(in|out)\\s+window\\b").containsMatchIn(q)
+        ) {
+            if (topVisible != null) {
+                val delta = if ("bigger" in q || "larger" in q || "zoom in" in q) 70 else -60
+                resizeFloatingWindow(topVisible.type, topVisible.widthDp + delta, topVisible.heightDp + (delta * 0.75f).toInt())
+                return "Resized ${topVisible.type.title}, $addressTitle." to "RESIZED"
+            }
+        }
+
+        // Avatar eye color voice customization
+        if (Regex("\\b(eye|eyes)\\b").containsMatchIn(q) &&
+            Regex("\\b(blue|cyan|red|crimson|green|emerald|gold|amber|yellow|white|ice|purple|violet)\\b").containsMatchIn(q)
+        ) {
+            val colorId = when {
+                "red" in q || "crimson" in q -> "CRIMSON"
+                "green" in q || "emerald" in q -> "EMERALD"
+                "gold" in q || "amber" in q || "yellow" in q -> "AMBER"
+                "white" in q || "ice" in q -> "ICE"
+                "purple" in q || "violet" in q -> "PURPLE"
+                else -> "CYAN"
+            }
+            updateSettings { it.copy(avatarEyeColor = colorId) }
+            return "Updated avatar eye optics to ${colorId.lowercase()}, $addressTitle." to "EYES $colorId"
+        }
+
+        // Avatar style switching
+        if (Regex("\\b(change|switch|set)\\s+(your\\s+)?avatar\\b").containsMatchIn(q)) {
+            val nextStyle = when {
+                "holo" in q || "wireframe" in q -> "AVATAR_HOLO"
+                "android" in q || "silver" in q || "robot" in q -> "AVATAR_ANDROID"
+                "female" in q || "woman" in q -> "AVATAR_FEMALE"
+                "male" in q || "man" in q -> "AVATAR_MALE"
+                "core" in q || "orb" in q || "arc" in q -> "CORE"
+                "ultron" in q || "3d" in q || "metallic" in q -> "AVATAR_ULTRON_3D"
+                else -> {
+                    val cycle = listOf("AVATAR_ULTRON_3D", "AVATAR_ANDROID", "AVATAR_HOLO", "AVATAR_MALE", "AVATAR_FEMALE", "CORE")
+                    val idx = cycle.indexOf(settings.value.avatarStyle)
+                    cycle[(idx + 1) % cycle.size]
+                }
+            }
+            updateSettings { it.copy(avatarStyle = nextStyle) }
+            return "Switched avatar to ${nextStyle.replace('_', ' ').lowercase()}, $addressTitle." to nextStyle
+        }
+
+        // Open global search quickly
+        if (q == "open search" || q == "global search" || q == "search bar") {
+            openFloatingWindow(UltronFloatingWindowType.UNIVERSAL_SEARCH)
+            return "Opened global desktop search, $addressTitle." to "SEARCH"
+        }
+
+        return null
     }
 
     private fun handleWindowOrMediaSessionCommand(

@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -36,12 +42,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.engine.UltronPluginRegistry
+import com.example.engine.UltronUpdateInspector
 import com.example.ui.components.HudGlassCard
 import com.example.ui.components.HudSubScreenHeader
 import com.example.ui.components.SectionHeaderText
+import com.example.ui.components.UltronBrandEmblem
+import com.example.ui.components.UltronFullLogo
+import com.example.ui.components.UltronLogoState
+import com.example.ui.components.UltronLogoVariant
 import com.example.ui.theme.JarvisAmber
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisBorderBright
@@ -54,6 +68,8 @@ import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTextPrimary
 import com.example.ui.theme.JarvisTextSecondary
 import com.example.viewmodel.JarvisViewModel
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 
 @Composable
 fun SettingsScreen(
@@ -76,10 +92,33 @@ fun SettingsScreen(
         return q.isBlank() || keywords.any { it.contains(q) }
     }
 
+    val context = LocalContext.current
+    val pluginRegistry = remember(context) { UltronPluginRegistry(context) }
+    var plugins by remember { mutableStateOf(pluginRegistry.listPlugins()) }
+    val updateInfo = remember(context) { UltronUpdateInspector.getInfo(context) }
+
+    val customAvatarPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.updateSettings {
+                it.copy(avatarStyle = "CUSTOM", customAvatarUri = uri.toString())
+            }
+            viewModel.showBanner("Custom avatar applied.")
+        }
+    }
+
     val showEngine = matchesSection("gemini", "model", "ai", "hydrogen", "flash", "firebase")
-    val showAvatar = matchesSection("avatar", "theme", "hud", "color", "visual", "boot", "startup", "proactive")
+    val showAvatar = matchesSection("avatar", "theme", "hud", "color", "visual", "boot", "startup", "proactive", "eye", "scale", "window", "snap", "audio", "desktop")
     val showVoice = matchesSection("personality", "voice", "pitch", "speed", "tts", "speak", "address")
     val showWake = matchesSection("wake", "standby", "microphone", "battery", "service", "sensitivity", "barge", "privacy")
+    val showPlugins = matchesSection("plugin", "extension", "module", "tool", "update", "version")
 
     BoxWithConstraints(
         modifier = Modifier
@@ -164,54 +203,183 @@ fun SettingsScreen(
             @Composable
             fun AvatarSection(modifier: Modifier = Modifier) {
                 Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionHeaderText("Holographic Avatar & HUD Theme", Modifier.padding(horizontal = 4.dp))
+                    SectionHeaderText("Avatar Studio, Themes & Desktop", Modifier.padding(horizontal = 4.dp))
                     HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-                        Text("CORE PRESENTATION MODE", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                        Text("AVATAR COLLECTION (7 MODES)", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
                         Spacer(Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             listOf(
-                                "AVATAR_MALE" to "3D MASCULINE",
-                                "AVATAR_FEMALE" to "3D FEMININE",
-                                "CORE" to "ARC CORE"
+                                "AVATAR_ULTRON_3D" to "ULTRON 3D",
+                                "AVATAR_ANDROID" to "ANDROID",
+                                "AVATAR_HOLO" to "HOLO WIRE",
+                                "AVATAR_MALE" to "MASCULINE",
+                                "AVATAR_FEMALE" to "FEMININE",
+                                "CORE" to "ARC CORE",
+                                "CUSTOM" to "CUSTOM PHOTO"
                             ).forEach { (styleId, label) ->
                                 val active = settings.avatarStyle == styleId
                                 Surface(
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .widthIn(min = 92.dp)
                                         .height(48.dp)
-                                        .clickable { viewModel.updateSettings { it.copy(avatarStyle = styleId) } },
+                                        .clickable {
+                                            if (styleId == "CUSTOM" && settings.customAvatarUri.isBlank()) {
+                                                customAvatarPicker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            } else {
+                                                viewModel.updateSettings { it.copy(avatarStyle = styleId) }
+                                            }
+                                        }
+                                        .testTag("avatar_style_${styleId.lowercase()}"),
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (active) JarvisCyan.copy(alpha = 0.24f) else JarvisGlass,
+                                    border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
+                                ) {
+                                    Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                        Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clickable {
+                                    customAvatarPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                                .testTag("pick_custom_avatar_btn"),
+                            shape = RoundedCornerShape(8.dp),
+                            color = JarvisGlass,
+                            border = BorderStroke(1.dp, JarvisBorderSubtle)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    if (settings.customAvatarUri.isBlank()) "PICK CUSTOM AVATAR PHOTO (PHOTO PICKER)" else "REPLACE CUSTOM AVATAR PHOTO",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = JarvisIce
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text("AVATAR EYE OPTICS COLOR", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("CYAN", "CRIMSON", "EMERALD", "AMBER", "ICE", "PURPLE").forEach { c ->
+                                val active = settings.avatarEyeColor.equals(c, ignoreCase = true)
+                                Surface(
+                                    modifier = Modifier
+                                        .widthIn(min = 76.dp)
+                                        .height(48.dp)
+                                        .clickable { viewModel.updateSettings { it.copy(avatarEyeColor = c) } }
+                                        .testTag("eye_color_${c.lowercase()}"),
                                     shape = RoundedCornerShape(8.dp),
                                     color = if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
                                     border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
+                                    Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                        Text(c, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("AVATAR SCALE • ${(settings.avatarScale * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                        Slider(
+                            value = settings.avatarScale,
+                            onValueChange = { v -> viewModel.updateSettings { it.copy(avatarScale = v) } },
+                            valueRange = 0.75f..1.25f,
+                            colors = SliderDefaults.colors(thumbColor = JarvisCyan, activeTrackColor = JarvisCyan)
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text("HUD COLOR SCHEME (10 THEMES)", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "CYAN" to "ULTRON",
+                                "JARVIS_BLUE" to "JARVIS BLUE",
+                                "IRON_GOLD" to "IRON GOLD",
+                                "CYBERPUNK" to "CYBERPUNK",
+                                "TITANIUM" to "TITANIUM",
+                                "HOLO_SILVER" to "SILVER",
+                                "MINIMAL_HUD" to "MINIMAL",
+                                "CRIMSON" to "CRIMSON",
+                                "AMBER" to "AMBER",
+                                "EMERALD" to "EMERALD"
+                            ).forEach { (themeId, label) ->
+                                val active = settings.hudTheme == themeId
+                                Surface(
+                                    modifier = Modifier
+                                        .widthIn(min = 84.dp)
+                                        .height(48.dp)
+                                        .clickable { viewModel.updateSettings { it.copy(hudTheme = themeId) } }
+                                        .testTag("hud_theme_${themeId.lowercase()}"),
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
+                                    border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
+                                ) {
+                                    Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
                                         Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
                                     }
                                 }
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        Text("HUD COLOR SCHEME", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-                        Spacer(Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("CYAN", "CRIMSON", "AMBER", "EMERALD").forEach { themeId ->
-                                val active = settings.hudTheme == themeId
-                                Surface(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .clickable { viewModel.updateSettings { it.copy(hudTheme = themeId) } },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
-                                    border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(themeId, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
-                                    }
-                                }
+                        Text("DESKTOP WINDOW & MEDIA BEHAVIOR", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Edge Auto-Snap When Dragging", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                                Text("Off = free placement in any corner", style = MaterialTheme.typography.bodySmall, color = JarvisTextMuted)
                             }
+                            Switch(
+                                checked = settings.autoSnapEnabled,
+                                onCheckedChange = { v -> viewModel.updateSettings { it.copy(autoSnapEnabled = v) } },
+                                colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisCyan)
+                            )
                         }
-                        Spacer(Modifier.height(10.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Background Audio on Minimize (-)", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                                Text("Keep playing music when minimized", style = MaterialTheme.typography.bodySmall, color = JarvisTextMuted)
+                            }
+                            Switch(
+                                checked = settings.backgroundPlaybackOnMinimize,
+                                onCheckedChange = { v -> viewModel.updateSettings { it.copy(backgroundPlaybackOnMinimize = v) } },
+                                colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisEmerald)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Keep Audio on Close (X)", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                                Text("Off = X stops & releases audio immediately", style = MaterialTheme.typography.bodySmall, color = JarvisTextMuted)
+                            }
+                            Switch(
+                                checked = settings.keepAudioOnClose,
+                                onCheckedChange = { v -> viewModel.updateSettings { it.copy(keepAudioOnClose = v) } },
+                                colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisAmber)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Window Motion Animations", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary, modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = settings.windowAnimationsEnabled,
+                                onCheckedChange = { v -> viewModel.updateSettings { it.copy(windowAnimationsEnabled = v) } },
+                                colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisCyan)
+                            )
+                        }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Cinematic Boot Sequence", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary, modifier = Modifier.weight(1f))
                             Switch(
@@ -477,6 +645,179 @@ fun SettingsScreen(
                 }
             }
 
+            @Composable
+            fun PluginsAndUpdatesSection(modifier: Modifier = Modifier) {
+                Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeaderText("Motion, Accessibility & Brand Identity", Modifier.padding(horizontal = 4.dp))
+                    HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        Text("ANIMATION INTENSITY", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("MINIMAL", "BALANCED", "CINEMATIC").forEach { mode ->
+                                val active = settings.animationIntensity.equals(mode, ignoreCase = true)
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clickable { viewModel.updateSettings { it.copy(animationIntensity = mode) } }
+                                        .testTag("anim_intensity_${mode.lowercase()}"),
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
+                                    border = BorderStroke(1.dp, if (active) JarvisCyan else JarvisBorderSubtle)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(mode, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Reduced Motion Mode", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                                Text("Disables ambient loops, scanning lines & reveal intro", style = MaterialTheme.typography.bodySmall, color = JarvisTextMuted)
+                            }
+                            Switch(
+                                checked = settings.reducedMotion,
+                                onCheckedChange = { v -> viewModel.updateSettings { it.copy(reducedMotion = v) } },
+                                colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisCyan),
+                                modifier = Modifier.testTag("settings_reduced_motion_switch")
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("High Contrast Mode", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                                Text("Sharper borders and boosted label legibility", style = MaterialTheme.typography.bodySmall, color = JarvisTextMuted)
+                            }
+                            Switch(
+                                checked = settings.highContrastMode,
+                                onCheckedChange = { v -> viewModel.updateSettings { it.copy(highContrastMode = v) } },
+                                colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisEmerald)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Optional Interface Sound Effects", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                                Text("Subtle tactile audio cue preference", style = MaterialTheme.typography.bodySmall, color = JarvisTextMuted)
+                            }
+                            Switch(
+                                checked = settings.soundEffectsEnabled,
+                                onCheckedChange = { v -> viewModel.updateSettings { it.copy(soundEffectsEnabled = v) } },
+                                colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisCyan)
+                            )
+                        }
+                        Text("UI SCALE PREFERENCE • ${(settings.uiScale * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                        Slider(
+                            value = settings.uiScale,
+                            onValueChange = { v -> viewModel.updateSettings { it.copy(uiScale = v.coerceIn(0.85f, 1.20f)) } },
+                            valueRange = 0.85f..1.20f,
+                            colors = SliderDefaults.colors(thumbColor = JarvisCyan, activeTrackColor = JarvisCyan)
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text("OFFICIAL ULTRON AI BRAND ASSETS", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF030C13),
+                                border = BorderStroke(1.dp, JarvisBorderBright)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    UltronBrandEmblem(size = 48.dp, useStudioRender = true)
+                                    Text("STUDIO ICON", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF070D16),
+                                border = BorderStroke(1.dp, JarvisBorderSubtle)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    UltronBrandEmblem(size = 48.dp, state = UltronLogoState.EXECUTING, variant = UltronLogoVariant.DARK)
+                                    Text("DARK VECTOR", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFEDF2F7),
+                                border = BorderStroke(1.dp, JarvisBorderSubtle)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    UltronBrandEmblem(size = 48.dp, variant = UltronLogoVariant.LIGHT)
+                                    Text("LIGHT MODE", style = MaterialTheme.typography.labelSmall, color = Color(0xFF1A2533))
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF0C121B),
+                                border = BorderStroke(1.dp, JarvisBorderSubtle)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    UltronBrandEmblem(size = 48.dp, variant = UltronLogoVariant.MONOCHROME, primaryColor = JarvisArcWhite)
+                                    Text("MONOCHROME", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        UltronFullLogo(
+                            emblemSize = 34.dp,
+                            fontSize = 20.sp,
+                            subtitle = "v${updateInfo.versionName} (Build ${updateInfo.versionCode}) • Room v${updateInfo.roomSchemaVersion} • SDK ${updateInfo.minSdk}–${updateInfo.targetSdk}",
+                            state = UltronLogoState.IDLE
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(updateInfo.updatePolicyNote, style = MaterialTheme.typography.bodySmall, color = JarvisTextMuted)
+                        Spacer(Modifier.height(8.dp))
+                        Text("EXTENSION MODULES (${plugins.count { it.enabled }}/${plugins.size} ENABLED)", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                        Spacer(Modifier.height(4.dp))
+                        plugins.forEach { plugin ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${plugin.name} (${plugin.category})", style = MaterialTheme.typography.bodySmall, color = JarvisArcWhite)
+                                    Text("${plugin.description} • ${plugin.requiredPermission}", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
+                                }
+                                Switch(
+                                    checked = plugin.enabled,
+                                    onCheckedChange = { enabled ->
+                                        pluginRegistry.setPluginEnabled(plugin.id, enabled)
+                                        plugins = pluginRegistry.listPlugins()
+                                    },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisCyan)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (wideLandscape) {
                 if (showEngine || showAvatar) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -492,11 +833,13 @@ fun SettingsScreen(
                         if (showVoice xor showWake) Spacer(Modifier.weight(1f))
                     }
                 }
+                if (showPlugins) PluginsAndUpdatesSection(Modifier.fillMaxWidth())
             } else {
                 if (showEngine) EngineSection(Modifier.fillMaxWidth())
                 if (showAvatar) AvatarSection(Modifier.fillMaxWidth())
                 if (showVoice) VoiceSection(Modifier.fillMaxWidth())
                 if (showWake) WakeSection(Modifier.fillMaxWidth())
+                if (showPlugins) PluginsAndUpdatesSection(Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(16.dp))
         }

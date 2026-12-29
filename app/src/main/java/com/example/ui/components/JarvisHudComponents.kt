@@ -80,6 +80,7 @@ import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTextPrimary
 import com.example.ui.theme.JarvisTextSecondary
 import com.example.ui.theme.JarvisVoid
+import com.example.ui.theme.LocalUltronMotionConfig
 import com.example.ui.theme.UltronCrimson
 import kotlin.math.PI
 import kotlin.math.abs
@@ -91,7 +92,9 @@ fun HudBackdrop(
     visualEffects: String = "FULL",
     content: @Composable BoxScope.() -> Unit
 ) {
-    val scanShift = if (visualEffects == "FULL") {
+    val motion = LocalUltronMotionConfig.current
+    val animateBg = visualEffects == "FULL" && motion.allowParticlesAndScan
+    val scanShift = if (animateBg) {
         val t = rememberInfiniteTransition(label = "hud_bg")
         val v by t.animateFloat(
             initialValue = 0f,
@@ -213,49 +216,63 @@ fun ArcCoreCanvas(
         VoiceCoreState.IDLE -> Color(0xFFFFE3A0)
     }
 
-    val corePrimary by animateColorAsState(primaryTarget, tween(320), label = "core_primary")
-    val coreSecondary by animateColorAsState(secondaryTarget, tween(320), label = "core_secondary")
+    val motion = LocalUltronMotionConfig.current
+    val corePrimary by animateColorAsState(primaryTarget, tween(motion.durationMs(320)), label = "core_primary")
+    val coreSecondary by animateColorAsState(secondaryTarget, tween(motion.durationMs(320)), label = "core_secondary")
 
-    val infinite = rememberInfiniteTransition(label = "ultron_core")
-    val turn by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            tween(
-                durationMillis = when (state) {
-                    VoiceCoreState.THINKING -> 4800
-                    VoiceCoreState.SPEAKING -> 7200
-                    VoiceCoreState.LISTENING -> 9000
-                    else -> 18000
-                },
-                easing = LinearEasing
-            )
-        ),
-        label = "core_turn"
-    )
-    val pulse by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            tween(
-                durationMillis = when (state) {
-                    VoiceCoreState.THINKING -> 900
-                    VoiceCoreState.LISTENING -> 1200
-                    VoiceCoreState.SPEAKING -> 750
-                    else -> 2400
-                },
-                easing = FastOutSlowInEasing
+    val shouldAnimate = motion.allowInfiniteAmbient && visualEffects != "MINIMAL"
+    val turn: Float
+    val pulse: Float
+    val sweepDeg: Float
+    if (shouldAnimate) {
+        val infinite = rememberInfiniteTransition(label = "ultron_core")
+        val tVal by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                tween(
+                    durationMillis = when (state) {
+                        VoiceCoreState.THINKING -> 4800
+                        VoiceCoreState.SPEAKING -> 7200
+                        VoiceCoreState.LISTENING -> 9000
+                        else -> 18000
+                    },
+                    easing = LinearEasing
+                )
             ),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "core_pulse"
-    )
-    val sweepDeg by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing)),
-        label = "core_sweep"
-    )
+            label = "core_turn"
+        )
+        val pVal by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                tween(
+                    durationMillis = when (state) {
+                        VoiceCoreState.THINKING -> 900
+                        VoiceCoreState.LISTENING -> 1200
+                        VoiceCoreState.SPEAKING -> 750
+                        else -> 2400
+                    },
+                    easing = FastOutSlowInEasing
+                ),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "core_pulse"
+        )
+        val sVal by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing)),
+            label = "core_sweep"
+        )
+        turn = tVal
+        pulse = pVal
+        sweepDeg = sVal
+    } else {
+        turn = 0f
+        pulse = 0.5f
+        sweepDeg = 0f
+    }
 
     val arcs = remember {
         val r = java.util.Random(7)
@@ -353,51 +370,62 @@ fun ArcCoreCanvas(
             )
         }
 
-        // 3D Spherical holographic arc lattice
-        fun point(lat: Float, lon: Float, k: Float): Pair<Offset, Float> {
-            val x = cos(lat) * sin(lon) * k
-            val y = sin(lat) * k
-            val z = cos(lat) * cos(lon) * k
-            val y2 = y * 0.93f - z * 0.36f
-            val z2 = y * 0.36f + z * 0.93f
-            return Offset(c.x + x * radius, c.y + y2 * radius) to z2
-        }
-
-        val count = when (visualEffects) {
-            "FULL" -> arcs.size
-            "BALANCED" -> arcs.size / 2
-            else -> arcs.size / 4
+        // 3D Spherical holographic arc lattice (zero per-frame Pair allocations)
+        val count = when {
+            visualEffects == "MINIMAL" || !motion.allowInfiniteAmbient -> arcs.size / 4
+            visualEffects == "FULL" && motion.allowParticlesAndScan -> arcs.size
+            else -> arcs.size / 2
         }
         val segments = if (visualEffects == "MINIMAL") 5 else 8
         for (i in 0 until count) {
             val arc = arcs[i]
+            val lat = arc[0]
+            val cosLat = cos(lat)
+            val sinLat = sin(lat)
+            val arcLen = arc[2]
+            val k = arc[3]
             val start = arc[1] + turn * arc[4]
-            var last = point(arc[0], start, arc[3])
+            val yBase = sinLat * k
+            var lastX = c.x + (cosLat * sin(start) * k) * radius
+            var lastY = c.y + (yBase * 0.93f - cosLat * cos(start) * k * 0.36f) * radius
+            val lineColor = if (i % 4 == 0) coreSecondary else corePrimary
+            val strokeW = if (i % 9 == 0) 3.6f else 1.5f
             for (n in 1..segments) {
-                val next = point(arc[0], start + arc[2] * n / segments.toFloat(), arc[3])
-                val alpha = (0.42f + next.second * 0.42f).coerceIn(0.12f, 0.92f)
+                val lon = start + arcLen * n / segments.toFloat()
+                val cosLon = cos(lon)
+                val sinLon = sin(lon)
+                val z = cosLat * cosLon * k
+                val nx = c.x + (cosLat * sinLon * k) * radius
+                val ny = c.y + (yBase * 0.93f - z * 0.36f) * radius
+                val z2 = yBase * 0.36f + z * 0.93f
+                val alpha = (0.42f + z2 * 0.42f).coerceIn(0.12f, 0.92f)
                 drawLine(
-                    color = if (i % 4 == 0) coreSecondary else corePrimary,
-                    start = last.first,
-                    end = next.first,
-                    strokeWidth = if (i % 9 == 0) 3.6f else 1.5f,
+                    color = lineColor,
+                    start = Offset(lastX, lastY),
+                    end = Offset(nx, ny),
+                    strokeWidth = strokeW,
                     alpha = alpha,
                     blendMode = plus
                 )
                 if (n == segments && visualEffects != "MINIMAL") {
-                    drawCircle(coreSecondary, 2.3f, next.first, alpha = alpha, blendMode = plus)
+                    drawCircle(coreSecondary, 2.3f, Offset(nx, ny), alpha = alpha, blendMode = plus)
                 }
-                if (n == segments / 2 && i % 7 == 0 && visualEffects == "FULL") {
+                if (n == segments / 2 && i % 7 == 0 && visualEffects == "FULL" && motion.allowParticlesAndScan) {
+                    val midLon = start + arcLen / 2f
+                    val ik = k * 0.42f
+                    val ix = c.x + (cosLat * sin(midLon) * ik) * radius
+                    val iy = c.y + (sinLat * ik * 0.93f - cosLat * cos(midLon) * ik * 0.36f) * radius
                     drawLine(
                         color = corePrimary,
-                        start = next.first,
-                        end = point(arc[0], start + arc[2] / 2f, arc[3] * 0.42f).first,
+                        start = Offset(nx, ny),
+                        end = Offset(ix, iy),
                         strokeWidth = 1f,
                         alpha = alpha * 0.55f,
                         blendMode = plus
                     )
                 }
-                last = next
+                lastX = nx
+                lastY = ny
             }
         }
 
@@ -429,13 +457,17 @@ fun LiveWaveformCanvas(
     accentColor: Color = JarvisCyan,
     modifier: Modifier = Modifier
 ) {
-    val infinite = rememberInfiniteTransition(label = "waveform")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(820, easing = LinearEasing)),
-        label = "wave_phase"
-    )
+    val motion = LocalUltronMotionConfig.current
+    val phase = if (isActive && motion.allowInfiniteAmbient) {
+        val infinite = rememberInfiniteTransition(label = "waveform")
+        val p by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(820, easing = LinearEasing)),
+            label = "wave_phase"
+        )
+        p
+    } else 0f
     Canvas(modifier = modifier) {
         val barCount = 34
         val gap = 4.dp.toPx()
@@ -448,7 +480,11 @@ fun LiveWaveformCanvas(
             val envelope = (1f - norm * norm).coerceAtLeast(0.14f)
             val amp = if (isActive) {
                 val base = 0.22f + audioLevel.coerceIn(0f, 1f) * 0.78f
-                val wave = 0.42f + 0.58f * abs(sin(phase + i * 0.44f))
+                val wave = if (motion.allowInfiniteAmbient) {
+                    0.42f + 0.58f * abs(sin(phase + i * 0.44f))
+                } else {
+                    0.65f
+                }
                 maxAmp * envelope * base * wave
             } else {
                 maxAmp * envelope * 0.08f
@@ -472,13 +508,17 @@ fun HolographicPedestalCanvas(
     accentColor: Color = UltronCrimson,
     modifier: Modifier = Modifier
 ) {
-    val infinite = rememberInfiniteTransition(label = "holoPedestal")
-    val shimmer by infinite.animateFloat(
-        initialValue = 0.72f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pedestalPulse"
-    )
+    val motion = LocalUltronMotionConfig.current
+    val shimmer = if (isActive && motion.allowInfiniteAmbient) {
+        val infinite = rememberInfiniteTransition(label = "holoPedestal")
+        val s by infinite.animateFloat(
+            initialValue = 0.72f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "pedestalPulse"
+        )
+        s
+    } else 0.88f
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height

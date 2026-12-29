@@ -105,41 +105,105 @@ fun UniversalSearchWindowBody(
     val busy by viewModel.searchBusy.collectAsStateWithLifecycle()
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
 
+    val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+    val localTracks by viewModel.localMediaTracks.collectAsStateWithLifecycle()
+    val vaultFiles by viewModel.vaultFiles.collectAsStateWithLifecycle()
+    val safFiles by viewModel.safFiles.collectAsStateWithLifecycle()
+    val windowsMap by viewModel.floatingWindows.collectAsStateWithLifecycle()
+
     var queryText by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf<SearchIntentType?>(null) }
     var showHistory by remember { mutableStateOf(false) }
     var previewImage by remember { mutableStateOf<ImageSearchHit?>(null) }
+
+    val qTrim = queryText.trim()
+    val qLower = qTrim.lowercase()
+
+    val instantApps = remember(qLower, installedApps) {
+        if (qLower.isBlank()) emptyList()
+        else installedApps.filter {
+            it.label.lowercase().contains(qLower) || it.packageName.lowercase().contains(qLower)
+        }.sortedByDescending { it.label.lowercase().startsWith(qLower) }.take(5)
+    }
+    val instantWindows = remember(qLower, windowsMap) {
+        if (qLower.isBlank()) emptyList()
+        else windowsMap.values.filter { it.isOpen && it.title.lowercase().contains(qLower) }.take(4)
+    }
+    val instantTracks = remember(qLower, localTracks) {
+        if (qLower.isBlank()) emptyList()
+        else localTracks.filter {
+            it.title.lowercase().contains(qLower) || it.artist.lowercase().contains(qLower)
+        }.take(5)
+    }
+    val instantFiles = remember(qLower, vaultFiles, safFiles) {
+        if (qLower.isBlank()) emptyList()
+        else (vaultFiles + safFiles).filter { it.name.lowercase().contains(qLower) }.take(5)
+    }
+    val settingsShortcuts = remember(qLower) {
+        val all = listOf(
+            "Wi-Fi Settings" to android.provider.Settings.ACTION_WIFI_SETTINGS,
+            "Bluetooth Settings" to android.provider.Settings.ACTION_BLUETOOTH_SETTINGS,
+            "Display & Brightness" to android.provider.Settings.ACTION_DISPLAY_SETTINGS,
+            "Sound & Volume" to android.provider.Settings.ACTION_SOUND_SETTINGS,
+            "Battery & Power" to android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS,
+            "Accessibility Settings" to android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS,
+            "Application Settings" to android.provider.Settings.ACTION_APPLICATION_SETTINGS
+        )
+        if (qLower.isBlank()) emptyList()
+        else all.filter { it.first.lowercase().contains(qLower) }.take(3)
+    }
+    val hasInstantMatches = instantApps.isNotEmpty() || instantWindows.isNotEmpty() ||
+        instantTracks.isNotEmpty() || instantFiles.isNotEmpty() || settingsShortcuts.isNotEmpty()
+
+    fun triggerSearchOrLaunch() {
+        if (qTrim.isBlank()) return
+        showHistory = false
+        val exactApp = instantApps.firstOrNull { it.label.equals(qTrim, ignoreCase = true) }
+            ?: if (selectedTab == null && instantApps.size == 1 && instantTracks.isEmpty() && instantFiles.isEmpty()) instantApps.first() else null
+        if (exactApp != null) {
+            viewModel.appLauncher.launchPackage(exactApp.packageName)
+            viewModel.showBanner("Launched ${exactApp.label}")
+            return
+        }
+        viewModel.runUniversalSearch(qTrim, forcedIntent = selectedTab, speakSummary = false)
+    }
 
     LaunchedEffect(bundle?.rawQuery) {
         bundle?.cleanQuery?.let { if (queryText.isBlank()) queryText = it }
     }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = queryText,
-                onValueChange = { queryText = it },
-                placeholder = { Text("Search web, videos, music, images, phone files...", color = JarvisTextMuted) },
+                onValueChange = { queryText = it; showHistory = false },
+                placeholder = { Text("Search apps (Chrome), MP3, files, settings, web...", color = JarvisTextMuted) },
                 singleLine = true,
                 modifier = Modifier.weight(1f).testTag("universal_search_input"),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
-                    if (queryText.isNotBlank()) {
-                        showHistory = false
-                        viewModel.runUniversalSearch(queryText, forcedIntent = selectedTab, speakSummary = false)
+                trailingIcon = {
+                    if (queryText.isNotEmpty()) {
+                        IconButton(
+                            onClick = { queryText = "" },
+                            modifier = Modifier.testTag("universal_search_clear_btn")
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search", tint = JarvisTextMuted, modifier = Modifier.size(16.dp))
+                        }
                     }
-                })
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { triggerSearchOrLaunch() })
             )
-            IconButton(onClick = {
-                if (queryText.isNotBlank()) {
-                    showHistory = false
-                    viewModel.runUniversalSearch(queryText, forcedIntent = selectedTab, speakSummary = false)
-                }
-            }) {
+            IconButton(
+                onClick = { triggerSearchOrLaunch() },
+                modifier = Modifier.testTag("universal_search_submit_btn")
+            ) {
                 if (busy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 else Icon(Icons.Default.Search, contentDescription = "Execute search", tint = JarvisCyan)
             }
-            IconButton(onClick = { showHistory = !showHistory }) {
+            IconButton(
+                onClick = { showHistory = !showHistory },
+                modifier = Modifier.testTag("universal_search_history_btn")
+            ) {
                 Icon(Icons.Default.History, contentDescription = "Search history", tint = if (showHistory) JarvisAmber else JarvisIce)
             }
         }
@@ -151,7 +215,7 @@ fun UniversalSearchWindowBody(
         ) {
             SelectableStudioChip(label = "Auto", selected = !showHistory && selectedTab == null) {
                 showHistory = false; selectedTab = null
-                if (queryText.isNotBlank()) viewModel.runUniversalSearch(queryText, forcedIntent = null)
+                if (qTrim.isNotBlank()) viewModel.runUniversalSearch(qTrim, forcedIntent = null)
             }
             SearchIntentType.entries.forEach { intent ->
                 SelectableStudioChip(
@@ -160,7 +224,115 @@ fun UniversalSearchWindowBody(
                 ) {
                     showHistory = false
                     selectedTab = intent
-                    if (queryText.isNotBlank()) viewModel.runUniversalSearch(queryText, forcedIntent = intent)
+                    if (qTrim.isNotBlank()) viewModel.runUniversalSearch(qTrim, forcedIntent = intent)
+                }
+            }
+        }
+
+        // Instant Local Desktop Suggestions (Apps, Open Windows, Local MP3/Video, Files, Settings)
+        if (!showHistory && qTrim.isNotBlank() && hasInstantMatches) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = JarvisGlass,
+                border = BorderStroke(1.dp, JarvisBorderBright.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth().testTag("instant_search_suggestions")
+            ) {
+                Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("INSTANT MATCHES (TAP TO LAUNCH)", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                    instantApps.forEach { app ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = JarvisCyan.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clickable {
+                                    viewModel.appLauncher.launchPackage(app.packageName)
+                                    viewModel.showBanner("Launched ${app.label}")
+                                }
+                                .testTag("instant_app_${app.packageName}")
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Apps, contentDescription = null, tint = JarvisCyan, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(app.label, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = JarvisArcWhite, maxLines = 1)
+                                    Text("App • ${app.packageName}", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Text("OPEN", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                            }
+                        }
+                    }
+                    instantWindows.forEach { win ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = JarvisGlass,
+                            border = BorderStroke(1.dp, JarvisBorderSubtle),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).clickable {
+                                viewModel.focusFloatingWindow(win.type)
+                            }
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, tint = JarvisAmber, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("${win.title} (${if (win.isMinimized) "Minimized" else "Open"})", style = MaterialTheme.typography.bodySmall, color = JarvisArcWhite, modifier = Modifier.weight(1f), maxLines = 1)
+                                Text("FOCUS", style = MaterialTheme.typography.labelSmall, color = JarvisAmber)
+                            }
+                        }
+                    }
+                    instantTracks.forEach { track ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = JarvisGlass,
+                            border = BorderStroke(1.dp, JarvisBorderSubtle),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).clickable {
+                                viewModel.openFloatingWindow(UltronFloatingWindowType.MEDIA_PLAYER)
+                                viewModel.playTrack(track, localTracks)
+                            }
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.MusicNote, contentDescription = null, tint = JarvisEmerald, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("${track.title} — ${track.artist}", style = MaterialTheme.typography.bodySmall, color = JarvisArcWhite, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("PLAY", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                            }
+                        }
+                    }
+                    instantFiles.forEach { file ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = JarvisGlass,
+                            border = BorderStroke(1.dp, JarvisBorderSubtle),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).clickable {
+                                viewModel.selectManagedFile(file)
+                                onOpenFilesRoute()
+                            }
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.FolderOpen, contentDescription = null, tint = JarvisIce, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(file.name, style = MaterialTheme.typography.bodySmall, color = JarvisArcWhite, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("FILE", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
+                            }
+                        }
+                    }
+                    settingsShortcuts.forEach { (label, action) ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = JarvisGlass,
+                            border = BorderStroke(1.dp, JarvisBorderSubtle),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).clickable {
+                                viewModel.appLauncher.openSystemSettings(action)
+                            }
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Public, contentDescription = null, tint = JarvisCyan, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(label, style = MaterialTheme.typography.bodySmall, color = JarvisArcWhite, modifier = Modifier.weight(1f))
+                                Text("OPEN", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -1,12 +1,13 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.VerticalSplit
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +42,9 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -48,15 +53,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.engine.UltronFloatingWindowState
+import com.example.engine.WindowSnapZone
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisBorderBright
 import com.example.ui.theme.JarvisCyan
@@ -65,18 +74,18 @@ import com.example.ui.theme.JarvisGlassStrong
 import com.example.ui.theme.JarvisIce
 import com.example.ui.theme.JarvisObsidian
 import com.example.ui.theme.JarvisTextMuted
+import com.example.ui.theme.LocalUltronMotionConfig
 import com.example.ui.theme.UltronCrimson
+import com.example.ui.theme.UltronDesignTokens
 import kotlin.math.roundToInt
 
 /**
- * Full-featured desktop window chrome with:
- * - True 4-corner AND 4-edge diagonal/axis resizing (using rememberUpdatedState to prevent jump/stale closure bugs)
- * - Smooth drag & drop with edge snap detection (LEFT / RIGHT / MAX)
- * - Double-tap title bar to maximize / restore
- * - Always-on-top pin toggle
- * - Adjustable opacity slider
- * - Split-screen Left/Right quick snap buttons
- * - Minimize, Maximize/Restore, Close with >= 48.dp touch targets
+ * Zero-lag 60-120fps desktop window chrome:
+ * - Local gesture state during active drag/resize (zero ViewModel round-trip stutter)
+ * - Free positioning to ANY corner/edge (auto-snap disabled by default unless user enables it)
+ * - Full 10-zone snap menu (Left, Right, Top, Bottom, 4 Quadrants, Center, Fullscreen, Free)
+ * - 8 working resize hit zones (4 edges + 4 corners), top corners compact so Close is NEVER blocked
+ * - Separate independent Close (X), Minimize (-), Maximize/Restore, Pin, Opacity & Snap controls
  */
 @Composable
 fun UltronDesktopWindowFrame(
@@ -86,6 +95,7 @@ fun UltronDesktopWindowFrame(
     areaWidthDp: Int,
     areaHeightDp: Int,
     accentColor: Color = JarvisCyan,
+    autoSnapEnabled: Boolean = false,
     onFocus: () -> Unit,
     onMove: (Float, Float) -> Unit,
     onResize: (Int, Int) -> Unit,
@@ -94,6 +104,7 @@ fun UltronDesktopWindowFrame(
         onResize(nw, nh)
     },
     onSnap: (String) -> Unit = {},
+    onCenter: () -> Unit = {},
     onToggleAlwaysOnTop: () -> Unit = {},
     onOpacityChange: (Float) -> Unit = {},
     onMinimize: () -> Unit,
@@ -102,117 +113,197 @@ fun UltronDesktopWindowFrame(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val density = LocalDensity.current
-    var showOpacityBar by remember { mutableStateOf(false) }
+    val scale = density.density.coerceAtLeast(1f)
+    var showOpacityBar by remember(windowState.windowId) { mutableStateOf(false) }
+    var showSnapMenu by remember(windowState.windowId) { mutableStateOf(false) }
 
     val minW = windowState.type.minWidthDp.coerceAtMost((areaWidthDp - 8).coerceAtLeast(180))
-    val minH = windowState.type.minHeightDp.coerceAtMost((areaHeightDp - 8).coerceAtLeast(150))
+    val minH = windowState.type.minHeightDp.coerceAtMost((areaHeightDp - 8).coerceAtLeast(140))
     val maxW = (areaWidthDp - 4).coerceAtLeast(minW)
     val maxH = (areaHeightDp - 4).coerceAtLeast(minH)
+    val marginPx = with(density) { 3.dp.toPx() }
+    val halfW = ((areaWidthDp - 10) / 2).coerceAtLeast(minW)
+    val halfH = ((areaHeightDp - 10) / 2).coerceAtLeast(minH)
 
-    val effectiveW = when {
-        windowState.isMaximized || windowState.snapMode == "MAX" -> (areaWidthDp - 6).coerceAtLeast(minW)
-        windowState.snapMode == "LEFT" || windowState.snapMode == "RIGHT" -> ((areaWidthDp - 12) / 2).coerceAtLeast(minW)
-        else -> windowState.widthDp.coerceIn(minW, maxW)
-    }
-    val effectiveH = when {
-        windowState.isMaximized || windowState.snapMode == "MAX" ||
-            windowState.snapMode == "LEFT" || windowState.snapMode == "RIGHT" -> (areaHeightDp - 6).coerceAtLeast(minH)
-        else -> windowState.heightDp.coerceIn(minH, maxH)
+    // Compute canonical snapped or free target geometry
+    val targetWdp: Float
+    val targetHdp: Float
+    val targetXpx: Float
+    val targetYpx: Float
+    when (windowState.snapZone) {
+        WindowSnapZone.MAX -> {
+            targetWdp = (areaWidthDp - 6).coerceAtLeast(minW).toFloat()
+            targetHdp = (areaHeightDp - 6).coerceAtLeast(minH).toFloat()
+            targetXpx = marginPx
+            targetYpx = marginPx
+        }
+        WindowSnapZone.LEFT -> {
+            targetWdp = halfW.toFloat()
+            targetHdp = (areaHeightDp - 6).coerceAtLeast(minH).toFloat()
+            targetXpx = marginPx
+            targetYpx = marginPx
+        }
+        WindowSnapZone.RIGHT -> {
+            targetWdp = halfW.toFloat()
+            targetHdp = (areaHeightDp - 6).coerceAtLeast(minH).toFloat()
+            targetXpx = (areaWidthPx - targetWdp * scale - marginPx).coerceAtLeast(0f)
+            targetYpx = marginPx
+        }
+        WindowSnapZone.TOP -> {
+            targetWdp = (areaWidthDp - 6).coerceAtLeast(minW).toFloat()
+            targetHdp = halfH.toFloat()
+            targetXpx = marginPx
+            targetYpx = marginPx
+        }
+        WindowSnapZone.BOTTOM -> {
+            targetWdp = (areaWidthDp - 6).coerceAtLeast(minW).toFloat()
+            targetHdp = halfH.toFloat()
+            targetXpx = marginPx
+            targetYpx = (areaHeightPx - targetHdp * scale - marginPx).coerceAtLeast(0f)
+        }
+        WindowSnapZone.TOP_LEFT -> {
+            targetWdp = halfW.toFloat(); targetHdp = halfH.toFloat()
+            targetXpx = marginPx; targetYpx = marginPx
+        }
+        WindowSnapZone.TOP_RIGHT -> {
+            targetWdp = halfW.toFloat(); targetHdp = halfH.toFloat()
+            targetXpx = (areaWidthPx - targetWdp * scale - marginPx).coerceAtLeast(0f)
+            targetYpx = marginPx
+        }
+        WindowSnapZone.BOTTOM_LEFT -> {
+            targetWdp = halfW.toFloat(); targetHdp = halfH.toFloat()
+            targetXpx = marginPx
+            targetYpx = (areaHeightPx - targetHdp * scale - marginPx).coerceAtLeast(0f)
+        }
+        WindowSnapZone.BOTTOM_RIGHT -> {
+            targetWdp = halfW.toFloat(); targetHdp = halfH.toFloat()
+            targetXpx = (areaWidthPx - targetWdp * scale - marginPx).coerceAtLeast(0f)
+            targetYpx = (areaHeightPx - targetHdp * scale - marginPx).coerceAtLeast(0f)
+        }
+        WindowSnapZone.NONE -> {
+            targetWdp = windowState.widthDp.coerceIn(minW, maxW).toFloat()
+            targetHdp = windowState.heightDp.coerceIn(minH, maxH).toFloat()
+            targetXpx = windowState.xPx.coerceIn(0f, (areaWidthPx - targetWdp * scale).coerceAtLeast(0f))
+            targetYpx = windowState.yPx.coerceIn(0f, (areaHeightPx - targetHdp * scale).coerceAtLeast(0f))
+        }
     }
 
-    val winWpx = with(density) { effectiveW.dp.toPx() }
-    val winHpx = with(density) { effectiveH.dp.toPx() }
+    // Local gesture-owned geometry for smooth 60-120fps tracking without frame drops
+    var liveX by remember(windowState.windowId) { mutableFloatStateOf(targetXpx) }
+    var liveY by remember(windowState.windowId) { mutableFloatStateOf(targetYpx) }
+    var liveWdp by remember(windowState.windowId) { mutableFloatStateOf(targetWdp) }
+    var liveHdp by remember(windowState.windowId) { mutableFloatStateOf(targetHdp) }
+    var isGesturing by remember(windowState.windowId) { mutableStateOf(false) }
 
-    val clampedX = when {
-        windowState.isMaximized || windowState.snapMode == "MAX" || windowState.snapMode == "LEFT" -> with(density) { 3.dp.toPx() }
-        windowState.snapMode == "RIGHT" -> (areaWidthPx - winWpx - with(density) { 3.dp.toPx() }).coerceAtLeast(0f)
-        else -> windowState.xPx.coerceIn(0f, (areaWidthPx - winWpx).coerceAtLeast(0f))
-    }
-    val clampedY = when {
-        windowState.isMaximized || windowState.snapMode == "MAX" ||
-            windowState.snapMode == "LEFT" || windowState.snapMode == "RIGHT" -> with(density) { 3.dp.toPx() }
-        else -> windowState.yPx.coerceIn(0f, (areaHeightPx - winHpx).coerceAtLeast(0f))
+    LaunchedEffect(targetXpx, targetYpx, targetWdp, targetHdp, isGesturing) {
+        if (!isGesturing) {
+            liveX = targetXpx
+            liveY = targetYpx
+            liveWdp = targetWdp
+            liveHdp = targetHdp
+        }
     }
 
-    // Fresh references inside pointerInput closures so drag/resize never jump or stutter
-    val latestX by rememberUpdatedState(clampedX)
-    val latestY by rememberUpdatedState(clampedY)
-    val latestW by rememberUpdatedState(effectiveW)
-    val latestH by rememberUpdatedState(effectiveH)
     val latestAreaWpx by rememberUpdatedState(areaWidthPx)
     val latestAreaHpx by rememberUpdatedState(areaHeightPx)
     val latestAreaWdp by rememberUpdatedState(areaWidthDp)
     val latestAreaHdp by rememberUpdatedState(areaHeightDp)
-    val latestOnMove by rememberUpdatedState(onMove)
+    val latestAutoSnap by rememberUpdatedState(autoSnapEnabled)
+    val latestScale by rememberUpdatedState(scale)
     val latestOnSetBounds by rememberUpdatedState(onSetBounds)
     val latestOnSnap by rememberUpdatedState(onSnap)
     val latestOnFocus by rememberUpdatedState(onFocus)
     val latestOnToggleMax by rememberUpdatedState(onToggleMaximize)
-    val latestMaximized by rememberUpdatedState(windowState.isMaximized || windowState.snapMode != "NONE")
+    val latestSnapped by rememberUpdatedState(windowState.snapZone != WindowSnapZone.NONE)
 
-    fun applyResize(leftDeltaPx: Float, topDeltaPx: Float, rightDeltaPx: Float, bottomDeltaPx: Float) {
-        val densityScale = density.density
-        var x = latestX
-        var y = latestY
-        var wDp = latestW.toFloat()
-        var hDp = latestH.toFloat()
+    fun commitLiveBounds() {
+        latestOnSetBounds(
+            liveX.coerceIn(0f, (latestAreaWpx - liveWdp * latestScale).coerceAtLeast(0f)),
+            liveY.coerceIn(0f, (latestAreaHpx - liveHdp * latestScale).coerceAtLeast(0f)),
+            liveWdp.roundToInt().coerceIn(minW, maxW),
+            liveHdp.roundToInt().coerceIn(minH, maxH)
+        )
+    }
+
+    fun applyLiveResize(leftDeltaPx: Float, topDeltaPx: Float, rightDeltaPx: Float, bottomDeltaPx: Float) {
+        val sc = latestScale
+        var x = liveX
+        var y = liveY
+        var wDp = liveWdp
+        var hDp = liveHdp
 
         if (rightDeltaPx != 0f) {
-            wDp = (wDp + rightDeltaPx / densityScale).coerceIn(minW.toFloat(), latestAreaWdp.toFloat() - x / densityScale)
+            wDp = (wDp + rightDeltaPx / sc).coerceIn(minW.toFloat(), (latestAreaWdp - x / sc).coerceAtLeast(minW.toFloat()))
         }
         if (leftDeltaPx != 0f) {
-            val proposedW = (wDp - leftDeltaPx / densityScale).coerceIn(minW.toFloat(), latestAreaWdp.toFloat())
-            val actualDeltaWpx = (wDp - proposedW) * densityScale
-            val nextX = (x + actualDeltaWpx).coerceAtLeast(0f)
-            if (nextX != x || proposedW != wDp) {
-                x = nextX
-                wDp = proposedW.coerceAtMost(latestAreaWdp.toFloat() - x / densityScale)
-            }
+            val proposedW = (wDp - leftDeltaPx / sc).coerceIn(minW.toFloat(), latestAreaWdp.toFloat())
+            val actualDeltaPx = (wDp - proposedW) * sc
+            val nextX = (x + actualDeltaPx).coerceAtLeast(0f)
+            x = nextX
+            wDp = proposedW.coerceAtMost((latestAreaWdp - x / sc).coerceAtLeast(minW.toFloat()))
         }
         if (bottomDeltaPx != 0f) {
-            hDp = (hDp + bottomDeltaPx / densityScale).coerceIn(minH.toFloat(), latestAreaHdp.toFloat() - y / densityScale)
+            hDp = (hDp + bottomDeltaPx / sc).coerceIn(minH.toFloat(), (latestAreaHdp - y / sc).coerceAtLeast(minH.toFloat()))
         }
         if (topDeltaPx != 0f) {
-            val proposedH = (hDp - topDeltaPx / densityScale).coerceIn(minH.toFloat(), latestAreaHdp.toFloat())
-            val actualDeltaHpx = (hDp - proposedH) * densityScale
-            val nextY = (y + actualDeltaHpx).coerceAtLeast(0f)
-            if (nextY != y || proposedH != hDp) {
-                y = nextY
-                hDp = proposedH.coerceAtMost(latestAreaHdp.toFloat() - y / densityScale)
-            }
+            val proposedH = (hDp - topDeltaPx / sc).coerceIn(minH.toFloat(), latestAreaHdp.toFloat())
+            val actualDeltaPx = (hDp - proposedH) * sc
+            val nextY = (y + actualDeltaPx).coerceAtLeast(0f)
+            y = nextY
+            hDp = proposedH.coerceAtMost((latestAreaHdp - y / sc).coerceAtLeast(minH.toFloat()))
         }
-        latestOnSetBounds(
-            x.coerceIn(0f, (latestAreaWpx - wDp * densityScale).coerceAtLeast(0f)),
-            y.coerceIn(0f, (latestAreaHpx - hDp * densityScale).coerceAtLeast(0f)),
-            wDp.roundToInt().coerceIn(minW, maxW),
-            hDp.roundToInt().coerceIn(minH, maxH)
-        )
+        liveX = x.coerceIn(0f, (latestAreaWpx - wDp * sc).coerceAtLeast(0f))
+        liveY = y.coerceIn(0f, (latestAreaHpx - hDp * sc).coerceAtLeast(0f))
+        liveWdp = wDp.coerceIn(minW.toFloat(), maxW.toFloat())
+        liveHdp = hDp.coerceIn(minH.toFloat(), maxH.toFloat())
     }
 
     val effectiveZ = if (windowState.alwaysOnTop) windowState.zOrder + 500f else windowState.zOrder
     val alphaBg = windowState.opacity.coerceIn(0.45f, 1f)
+    val motion = LocalUltronMotionConfig.current
+    var mounted by remember(windowState.windowId) { mutableStateOf(!motion.allowMicroScale) }
+    LaunchedEffect(windowState.windowId) { mounted = true }
+    val enterScale by animateFloatAsState(
+        targetValue = if (mounted) 1f else 0.94f,
+        animationSpec = motion.crispSpring(),
+        label = "win_enter_scale"
+    )
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (mounted) 1f else 0f,
+        animationSpec = motion.smoothTween(UltronDesignTokens.DurationWindow),
+        label = "win_enter_alpha"
+    )
 
     Surface(
         modifier = Modifier
             .zIndex(effectiveZ)
-            .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
-            .width(effectiveW.dp)
-            .height(effectiveH.dp)
+            .offset { IntOffset(liveX.roundToInt(), liveY.roundToInt()) }
+            .width(liveWdp.dp)
+            .height(liveHdp.dp)
+            .graphicsLayer {
+                scaleX = enterScale
+                scaleY = enterScale
+                alpha = enterAlpha
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onFocus
             )
             .testTag("floating_win_${windowState.type.name}"),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(UltronDesignTokens.RadiusMd),
         color = JarvisGlassStrong.copy(alpha = alphaBg),
         border = BorderStroke(
-            width = if (windowState.alwaysOnTop) 1.8.dp else 1.25.dp,
+            width = if (windowState.alwaysOnTop || windowState.isFocused) UltronDesignTokens.BorderFocusedWindow else UltronDesignTokens.BorderActive,
             brush = Brush.linearGradient(
-                listOf(accentColor.copy(alpha = 0.92f), JarvisBorderBright.copy(alpha = 0.5f), UltronCrimson.copy(alpha = 0.32f))
+                listOf(
+                    accentColor.copy(alpha = if (windowState.isFocused) 0.96f else 0.65f),
+                    JarvisBorderBright.copy(alpha = if (windowState.isFocused) 0.60f else 0.32f),
+                    UltronCrimson.copy(alpha = if (windowState.isFocused) 0.36f else 0.18f)
+                )
             )
         ),
-        shadowElevation = 14.dp
+        shadowElevation = if (windowState.isFocused) UltronDesignTokens.ElevationFocusedWindow else UltronDesignTokens.ElevationWindow
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -223,56 +314,80 @@ fun UltronDesktopWindowFrame(
                         .height(48.dp)
                         .background(
                             Brush.horizontalGradient(
-                                listOf(accentColor.copy(alpha = 0.24f), JarvisObsidian.copy(alpha = 0.85f), accentColor.copy(alpha = 0.14f))
+                                listOf(accentColor.copy(alpha = 0.24f), JarvisObsidian.copy(alpha = 0.88f), accentColor.copy(alpha = 0.14f))
                             )
                         )
-                        .pointerInput(windowState.type) {
+                        .pointerInput(windowState.windowId) {
                             detectTapGestures(
                                 onTap = { latestOnFocus() },
                                 onDoubleTap = { latestOnToggleMax() }
                             )
                         }
-                        .pointerInput(windowState.type) {
+                        .pointerInput(windowState.windowId) {
                             detectDragGestures(
                                 onDragStart = {
+                                    isGesturing = true
                                     latestOnFocus()
-                                    if (latestMaximized) latestOnSnap("NONE")
+                                    if (latestSnapped) latestOnSnap(WindowSnapZone.NONE.name)
                                 },
                                 onDragEnd = {
-                                    val snapMargin = 20f
-                                    when {
-                                        latestX <= snapMargin -> latestOnSnap("LEFT")
-                                        latestX + latestW * density.density >= latestAreaWpx - snapMargin -> latestOnSnap("RIGHT")
-                                        latestY <= 6f -> latestOnSnap("MAX")
+                                    isGesturing = false
+                                    if (latestAutoSnap) {
+                                        val edge = 18f
+                                        val nearLeft = liveX <= edge
+                                        val nearRight = liveX + liveWdp * latestScale >= latestAreaWpx - edge
+                                        val nearTop = liveY <= edge
+                                        val nearBottom = liveY + liveHdp * latestScale >= latestAreaHpx - edge
+                                        when {
+                                            nearTop && nearLeft -> latestOnSnap(WindowSnapZone.TOP_LEFT.name)
+                                            nearTop && nearRight -> latestOnSnap(WindowSnapZone.TOP_RIGHT.name)
+                                            nearBottom && nearLeft -> latestOnSnap(WindowSnapZone.BOTTOM_LEFT.name)
+                                            nearBottom && nearRight -> latestOnSnap(WindowSnapZone.BOTTOM_RIGHT.name)
+                                            nearLeft -> latestOnSnap(WindowSnapZone.LEFT.name)
+                                            nearRight -> latestOnSnap(WindowSnapZone.RIGHT.name)
+                                            nearTop -> latestOnSnap(WindowSnapZone.MAX.name)
+                                            else -> commitLiveBounds()
+                                        }
+                                    } else {
+                                        // Free positioning: keep window EXACTLY where user dropped it!
+                                        commitLiveBounds()
                                     }
+                                },
+                                onDragCancel = {
+                                    isGesturing = false
+                                    commitLiveBounds()
                                 },
                                 onDrag = { change, drag ->
                                     change.consume()
-                                    val wPx = latestW * density.density
-                                    val hPx = latestH * density.density
-                                    val nx = (latestX + drag.x).coerceIn(0f, (latestAreaWpx - wPx).coerceAtLeast(0f))
-                                    val ny = (latestY + drag.y).coerceIn(0f, (latestAreaHpx - hPx).coerceAtLeast(0f))
-                                    latestOnMove(nx, ny)
+                                    val wPx = liveWdp * latestScale
+                                    val hPx = liveHdp * latestScale
+                                    liveX = (liveX + drag.x).coerceIn(0f, (latestAreaWpx - wPx).coerceAtLeast(0f))
+                                    liveY = (liveY + drag.y).coerceIn(0f, (latestAreaHpx - hPx).coerceAtLeast(0f))
                                 }
                             )
                         }
-                        .padding(start = 8.dp, end = 6.dp),
+                        .padding(start = 8.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        UltronBrandEmblem(
+                            size = 18.dp,
+                            primaryColor = accentColor,
+                            state = if (windowState.isFocused) UltronLogoState.EXECUTING else UltronLogoState.IDLE
+                        )
                         Icon(
                             Icons.Default.DragHandle,
                             contentDescription = "Drag window",
-                            tint = accentColor,
-                            modifier = Modifier.size(16.dp)
+                            tint = accentColor.copy(alpha = 0.72f),
+                            modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = windowState.type.title.uppercase(),
+                            text = windowState.title.uppercase(),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = JarvisArcWhite,
                             maxLines = 1,
@@ -303,23 +418,59 @@ fun UltronDesktopWindowFrame(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
-                        IconButton(
-                            onClick = {
-                                val nextSnap = when (windowState.snapMode) {
-                                    "LEFT" -> "RIGHT"
-                                    "RIGHT" -> "NONE"
-                                    else -> "LEFT"
+                        Box {
+                            IconButton(
+                                onClick = {
+                                    // Direct snap cycle if compact test / single tap; long choices via menu button
+                                    val nextSnap = when (windowState.snapZone) {
+                                        WindowSnapZone.LEFT -> WindowSnapZone.RIGHT.name
+                                        WindowSnapZone.RIGHT -> WindowSnapZone.NONE.name
+                                        else -> WindowSnapZone.LEFT.name
+                                    }
+                                    onSnap(nextSnap)
+                                },
+                                modifier = Modifier.testTag("win_snap_${windowState.type.name}")
+                            ) {
+                                Icon(
+                                    Icons.Default.VerticalSplit,
+                                    contentDescription = "Snap window layout",
+                                    tint = if (windowState.snapZone != WindowSnapZone.NONE) JarvisCyan else JarvisIce,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showSnapMenu,
+                                onDismissRequest = { showSnapMenu = false },
+                                containerColor = JarvisObsidian
+                            ) {
+                                listOf(
+                                    WindowSnapZone.LEFT to "Left Half",
+                                    WindowSnapZone.RIGHT to "Right Half",
+                                    WindowSnapZone.TOP to "Top Half",
+                                    WindowSnapZone.BOTTOM to "Bottom Half",
+                                    WindowSnapZone.TOP_LEFT to "Top-Left Quadrant",
+                                    WindowSnapZone.TOP_RIGHT to "Top-Right Quadrant",
+                                    WindowSnapZone.BOTTOM_LEFT to "Bottom-Left Quadrant",
+                                    WindowSnapZone.BOTTOM_RIGHT to "Bottom-Right Quadrant",
+                                    WindowSnapZone.MAX to "Fullscreen",
+                                    WindowSnapZone.NONE to "Free Float"
+                                ).forEach { (zone, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label, color = JarvisArcWhite) },
+                                        onClick = {
+                                            showSnapMenu = false
+                                            onSnap(zone.name)
+                                        }
+                                    )
                                 }
-                                onSnap(nextSnap)
-                            },
-                            modifier = Modifier.testTag("win_snap_${windowState.type.name}")
-                        ) {
-                            Icon(
-                                Icons.Default.VerticalSplit,
-                                contentDescription = "Split screen snap",
-                                tint = if (windowState.snapMode == "LEFT" || windowState.snapMode == "RIGHT") JarvisCyan else JarvisIce,
-                                modifier = Modifier.size(16.dp)
-                            )
+                                DropdownMenuItem(
+                                    text = { Text("Center Window", color = JarvisCyan) },
+                                    onClick = {
+                                        showSnapMenu = false
+                                        onCenter()
+                                    }
+                                )
+                            }
                         }
                         IconButton(
                             onClick = onMinimize,
@@ -332,7 +483,7 @@ fun UltronDesktopWindowFrame(
                             modifier = Modifier.testTag("win_max_${windowState.type.name}")
                         ) {
                             Icon(
-                                if (windowState.isMaximized || windowState.snapMode == "MAX") Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
+                                if (windowState.isMaximized || windowState.snapZone == WindowSnapZone.MAX) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
                                 contentDescription = if (windowState.isMaximized) "Restore window size" else "Maximize window",
                                 tint = JarvisIce,
                                 modifier = Modifier.size(16.dp)
@@ -347,29 +498,48 @@ fun UltronDesktopWindowFrame(
                     }
                 }
 
-                // Optional Adjustable Transparency Bar
+                // Adjustable Transparency + Quick Snap Strip
                 AnimatedVisibility(visible = showOpacityBar) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(JarvisObsidian.copy(alpha = 0.88f))
+                            .background(JarvisObsidian.copy(alpha = 0.92f))
                             .padding(horizontal = 10.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("OPACITY", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                        Text("ALPHA", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
                         Slider(
                             value = windowState.opacity,
                             onValueChange = onOpacityChange,
-                            valueRange = 0.50f..1.0f,
+                            valueRange = 0.45f..1f,
                             modifier = Modifier.weight(1f),
                             colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
                         )
                         Text("${(windowState.opacity * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = accentColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clickable { showSnapMenu = true }
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                                Text("ZONES", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                            }
+                        }
                     }
                 }
 
-                // Window Body
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(accentColor.copy(alpha = 0.35f))
+                )
+
+                // Main Window Body
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -379,8 +549,8 @@ fun UltronDesktopWindowFrame(
                 )
             }
 
-            // ALL 4 EDGES + ALL 4 CORNERS RESIZE HIT ZONES (active when not maximized)
-            if (!windowState.isMaximized && windowState.snapMode != "MAX") {
+            // ALL 8 RESIZE HIT ZONES (4 edges + 4 corners) active when not maximized
+            if (windowState.snapZone != WindowSnapZone.MAX) {
                 val edgeThick = 14.dp
                 val cornerSize = 24.dp
                 val topCornerSize = 10.dp
@@ -392,10 +562,13 @@ fun UltronDesktopWindowFrame(
                         .width(edgeThick)
                         .fillMaxHeight()
                         .padding(vertical = cornerSize)
-                        .pointerInput(windowState.type) {
+                        .semantics { contentDescription = "Resize left edge" }
+                        .pointerInput(windowState.windowId) {
                             detectDragGestures(
-                                onDragStart = { latestOnFocus() },
-                                onDrag = { c, d -> c.consume(); applyResize(leftDeltaPx = d.x, 0f, 0f, 0f) }
+                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                                onDragEnd = { isGesturing = false; commitLiveBounds() },
+                                onDragCancel = { isGesturing = false; commitLiveBounds() },
+                                onDrag = { c, d -> c.consume(); applyLiveResize(d.x, 0f, 0f, 0f) }
                             )
                         }
                         .testTag("win_resize_left_${windowState.type.name}")
@@ -407,10 +580,13 @@ fun UltronDesktopWindowFrame(
                         .width(edgeThick)
                         .fillMaxHeight()
                         .padding(vertical = cornerSize)
-                        .pointerInput(windowState.type) {
+                        .semantics { contentDescription = "Resize right edge" }
+                        .pointerInput(windowState.windowId) {
                             detectDragGestures(
-                                onDragStart = { latestOnFocus() },
-                                onDrag = { c, d -> c.consume(); applyResize(0f, 0f, rightDeltaPx = d.x, 0f) }
+                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                                onDragEnd = { isGesturing = false; commitLiveBounds() },
+                                onDragCancel = { isGesturing = false; commitLiveBounds() },
+                                onDrag = { c, d -> c.consume(); applyLiveResize(0f, 0f, d.x, 0f) }
                             )
                         }
                         .testTag("win_resize_right_${windowState.type.name}")
@@ -422,54 +598,66 @@ fun UltronDesktopWindowFrame(
                         .fillMaxWidth()
                         .height(edgeThick)
                         .padding(horizontal = cornerSize)
-                        .pointerInput(windowState.type) {
+                        .semantics { contentDescription = "Resize bottom edge" }
+                        .pointerInput(windowState.windowId) {
                             detectDragGestures(
-                                onDragStart = { latestOnFocus() },
-                                onDrag = { c, d -> c.consume(); applyResize(0f, 0f, 0f, bottomDeltaPx = d.y) }
+                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                                onDragEnd = { isGesturing = false; commitLiveBounds() },
+                                onDragCancel = { isGesturing = false; commitLiveBounds() },
+                                onDrag = { c, d -> c.consume(); applyLiveResize(0f, 0f, 0f, d.y) }
                             )
                         }
                         .testTag("win_resize_bottom_${windowState.type.name}")
                 )
-                // Top Edge (narrow band above title bar center so it doesn't interfere with drag)
+                // Top Edge
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .height(6.dp)
                         .padding(horizontal = cornerSize)
-                        .pointerInput(windowState.type) {
+                        .semantics { contentDescription = "Resize top edge" }
+                        .pointerInput(windowState.windowId) {
                             detectDragGestures(
-                                onDragStart = { latestOnFocus() },
-                                onDrag = { c, d -> c.consume(); applyResize(0f, topDeltaPx = d.y, 0f, 0f) }
+                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                                onDragEnd = { isGesturing = false; commitLiveBounds() },
+                                onDragCancel = { isGesturing = false; commitLiveBounds() },
+                                onDrag = { c, d -> c.consume(); applyLiveResize(0f, d.y, 0f, 0f) }
                             )
                         }
                         .testTag("win_resize_top_${windowState.type.name}")
                 )
 
-                // Top-Left Corner (compact so it never steals titlebar tap/drag)
+                // Top-Left Corner (compact so titlebar stays unobstructed)
                 ResizeCornerGrip(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .size(topCornerSize)
-                        .pointerInput(windowState.type) {
+                        .semantics { contentDescription = "Resize top-left corner" }
+                        .pointerInput(windowState.windowId) {
                             detectDragGestures(
-                                onDragStart = { latestOnFocus() },
-                                onDrag = { c, d -> c.consume(); applyResize(leftDeltaPx = d.x, topDeltaPx = d.y, 0f, 0f) }
+                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                                onDragEnd = { isGesturing = false; commitLiveBounds() },
+                                onDragCancel = { isGesturing = false; commitLiveBounds() },
+                                onDrag = { c, d -> c.consume(); applyLiveResize(d.x, d.y, 0f, 0f) }
                             )
                         }
                         .testTag("win_resize_tl_${windowState.type.name}"),
                     accentColor = accentColor,
                     alignment = Alignment.TopStart
                 )
-                // Top-Right Corner (compact so it never blocks the Close button at 24.dp, 24.dp)
+                // Top-Right Corner (compact so Close button at 24.dp, 24.dp is NEVER blocked)
                 ResizeCornerGrip(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .size(topCornerSize)
-                        .pointerInput(windowState.type) {
+                        .semantics { contentDescription = "Resize top-right corner" }
+                        .pointerInput(windowState.windowId) {
                             detectDragGestures(
-                                onDragStart = { latestOnFocus() },
-                                onDrag = { c, d -> c.consume(); applyResize(0f, topDeltaPx = d.y, rightDeltaPx = d.x, 0f) }
+                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                                onDragEnd = { isGesturing = false; commitLiveBounds() },
+                                onDragCancel = { isGesturing = false; commitLiveBounds() },
+                                onDrag = { c, d -> c.consume(); applyLiveResize(0f, d.y, d.x, 0f) }
                             )
                         }
                         .testTag("win_resize_tr_${windowState.type.name}"),
@@ -481,10 +669,13 @@ fun UltronDesktopWindowFrame(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .size(cornerSize)
-                        .pointerInput(windowState.type) {
+                        .semantics { contentDescription = "Resize bottom-left corner" }
+                        .pointerInput(windowState.windowId) {
                             detectDragGestures(
-                                onDragStart = { latestOnFocus() },
-                                onDrag = { c, d -> c.consume(); applyResize(leftDeltaPx = d.x, 0f, 0f, bottomDeltaPx = d.y) }
+                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                                onDragEnd = { isGesturing = false; commitLiveBounds() },
+                                onDragCancel = { isGesturing = false; commitLiveBounds() },
+                                onDrag = { c, d -> c.consume(); applyLiveResize(d.x, 0f, 0f, d.y) }
                             )
                         }
                         .testTag("win_resize_bl_${windowState.type.name}"),
@@ -496,10 +687,13 @@ fun UltronDesktopWindowFrame(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .size(cornerSize)
-                        .pointerInput(windowState.type) {
+                        .semantics { contentDescription = "Resize bottom-right corner" }
+                        .pointerInput(windowState.windowId) {
                             detectDragGestures(
-                                onDragStart = { latestOnFocus() },
-                                onDrag = { c, d -> c.consume(); applyResize(0f, 0f, rightDeltaPx = d.x, bottomDeltaPx = d.y) }
+                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                                onDragEnd = { isGesturing = false; commitLiveBounds() },
+                                onDragCancel = { isGesturing = false; commitLiveBounds() },
+                                onDrag = { c, d -> c.consume(); applyLiveResize(0f, 0f, d.x, d.y) }
                             )
                         }
                         .testTag("win_resize_br_${windowState.type.name}"),
@@ -519,20 +713,12 @@ private fun ResizeCornerGrip(
 ) {
     Box(modifier = modifier, contentAlignment = alignment) {
         Surface(
-            shape = RoundedCornerShape(4.dp),
+            shape = RoundedCornerShape(3.dp),
             color = accentColor.copy(alpha = 0.25f),
             border = BorderStroke(1.dp, accentColor.copy(alpha = 0.72f)),
-            modifier = Modifier.padding(2.dp)
+            modifier = Modifier.padding(1.dp)
         ) {
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.size(7.dp))
         }
     }
-}
-
-fun formatMediaMs(ms: Long): String {
-    if (ms <= 0L) return "0:00"
-    val totalSec = ms / 1000L
-    val mins = totalSec / 60L
-    val secs = totalSec % 60L
-    return "%d:%02d".format(mins, secs)
 }

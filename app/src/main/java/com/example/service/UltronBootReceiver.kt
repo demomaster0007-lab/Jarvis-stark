@@ -80,7 +80,7 @@ class UltronBootReceiver : BroadcastReceiver() {
         )
 
         val notification = NotificationCompat.Builder(context, JarvisAssistantService.CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_ultron_notification)
             .setContentTitle(context.getString(R.string.boot_resume_title))
             .setContentText(context.getString(R.string.boot_resume_text))
             .setContentIntent(openAppIntent)

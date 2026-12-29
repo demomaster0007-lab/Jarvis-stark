@@ -22,8 +22,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 
 private const val TAG = "JarvisAiEngine"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val PRIMARY_TIMEOUT_MS = 12_000L
+private const val FALLBACK_TIMEOUT_MS = 22_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -68,7 +68,8 @@ class JarvisAiEngine {
         agentRole: UltronAgentRole,
         memories: List<MemoryEntity>,
         telemetrySummary: String,
-        liveContext: String?
+        liveContext: String?,
+        reasoningAddendum: String? = null
     ): Content = content {
         val langRule = when (aiLanguage) {
             "bn" -> "Respond primarily in natural, clear Bengali (বাংলা), keeping technical terms readable."
@@ -82,6 +83,7 @@ class JarvisAiEngine {
             memories.take(18).joinToString("\n") { "- ${it.category}/${it.keyLabel}: ${it.value}" }
         }
         val extra = if (!liveContext.isNullOrBlank()) "\nLIVE EXTERNAL DATA:\n$liveContext" else ""
+        val reasoningBlock = if (!reasoningAddendum.isNullOrBlank()) "\n\n$reasoningAddendum" else ""
 
         text(
             """
@@ -90,7 +92,7 @@ class JarvisAiEngine {
             AGENT DIRECTIVE: ${agentRole.specialtyPrompt}
             Address the user naturally as "$addressTitle" when fitting (never repeat it excessively).
             Never use emojis, never fabricate live telemetry or phone numbers, and keep spoken-friendly replies concise unless detail is requested.
-            $langRule
+            $langRule$reasoningBlock
 
             DEVICE TELEMETRY:
             $telemetrySummary
@@ -224,13 +226,27 @@ class JarvisAiEngine {
         userMessage: String,
         liveContext: String? = null,
         agentRole: UltronAgentRole = UltronAgentRole.MAIN,
+        reasoningAddendum: String? = null,
         onPartialText: (String) -> Unit
     ): JarvisAiResponse {
         val started = System.currentTimeMillis()
-        val sys = buildSystemInstruction(addressTitle, aiLanguage, agentRole, memories, telemetrySummary, liveContext)
+        val sys = buildSystemInstruction(
+            addressTitle = addressTitle,
+            aiLanguage = aiLanguage,
+            agentRole = agentRole,
+            memories = memories,
+            telemetrySummary = telemetrySummary,
+            liveContext = liveContext,
+            reasoningAddendum = reasoningAddendum
+        )
+        val historyLimit = if (
+            agentRole == UltronAgentRole.CODING ||
+            agentRole == UltronAgentRole.RESEARCH ||
+            agentRole == UltronAgentRole.REASONING
+        ) 12 else 8
         val chatHistory = historyMessages
             .filter { it.role == "user" || it.role == "model" }
-            .takeLast(14)
+            .takeLast(historyLimit)
             .map { msg -> content(msg.role) { text(msg.content) } }
 
         var promptTok = 0

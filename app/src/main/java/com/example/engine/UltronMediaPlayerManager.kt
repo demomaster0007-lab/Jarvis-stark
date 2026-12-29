@@ -2,6 +2,7 @@ package com.example.engine
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -68,6 +69,7 @@ class UltronMediaPlayerManager(
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var audioPlayer: Player? = null
+    private var fallbackAudioPlayer: ExoPlayer? = null
     private var videoExoPlayer: ExoPlayer? = null
     private var tickerJob: Job? = null
 
@@ -80,6 +82,7 @@ class UltronMediaPlayerManager(
     private val audioListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _audioState.value = _audioState.value.copy(isPlaying = isPlaying)
+            if (isPlaying) ensureProgressTickerRunning()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -88,6 +91,7 @@ class UltronMediaPlayerManager(
             )
             if (playbackState == Player.STATE_READY) {
                 syncAudioTimeline()
+                if (audioPlayer?.isPlaying == true) ensureProgressTickerRunning()
             }
         }
 
@@ -111,6 +115,7 @@ class UltronMediaPlayerManager(
     private val videoListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _videoState.value = _videoState.value.copy(isPlaying = isPlaying)
+            if (isPlaying) ensureProgressTickerRunning()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -119,6 +124,7 @@ class UltronMediaPlayerManager(
             )
             if (playbackState == Player.STATE_READY) {
                 syncVideoTimeline()
+                if (videoExoPlayer?.isPlaying == true) ensureProgressTickerRunning()
             }
         }
 
@@ -131,9 +137,13 @@ class UltronMediaPlayerManager(
         }
     }
 
+    /**
+     * Lightweight startup hook: intentionally defers binding UltronMediaPlaybackService /
+     * MediaSession until audio playback is actually requested. This eliminates unnecessary
+     * startup memory/binder overhead and avoids eager Android Auto provider probes on launch.
+     */
     fun initialize() {
-        connectAudioSessionController()
-        startProgressTicker()
+        // Lazy-connected inside playAudioTrack() when playback starts.
     }
 
     private fun connectAudioSessionController() {
@@ -146,9 +156,30 @@ class UltronMediaPlayerManager(
                 {
                     runCatching {
                         val controller = future.get()
+                        // Transfer state and cleanly RELEASE any fallback ExoPlayer so two players never play simultaneously!
+                        val prevFallback = fallbackAudioPlayer
+                        val wasPlaying = prevFallback?.isPlaying == true
+                        val prevTrack = _audioState.value.currentTrack
+                        val prevQueue = _audioState.value.queue
+                        val prevPos = prevFallback?.currentPosition ?: 0L
+                        if (prevFallback != null) {
+                            prevFallback.removeListener(audioListener)
+                            prevFallback.playWhenReady = false
+                            prevFallback.stop()
+                            prevFallback.clearMediaItems()
+                            prevFallback.release()
+                            fallbackAudioPlayer = null
+                        }
                         audioPlayer?.removeListener(audioListener)
                         audioPlayer = controller
                         controller.addListener(audioListener)
+                        if (wasPlaying && prevTrack != null) {
+                            val list = if (prevQueue.any { it.id == prevTrack.id }) prevQueue else listOf(prevTrack) + prevQueue
+                            val startIdx = list.indexOfFirst { it.id == prevTrack.id }.coerceAtLeast(0)
+                            controller.setMediaItems(list.map { toMediaItem(it) }, startIdx, prevPos.coerceAtLeast(0L))
+                            controller.prepare()
+                            controller.play()
+                        }
                     }.onFailure {
                         ensureFallbackAudioPlayer()
                     }
@@ -162,6 +193,10 @@ class UltronMediaPlayerManager(
 
     private fun ensureFallbackAudioPlayer(): Player {
         audioPlayer?.let { return it }
+        fallbackAudioPlayer?.let {
+            audioPlayer = it
+            return it
+        }
         val attrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -171,6 +206,7 @@ class UltronMediaPlayerManager(
             .setHandleAudioBecomingNoisy(true)
             .build()
         exo.addListener(audioListener)
+        fallbackAudioPlayer = exo
         audioPlayer = exo
         return exo
     }
@@ -192,6 +228,7 @@ class UltronMediaPlayerManager(
 
     fun playAudioTrack(track: MediaTrackEntity, queue: List<MediaTrackEntity> = listOf(track)) {
         mainHandler.post {
+            connectAudioSessionController()
             val player = audioPlayer ?: ensureFallbackAudioPlayer()
             val normalizedQueue = if (queue.any { it.id == track.id }) queue else listOf(track) + queue
             val startIndex = normalizedQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
@@ -206,6 +243,7 @@ class UltronMediaPlayerManager(
             player.setMediaItems(mediaItems, startIndex, track.lastPositionMs.coerceAtLeast(0L))
             player.prepare()
             player.play()
+            ensureProgressTickerRunning()
         }
     }
 
@@ -224,10 +262,66 @@ class UltronMediaPlayerManager(
         mainHandler.post { audioPlayer?.play() }
     }
 
+    /**
+     * Completely stops playback, resets position to 0, prevents auto-resume,
+     * and stops both controller and any fallback ExoPlayer instance.
+     */
     fun stopAudio() {
         mainHandler.post {
-            audioPlayer?.stop()
-            _audioState.value = _audioState.value.copy(isPlaying = false, positionMs = 0L)
+            audioPlayer?.let { p ->
+                p.playWhenReady = false
+                p.pause()
+                p.stop()
+                p.seekTo(0L)
+            }
+            fallbackAudioPlayer?.let { fp ->
+                fp.playWhenReady = false
+                fp.pause()
+                fp.stop()
+                fp.seekTo(0L)
+            }
+            _audioState.value = _audioState.value.copy(
+                isPlaying = false,
+                isBuffering = false,
+                positionMs = 0L
+            )
+        }
+    }
+
+    /**
+     * Called when closing the Media Player window: immediately stops playback,
+     * clears queued media items, releases fallback player resources, hides mini-player,
+     * and stops the foreground MediaSessionService.
+     */
+    fun closeAndReleaseAudio() {
+        mainHandler.post {
+            audioPlayer?.let { p ->
+                p.playWhenReady = false
+                p.pause()
+                p.stop()
+                p.clearMediaItems()
+            }
+            fallbackAudioPlayer?.let { fp ->
+                fp.removeListener(audioListener)
+                fp.playWhenReady = false
+                fp.stop()
+                fp.clearMediaItems()
+                fp.release()
+                if (audioPlayer === fp) audioPlayer = null
+                fallbackAudioPlayer = null
+            }
+            _audioState.value = AudioPlaybackUiState(
+                volume = _audioState.value.volume,
+                playbackSpeed = _audioState.value.playbackSpeed,
+                eqPresetName = _audioState.value.eqPresetName
+            )
+            audioPlayer?.removeListener(audioListener)
+            controllerFuture?.let { MediaController.releaseFuture(it) }
+            controllerFuture = null
+            audioPlayer = null
+            runCatching {
+                context.stopService(Intent(context, UltronMediaPlaybackService::class.java))
+            }
         }
     }
 
@@ -494,8 +588,28 @@ class UltronMediaPlayerManager(
     fun stopVideo() {
         mainHandler.post {
             saveCurrentVideoPosition()
-            videoExoPlayer?.stop()
+            videoExoPlayer?.let { vp ->
+                vp.playWhenReady = false
+                vp.pause()
+                vp.stop()
+                vp.clearMediaItems()
+            }
             _videoState.value = VideoPlaybackUiState(videoQueue = _videoState.value.videoQueue)
+        }
+    }
+
+    fun closeAndReleaseVideo() {
+        mainHandler.post {
+            saveCurrentVideoPosition()
+            videoExoPlayer?.let { vp ->
+                vp.removeListener(videoListener)
+                vp.playWhenReady = false
+                vp.stop()
+                vp.clearMediaItems()
+                vp.release()
+            }
+            videoExoPlayer = null
+            _videoState.value = VideoPlaybackUiState()
         }
     }
 
@@ -517,11 +631,17 @@ class UltronMediaPlayerManager(
             .build()
     }
 
-    private fun startProgressTicker() {
-        tickerJob?.cancel()
+    private fun ensureProgressTickerRunning() {
+        if (tickerJob?.isActive == true) return
         tickerJob = scope.launch {
             var tick = 0
             while (true) {
+                val audioActive = audioPlayer?.isPlaying == true || _audioState.value.isPlaying
+                val videoActive = (videoExoPlayer?.isPlaying == true && !_videoState.value.useWebEmbed) ||
+                    (_videoState.value.isPlaying && !_videoState.value.useWebEmbed)
+                if (!audioActive && !videoActive) {
+                    break
+                }
                 delay(500L)
                 syncAudioTimeline()
                 syncVideoTimeline()
@@ -534,6 +654,7 @@ class UltronMediaPlayerManager(
                     saveCurrentVideoPosition()
                 }
             }
+            tickerJob = null
         }
     }
 
@@ -570,12 +691,23 @@ class UltronMediaPlayerManager(
         audioPlayer?.removeListener(audioListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
+        fallbackAudioPlayer?.let {
+            it.removeListener(audioListener)
+            it.stop()
+            it.release()
+        }
+        fallbackAudioPlayer = null
         if (audioPlayer is ExoPlayer) {
+            (audioPlayer as ExoPlayer).stop()
             (audioPlayer as ExoPlayer).release()
         }
         audioPlayer = null
         videoExoPlayer?.removeListener(videoListener)
+        videoExoPlayer?.stop()
         videoExoPlayer?.release()
         videoExoPlayer = null
+        runCatching {
+            context.stopService(Intent(context, UltronMediaPlaybackService::class.java))
+        }
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -36,15 +37,18 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.engine.VoiceCoreState
+import com.example.ui.theme.JarvisAmber
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisCyan
 import com.example.ui.theme.JarvisEmerald
 import com.example.ui.theme.JarvisIce
 import com.example.ui.theme.JarvisVoid
+import com.example.ui.theme.LocalUltronMotionConfig
 import com.example.ui.theme.UltronCrimson
-import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+private const val DEG_TO_RAD = (Math.PI / 180.0).toFloat()
 
 /**
  * Original 3D-sculpted humanoid AI bust framed inside multi-layered holographic rings,
@@ -57,62 +61,95 @@ fun UltronAvatarCanvas(
     feminineProfile: Boolean,
     accentPrimary: Color = JarvisCyan,
     visualEffects: String = "FULL",
+    avatarStyle: String = if (feminineProfile) "AVATAR_FEMALE" else "AVATAR_ULTRON_3D",
+    eyeColorId: String = "CYAN",
+    customAvatarUri: String = "",
+    avatarScale: Float = 1f,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "ultronAvatarHolo")
-    val orbitDeg by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            tween(
-                durationMillis = when (state) {
-                    VoiceCoreState.THINKING -> 5500
-                    VoiceCoreState.SPEAKING -> 8500
-                    VoiceCoreState.LISTENING -> 9500
-                    else -> 16000
-                },
-                easing = LinearEasing
-            )
-        ),
-        label = "avatarOrbit"
-    )
-    val counterOrbitDeg by transition.animateFloat(
-        initialValue = 360f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(22000, easing = LinearEasing)),
-        label = "avatarCounterOrbit"
-    )
-    val sweepDeg by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing)),
-        label = "scanSweep"
-    )
-    val pulse by transition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(
-            tween(
-                durationMillis = if (state == VoiceCoreState.THINKING || state == VoiceCoreState.SPEAKING) 580 else 1700,
-                easing = FastOutSlowInEasing
+    val motion = LocalUltronMotionConfig.current
+    val animateAvatar = motion.allowInfiniteAmbient && visualEffects != "MINIMAL"
+    val orbitDeg: Float
+    val counterOrbitDeg: Float
+    val sweepDeg: Float
+    val pulse: Float
+    val blinkClock: Float
+    if (animateAvatar) {
+        val transition = rememberInfiniteTransition(label = "ultronAvatarHolo")
+        val o by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                tween(
+                    durationMillis = when (state) {
+                        VoiceCoreState.THINKING -> 5500
+                        VoiceCoreState.SPEAKING -> 8500
+                        VoiceCoreState.LISTENING -> 9500
+                        else -> 16000
+                    },
+                    easing = LinearEasing
+                )
             ),
-            RepeatMode.Reverse
-        ),
-        label = "avatarPulse"
-    )
-    val blinkClock by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing)),
-        label = "avatarBlink"
-    )
+            label = "avatarOrbit"
+        )
+        val co by transition.animateFloat(
+            initialValue = 360f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(tween(22000, easing = LinearEasing)),
+            label = "avatarCounterOrbit"
+        )
+        val sw by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing)),
+            label = "scanSweep"
+        )
+        val p by transition.animateFloat(
+            initialValue = 0.88f,
+            targetValue = 1.12f,
+            animationSpec = infiniteRepeatable(
+                tween(
+                    durationMillis = if (state == VoiceCoreState.THINKING || state == VoiceCoreState.SPEAKING) 580 else 1700,
+                    easing = FastOutSlowInEasing
+                ),
+                RepeatMode.Reverse
+            ),
+            label = "avatarPulse"
+        )
+        val b by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing)),
+            label = "avatarBlink"
+        )
+        orbitDeg = o
+        counterOrbitDeg = co
+        sweepDeg = sw
+        pulse = p
+        blinkClock = b
+    } else {
+        orbitDeg = 0f
+        counterOrbitDeg = 0f
+        sweepDeg = 0f
+        pulse = 1.0f
+        blinkClock = 0f
+    }
+
+    val baseEyeColor = when (eyeColorId.uppercase()) {
+        "CRIMSON", "RED" -> UltronCrimson
+        "EMERALD", "GREEN" -> JarvisEmerald
+        "AMBER", "GOLD", "YELLOW" -> JarvisAmber
+        "ICE", "WHITE" -> JarvisArcWhite
+        "PURPLE", "VIOLET" -> Color(0xFFB388FF)
+        else -> accentPrimary
+    }
 
     val eyeTargetColor = when (state) {
-        VoiceCoreState.LISTENING -> JarvisEmerald
+        VoiceCoreState.LISTENING -> if (eyeColorId.uppercase() == "CYAN") JarvisEmerald else baseEyeColor
         VoiceCoreState.THINKING -> UltronCrimson
         VoiceCoreState.SPEAKING -> JarvisArcWhite
         VoiceCoreState.ERROR -> UltronCrimson
-        VoiceCoreState.IDLE -> accentPrimary
+        VoiceCoreState.IDLE -> baseEyeColor
     }
     val ringTargetColor = when (state) {
         VoiceCoreState.THINKING -> UltronCrimson
@@ -126,6 +163,9 @@ fun UltronAvatarCanvas(
     val ringColor by animateColorAsState(ringTargetColor, tween(260), label = "ringColor")
     val clampedVoice = audioLevel.coerceIn(0f, 1f)
     val eyeOpen = if (blinkClock > 0.95f && blinkClock < 0.99f) 0.18f else 1f
+    val eyeBrushCacheKey = remember(eyeGlow) {
+        Triple(eyeGlow, Color.White, Color.Transparent)
+    }
 
     val particles = remember {
         val r = java.util.Random(42)
@@ -139,14 +179,25 @@ fun UltronAvatarCanvas(
         }
     }
 
-    val drawableRes = if (feminineProfile) {
-        R.drawable.img_ultron_avatar_female_1798521781819
-    } else {
-        R.drawable.img_ultron_avatar_3d_1798528984119
+    val fallbackDrawable = when (avatarStyle.uppercase()) {
+        "AVATAR_FEMALE" -> R.drawable.img_ultron_avatar_female_1798521781819
+        "AVATAR_MALE" -> R.drawable.img_ultron_avatar_male_1798521781095
+        "AVATAR_ANDROID" -> R.drawable.ultron_avatar_android_1798532011269
+        "AVATAR_HOLO" -> R.drawable.ultron_avatar_holo_1798532010553
+        else -> R.drawable.img_ultron_avatar_3d_1798528984119
     }
-    val previewPainter = if (LocalInspectionMode.current) painterResource(drawableRes) else null
+    val imageModel: Any = if (avatarStyle.equals("CUSTOM", ignoreCase = true) && customAvatarUri.isNotBlank()) {
+        customAvatarUri
+    } else {
+        fallbackDrawable
+    }
+    val previewPainter = if (LocalInspectionMode.current) painterResource(fallbackDrawable) else null
+    val isCustom = avatarStyle.equals("CUSTOM", ignoreCase = true) && customAvatarUri.isNotBlank()
 
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+    Box(
+        modifier = modifier.scale(avatarScale.coerceIn(0.75f, 1.25f)),
+        contentAlignment = Alignment.Center
+    ) {
         // Inner sculpted 3D humanoid bust clipped cleanly inside the holographic viewport
         Box(
             modifier = Modifier
@@ -157,8 +208,8 @@ fun UltronAvatarCanvas(
             contentAlignment = Alignment.Center
         ) {
             AsyncImage(
-                model = drawableRes,
-                contentDescription = if (feminineProfile) "ULTRON feminine 3D AI core" else "ULTRON humanoid 3D AI core",
+                model = imageModel,
+                contentDescription = "ULTRON $avatarStyle AI core",
                 placeholder = previewPainter,
                 error = previewPainter,
                 contentScale = ContentScale.Crop,
@@ -193,37 +244,49 @@ fun UltronAvatarCanvas(
                 center = c
             )
 
-            // Reactive glowing eyes overlay aligned with new 3D bust optics (blendMode Plus)
-            val eyeY = c.y - r * if (feminineProfile) 0.175f else 0.21f
-            val eyeXOffset = r * if (feminineProfile) 0.155f else 0.145f
-            val eyeIntensity = when (state) {
-                VoiceCoreState.SPEAKING -> 0.62f + clampedVoice * 0.36f
-                VoiceCoreState.LISTENING -> 0.56f + clampedVoice * 0.40f
-                VoiceCoreState.THINKING -> 0.68f + (pulse - 0.88f)
-                else -> 0.40f + (pulse - 0.88f) * 0.55f
-            }.coerceIn(0.22f, 0.98f)
+            // Reactive glowing eyes overlay aligned per portrait style (skip on arbitrary custom photo)
+            if (!isCustom) {
+                val (eyeYFactor, eyeXFactor) = when (avatarStyle.uppercase()) {
+                    "AVATAR_FEMALE" -> 0.175f to 0.155f
+                    "AVATAR_MALE" -> 0.19f to 0.145f
+                    "AVATAR_ANDROID" -> 0.195f to 0.148f
+                    "AVATAR_HOLO" -> 0.195f to 0.145f
+                    else -> 0.21f to 0.145f
+                }
+                val eyeY = c.y - r * eyeYFactor
+                val eyeXOffset = r * eyeXFactor
+                val eyeIntensity = when (state) {
+                    VoiceCoreState.SPEAKING -> 0.62f + clampedVoice * 0.36f
+                    VoiceCoreState.LISTENING -> 0.56f + clampedVoice * 0.40f
+                    VoiceCoreState.THINKING -> 0.68f + (pulse - 0.88f)
+                    else -> 0.40f + (pulse - 0.88f) * 0.55f
+                }.coerceIn(0.22f, 0.98f)
 
-            listOf(-1f, 1f).forEach { side ->
-                val ex = c.x + side * eyeXOffset
                 val eyeR = r * 0.145f * eyeOpen
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = eyeIntensity * 0.72f),
-                            eyeGlow.copy(alpha = eyeIntensity * 0.65f),
-                            Color.Transparent
-                        ),
-                        center = Offset(ex, eyeY),
-                        radius = eyeR
-                    ),
-                    radius = eyeR,
-                    center = Offset(ex, eyeY),
-                    blendMode = BlendMode.Plus
+                val eyeBrushColors = listOf(
+                    eyeBrushCacheKey.second.copy(alpha = eyeIntensity * 0.72f),
+                    eyeBrushCacheKey.first.copy(alpha = eyeIntensity * 0.65f),
+                    eyeBrushCacheKey.third
                 )
+                for (sideIdx in 0..1) {
+                    val side = if (sideIdx == 0) -1f else 1f
+                    val ex = c.x + side * eyeXOffset
+                    val eyeCenter = Offset(ex, eyeY)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = eyeBrushColors,
+                            center = eyeCenter,
+                            radius = eyeR
+                        ),
+                        radius = eyeR,
+                        center = eyeCenter,
+                        blendMode = BlendMode.Plus
+                    )
+                }
             }
 
             // Rotating radial scanner sweep wedge
-            if (visualEffects != "MINIMAL") {
+            if (visualEffects != "MINIMAL" && motion.allowParticlesAndScan) {
                 rotate(sweepDeg, pivot = c) {
                     drawArc(
                         brush = Brush.sweepGradient(
@@ -330,12 +393,13 @@ fun UltronAvatarCanvas(
             }
 
             // Subtle orbiting energy particles
-            if (visualEffects == "FULL") {
-                particles.forEachIndexed { idx, p ->
-                    val angleRad = Math.toRadians((p[0] + orbitDeg * p[2]).toDouble())
+            if (visualEffects == "FULL" && motion.allowParticlesAndScan) {
+                for (idx in particles.indices) {
+                    val p = particles[idx]
+                    val angleRad = (p[0] + orbitDeg * p[2]) * DEG_TO_RAD
                     val pr = outerR * p[1]
-                    val px = c.x + pr * cos(angleRad).toFloat()
-                    val py = c.y + pr * sin(angleRad).toFloat()
+                    val px = c.x + pr * cos(angleRad)
+                    val py = c.y + pr * sin(angleRad)
                     drawCircle(
                         color = if (idx % 5 == 0) UltronCrimson.copy(alpha = 0.72f) else JarvisIce.copy(alpha = 0.68f),
                         radius = p[3].dp.toPx() * 0.45f,
@@ -349,41 +413,20 @@ fun UltronAvatarCanvas(
 }
 
 /**
- * Original futuristic hexagonal AI shield emblem (zero copyrighted logos).
+ * Unified brand emblem entrypoint: delegates to the new original ULTRON AI metallic
+ * shield emblem so every existing header, dock, and screen stays brand-consistent.
  */
 @Composable
 fun UltronHexEmblemCanvas(
     modifier: Modifier = Modifier,
     primaryColor: Color = JarvisCyan,
-    accentColor: Color = UltronCrimson
+    accentColor: Color = UltronCrimson,
+    state: UltronLogoState = UltronLogoState.IDLE
 ) {
-    Canvas(modifier = modifier) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val r = size.minDimension * 0.42f
-
-        val hex = Path().apply {
-            for (i in 0 until 6) {
-                val angle = Math.toRadians((i * 60 - 90).toDouble())
-                val x = cx + r * cos(angle).toFloat()
-                val y = cy + r * sin(angle).toFloat()
-                if (i == 0) moveTo(x, y) else lineTo(x, y)
-            }
-            close()
-        }
-        drawPath(hex, color = primaryColor.copy(alpha = 0.14f))
-        drawPath(hex, color = primaryColor, style = Stroke(width = 1.8.dp.toPx()))
-
-        // Inner geometric V-visor crest
-        val crest = Path().apply {
-            moveTo(cx - r * 0.46f, cy - r * 0.22f)
-            lineTo(cx, cy + r * 0.42f)
-            lineTo(cx + r * 0.46f, cy - r * 0.22f)
-            moveTo(cx - r * 0.26f, cy - r * 0.22f)
-            lineTo(cx, cy + r * 0.12f)
-            lineTo(cx + r * 0.26f, cy - r * 0.22f)
-        }
-        drawPath(crest, color = JarvisArcWhite, style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round))
-        drawCircle(color = accentColor, radius = r * 0.13f, center = Offset(cx, cy - r * 0.34f))
-    }
+    UltronBrandEmblem(
+        modifier = modifier,
+        state = state,
+        primaryColor = primaryColor,
+        alertColor = accentColor
+    )
 }

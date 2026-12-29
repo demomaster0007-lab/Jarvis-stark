@@ -36,7 +36,10 @@ data class JarvisSettings(
     val homeAssistantToken: String = "",
     val preferredAddressTitle: String = "sir",
     val lastMicAccessTime: Long = 0L,
-    val avatarStyle: String = "AVATAR_MALE",   // "AVATAR_MALE" | "AVATAR_FEMALE" | "CORE"
+    val avatarStyle: String = "AVATAR_ULTRON_3D", // AVATAR_ULTRON_3D | AVATAR_MALE | AVATAR_FEMALE | AVATAR_ANDROID | AVATAR_HOLO | CORE | CUSTOM
+    val avatarEyeColor: String = "CYAN",          // CYAN | CRIMSON | EMERALD | AMBER | ICE
+    val customAvatarUri: String = "",
+    val avatarScale: Float = 1.0f,
     val hudTheme: String = "CYAN",             // "CYAN" | "CRIMSON" | "AMBER" | "EMERALD"
     val cinematicStartup: Boolean = true,
     val proactiveEnabled: Boolean = true,
@@ -44,7 +47,16 @@ data class JarvisSettings(
     val wakeListeningMode: String = "SCREEN_ON", // "SCREEN_ON" | "ALWAYS" | "CHARGING" | "MANUAL_PRIVACY"
     val wakePrivacyMuted: Boolean = false,
     val bargeInEnabled: Boolean = true,
-    val focusModeEnabled: Boolean = false
+    val focusModeEnabled: Boolean = false,
+    val autoSnapEnabled: Boolean = false,
+    val backgroundPlaybackOnMinimize: Boolean = true,
+    val keepAudioOnClose: Boolean = false,
+    val windowAnimationsEnabled: Boolean = true,
+    val animationIntensity: String = "BALANCED", // "MINIMAL" | "BALANCED" | "CINEMATIC"
+    val reducedMotion: Boolean = false,
+    val highContrastMode: Boolean = false,
+    val uiScale: Float = 1.0f,
+    val soundEffectsEnabled: Boolean = false
 )
 
 class JarvisPreferences(private val context: Context) {
@@ -69,6 +81,9 @@ class JarvisPreferences(private val context: Context) {
         val ADDRESS_TITLE = stringPreferencesKey("address_title")
         val LAST_MIC_ACCESS = longPreferencesKey("last_mic_access")
         val AVATAR_STYLE = stringPreferencesKey("avatar_style")
+        val AVATAR_EYE_COLOR = stringPreferencesKey("avatar_eye_color")
+        val CUSTOM_AVATAR_URI = stringPreferencesKey("custom_avatar_uri")
+        val AVATAR_SCALE = floatPreferencesKey("avatar_scale")
         val HUD_THEME = stringPreferencesKey("hud_theme")
         val CINEMATIC_STARTUP = booleanPreferencesKey("cinematic_startup")
         val PROACTIVE_ENABLED = booleanPreferencesKey("proactive_enabled")
@@ -77,6 +92,15 @@ class JarvisPreferences(private val context: Context) {
         val WAKE_PRIVACY_MUTED = booleanPreferencesKey("wake_privacy_muted")
         val BARGE_IN_ENABLED = booleanPreferencesKey("barge_in_enabled")
         val FOCUS_MODE = booleanPreferencesKey("focus_mode")
+        val AUTO_SNAP_ENABLED = booleanPreferencesKey("auto_snap_enabled")
+        val BG_PLAYBACK_ON_MIN = booleanPreferencesKey("bg_playback_on_minimize")
+        val KEEP_AUDIO_ON_CLOSE = booleanPreferencesKey("keep_audio_on_close")
+        val WINDOW_ANIMATIONS = booleanPreferencesKey("window_animations_enabled")
+        val ANIMATION_INTENSITY = stringPreferencesKey("animation_intensity")
+        val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
+        val HIGH_CONTRAST_MODE = booleanPreferencesKey("high_contrast_mode")
+        val UI_SCALE = floatPreferencesKey("ui_scale")
+        val SOUND_EFFECTS_ENABLED = booleanPreferencesKey("sound_effects_enabled")
     }
 
     private fun decode(p: Preferences): JarvisSettings = JarvisSettings(
@@ -99,7 +123,10 @@ class JarvisPreferences(private val context: Context) {
         homeAssistantToken = p[Keys.HA_TOKEN] ?: "",
         preferredAddressTitle = p[Keys.ADDRESS_TITLE] ?: "sir",
         lastMicAccessTime = p[Keys.LAST_MIC_ACCESS] ?: 0L,
-        avatarStyle = p[Keys.AVATAR_STYLE] ?: "AVATAR_MALE",
+        avatarStyle = p[Keys.AVATAR_STYLE] ?: "AVATAR_ULTRON_3D",
+        avatarEyeColor = p[Keys.AVATAR_EYE_COLOR] ?: "CYAN",
+        customAvatarUri = p[Keys.CUSTOM_AVATAR_URI] ?: "",
+        avatarScale = p[Keys.AVATAR_SCALE] ?: 1.0f,
         hudTheme = p[Keys.HUD_THEME] ?: "CYAN",
         cinematicStartup = p[Keys.CINEMATIC_STARTUP] ?: true,
         proactiveEnabled = p[Keys.PROACTIVE_ENABLED] ?: true,
@@ -107,7 +134,16 @@ class JarvisPreferences(private val context: Context) {
         wakeListeningMode = p[Keys.WAKE_LISTENING_MODE] ?: "SCREEN_ON",
         wakePrivacyMuted = p[Keys.WAKE_PRIVACY_MUTED] ?: false,
         bargeInEnabled = p[Keys.BARGE_IN_ENABLED] ?: true,
-        focusModeEnabled = p[Keys.FOCUS_MODE] ?: false
+        focusModeEnabled = p[Keys.FOCUS_MODE] ?: false,
+        autoSnapEnabled = p[Keys.AUTO_SNAP_ENABLED] ?: false,
+        backgroundPlaybackOnMinimize = p[Keys.BG_PLAYBACK_ON_MIN] ?: true,
+        keepAudioOnClose = p[Keys.KEEP_AUDIO_ON_CLOSE] ?: false,
+        windowAnimationsEnabled = p[Keys.WINDOW_ANIMATIONS] ?: true,
+        animationIntensity = p[Keys.ANIMATION_INTENSITY] ?: "BALANCED",
+        reducedMotion = p[Keys.REDUCED_MOTION] ?: false,
+        highContrastMode = p[Keys.HIGH_CONTRAST_MODE] ?: false,
+        uiScale = p[Keys.UI_SCALE] ?: 1.0f,
+        soundEffectsEnabled = p[Keys.SOUND_EFFECTS_ENABLED] ?: false
     )
 
     val settingsFlow: Flow<JarvisSettings> = context.jarvisDataStore.data.map(::decode)
@@ -137,6 +173,9 @@ class JarvisPreferences(private val context: Context) {
             p[Keys.ADDRESS_TITLE] = next.preferredAddressTitle
             p[Keys.LAST_MIC_ACCESS] = next.lastMicAccessTime
             p[Keys.AVATAR_STYLE] = next.avatarStyle
+            p[Keys.AVATAR_EYE_COLOR] = next.avatarEyeColor
+            p[Keys.CUSTOM_AVATAR_URI] = next.customAvatarUri
+            p[Keys.AVATAR_SCALE] = next.avatarScale
             p[Keys.HUD_THEME] = next.hudTheme
             p[Keys.CINEMATIC_STARTUP] = next.cinematicStartup
             p[Keys.PROACTIVE_ENABLED] = next.proactiveEnabled
@@ -145,6 +184,15 @@ class JarvisPreferences(private val context: Context) {
             p[Keys.WAKE_PRIVACY_MUTED] = next.wakePrivacyMuted
             p[Keys.BARGE_IN_ENABLED] = next.bargeInEnabled
             p[Keys.FOCUS_MODE] = next.focusModeEnabled
+            p[Keys.AUTO_SNAP_ENABLED] = next.autoSnapEnabled
+            p[Keys.BG_PLAYBACK_ON_MIN] = next.backgroundPlaybackOnMinimize
+            p[Keys.KEEP_AUDIO_ON_CLOSE] = next.keepAudioOnClose
+            p[Keys.WINDOW_ANIMATIONS] = next.windowAnimationsEnabled
+            p[Keys.ANIMATION_INTENSITY] = next.animationIntensity
+            p[Keys.REDUCED_MOTION] = next.reducedMotion
+            p[Keys.HIGH_CONTRAST_MODE] = next.highContrastMode
+            p[Keys.UI_SCALE] = next.uiScale
+            p[Keys.SOUND_EFFECTS_ENABLED] = next.soundEffectsEnabled
         }
     }
 
