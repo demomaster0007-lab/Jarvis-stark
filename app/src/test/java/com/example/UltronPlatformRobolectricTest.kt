@@ -153,4 +153,21 @@ class UltronPlatformRobolectricTest {
         composeRule.onNodeWithTag("deck_task_manager").performClick()
         assertEquals("task_manager", clickedRoute)
     }
+
+    @Test
+    fun `wake listening modes privacy mute and barge in preferences persist`() = runTest {
+        prefs.update {
+            it.copy(
+                wakeWordEnabled = true,
+                wakeListeningMode = "CHARGING",
+                wakePrivacyMuted = true,
+                bargeInEnabled = false
+            )
+        }
+        val saved = prefs.current()
+        assertTrue(saved.wakeWordEnabled)
+        assertEquals("CHARGING", saved.wakeListeningMode)
+        assertTrue(saved.wakePrivacyMuted)
+        assertEquals(false, saved.bargeInEnabled)
+    }
 }

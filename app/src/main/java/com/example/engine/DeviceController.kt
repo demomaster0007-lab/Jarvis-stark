@@ -72,7 +72,10 @@ data class DeviceTelemetry(
     val locationSummary: String = "Permission not granted",
     val pitchDegrees: Int = 0,
     val rollDegrees: Int = 0,
-    val orientationLabel: String = "Portrait"
+    val orientationLabel: String = "Portrait",
+    val isBatteryOptimizationIgnored: Boolean = false,
+    val isShizukuInstalled: Boolean = false,
+    val isAccessibilityEnabled: Boolean = false
 )
 
 class DeviceController(private val context: Context) : SensorEventListener {
@@ -218,6 +221,16 @@ class DeviceController(private val context: Context) : SensorEventListener {
             "Permission not granted"
         }
 
+        val powerMgr = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val batteryIgnored = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching { powerMgr?.isIgnoringBatteryOptimizations(context.packageName) == true }.getOrDefault(false)
+        } else true
+        val shizukuInstalled = runCatching {
+            context.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0)
+            true
+        }.getOrDefault(false)
+        val a11yEnabled = com.example.service.UltronAccessibilityService.isConnected.value
+
         val current = _telemetry.value
         val updated = current.copy(
             batteryPercent = batteryPct,
@@ -250,7 +263,10 @@ class DeviceController(private val context: Context) : SensorEventListener {
             hasLocationPermission = hasLoc,
             hasBluetoothPermission = hasBt,
             hasNotificationListener = hasNotifListener,
-            locationSummary = locationSummary
+            locationSummary = locationSummary,
+            isBatteryOptimizationIgnored = batteryIgnored,
+            isShizukuInstalled = shizukuInstalled,
+            isAccessibilityEnabled = a11yEnabled
         )
         _telemetry.value = updated
         return updated

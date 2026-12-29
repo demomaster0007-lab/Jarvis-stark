@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Runtime Permissions (requested gracefully in Compose) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -54,6 +55,7 @@
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="mailto" />
         </intent>
+        <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
     <application
@@ -122,6 +124,17 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/ultron_accessibility_config" />
         </service>
+
+        <!-- Boot / App-update Recovery Receiver (Android 14/15 FGS-restriction compliant) -->
+        <receiver
+            android:name=".service.UltronBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

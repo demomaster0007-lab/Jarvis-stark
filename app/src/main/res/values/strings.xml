@@ -7,7 +7,11 @@
     <string name="reminder_channel_desc">Scheduled reminders, alarms, and daily intelligence briefings.</string>
     <string name="assistant_service_title">Ultron Standby</string>
     <string name="assistant_service_text">Microphone standby active. Tap to open core or pause anytime.</string>
-    <string name="action_stop_service">Pause</string>
+    <string name="action_stop_service">Stop</string>
+    <string name="action_mute_mic">Mute Mic</string>
+    <string name="action_resume_mic">Resume Mic</string>
+    <string name="boot_resume_title">Resume Hey ULTRON Standby</string>
+    <string name="boot_resume_text">Device restarted. Tap to re-arm background wake-word listening.</string>
     <string name="accessibility_service_label">Ultron UI Automation</string>
     <string name="accessibility_service_description">Optional user-enabled assistant helper to read active screen UI elements, scroll, tap labeled controls, or insert text only when commanded.</string>
 </resources>

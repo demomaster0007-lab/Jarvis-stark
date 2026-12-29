@@ -118,6 +118,11 @@ fun MainCoreScreen(
     val activeFloatingPanel by viewModel.activeFloatingPanel.collectAsStateWithLifecycle()
     val activeAgent by viewModel.activeAgent.collectAsStateWithLifecycle()
     val proactiveHint by viewModel.proactiveHint.collectAsStateWithLifecycle()
+    val isWakeServiceRunning by viewModel.isWakeServiceRunning.collectAsStateWithLifecycle()
+    val isWakeMicMonitoring by viewModel.isWakeMicMonitoring.collectAsStateWithLifecycle()
+    val isWakePrivacyMuted by viewModel.isWakePrivacyMuted.collectAsStateWithLifecycle()
+    val wakeStandbyStatus by viewModel.wakeStandbyStatus.collectAsStateWithLifecycle()
+    val liveWakeRms by viewModel.liveWakeRms.collectAsStateWithLifecycle()
 
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -269,10 +274,17 @@ fun MainCoreScreen(
                     }
                     .testTag("ai_core_orb")
 
+                val effectiveLevel = when {
+                    isSpeaking -> 0.58f
+                    isListening -> rms
+                    isWakeMicMonitoring -> liveWakeRms * 0.45f
+                    else -> rms
+                }
+
                 if (settings.avatarStyle == "AVATAR_MALE" || settings.avatarStyle == "AVATAR_FEMALE") {
                     UltronAvatarCanvas(
                         state = coreState,
-                        audioLevel = if (isSpeaking) 0.58f else rms,
+                        audioLevel = effectiveLevel,
                         feminineProfile = settings.avatarStyle == "AVATAR_FEMALE",
                         accentPrimary = MaterialTheme.colorScheme.primary,
                         modifier = coreModifier
@@ -280,7 +292,7 @@ fun MainCoreScreen(
                 } else {
                     ArcCoreCanvas(
                         state = coreState,
-                        audioLevel = if (isSpeaking) 0.55f else rms,
+                        audioLevel = effectiveLevel,
                         visualEffects = settings.visualEffects,
                         modifier = coreModifier
                     )
@@ -320,6 +332,116 @@ fun MainCoreScreen(
                     .align(Alignment.CenterHorizontally)
                     .padding(bottom = 6.dp)
             )
+
+            // Wake-Word Standby & Instant Privacy Mute / Task Cancel Bar
+            if (settings.wakeWordEnabled || isWakeServiceRunning || isThinking || isSpeaking) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isWakePrivacyMuted) JarvisCoral.copy(alpha = 0.12f) else JarvisGlass,
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            isWakePrivacyMuted -> JarvisCoral.copy(alpha = 0.55f)
+                            isWakeMicMonitoring -> JarvisEmerald.copy(alpha = 0.65f)
+                            else -> JarvisBorderSubtle
+                        }
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isWakePrivacyMuted -> JarvisCoral
+                                        isWakeMicMonitoring -> JarvisEmerald
+                                        else -> JarvisCyan
+                                    }
+                                )
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when {
+                                    isWakePrivacyMuted -> "PRIVACY MUTE ACTIVE"
+                                    isWakeMicMonitoring -> "HEY ULTRON • STANDBY"
+                                    isWakeServiceRunning -> "WAKE STANDBY • ${settings.wakeListeningMode}"
+                                    else -> "VOICE SESSION ACTIVE"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isWakePrivacyMuted) JarvisCoral else JarvisArcWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (settings.wakeWordEnabled || isWakeServiceRunning) wakeStandbyStatus else "Task running — tap Cancel to abort",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = JarvisTextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isThinking || isSpeaking) {
+                            Surface(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clickable { viewModel.cancelOngoingTask(spokenFeedback = false) }
+                                    .testTag("core_cancel_task_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = JarvisCoral.copy(alpha = 0.2f),
+                                border = BorderStroke(1.dp, JarvisCoral)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Stop, contentDescription = "Cancel active task", tint = JarvisCoral, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("CANCEL", style = MaterialTheme.typography.labelSmall, color = JarvisCoral)
+                                }
+                            }
+                        }
+                        if (settings.wakeWordEnabled || isWakeServiceRunning) {
+                            Surface(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clickable { viewModel.toggleWakePrivacyMute() }
+                                    .testTag("core_wake_mute_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isWakePrivacyMuted) JarvisEmerald.copy(alpha = 0.16f) else JarvisCoral.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, if (isWakePrivacyMuted) JarvisEmerald else JarvisCoral.copy(alpha = 0.65f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = if (isWakePrivacyMuted) Icons.Default.Mic else Icons.Default.MicOff,
+                                        contentDescription = if (isWakePrivacyMuted) "Unmute wake mic" else "Mute wake mic",
+                                        tint = if (isWakePrivacyMuted) JarvisEmerald else JarvisCoral,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = if (isWakePrivacyMuted) "UNMUTE" else "MUTE",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isWakePrivacyMuted) JarvisEmerald else JarvisCoral
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             // Proactive Intelligence Hint (user-dismissible & toggleable in Settings)
             proactiveHint?.let { hint ->

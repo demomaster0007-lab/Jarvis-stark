@@ -41,6 +41,9 @@ data class JarvisSettings(
     val cinematicStartup: Boolean = true,
     val proactiveEnabled: Boolean = true,
     val wakeSensitivity: Float = 0.7f,
+    val wakeListeningMode: String = "SCREEN_ON", // "SCREEN_ON" | "ALWAYS" | "CHARGING" | "MANUAL_PRIVACY"
+    val wakePrivacyMuted: Boolean = false,
+    val bargeInEnabled: Boolean = true,
     val focusModeEnabled: Boolean = false
 )
 
@@ -70,6 +73,9 @@ class JarvisPreferences(private val context: Context) {
         val CINEMATIC_STARTUP = booleanPreferencesKey("cinematic_startup")
         val PROACTIVE_ENABLED = booleanPreferencesKey("proactive_enabled")
         val WAKE_SENSITIVITY = floatPreferencesKey("wake_sensitivity")
+        val WAKE_LISTENING_MODE = stringPreferencesKey("wake_listening_mode")
+        val WAKE_PRIVACY_MUTED = booleanPreferencesKey("wake_privacy_muted")
+        val BARGE_IN_ENABLED = booleanPreferencesKey("barge_in_enabled")
         val FOCUS_MODE = booleanPreferencesKey("focus_mode")
     }
 
@@ -98,6 +104,9 @@ class JarvisPreferences(private val context: Context) {
         cinematicStartup = p[Keys.CINEMATIC_STARTUP] ?: true,
         proactiveEnabled = p[Keys.PROACTIVE_ENABLED] ?: true,
         wakeSensitivity = p[Keys.WAKE_SENSITIVITY] ?: 0.7f,
+        wakeListeningMode = p[Keys.WAKE_LISTENING_MODE] ?: "SCREEN_ON",
+        wakePrivacyMuted = p[Keys.WAKE_PRIVACY_MUTED] ?: false,
+        bargeInEnabled = p[Keys.BARGE_IN_ENABLED] ?: true,
         focusModeEnabled = p[Keys.FOCUS_MODE] ?: false
     )
 
@@ -132,6 +141,9 @@ class JarvisPreferences(private val context: Context) {
             p[Keys.CINEMATIC_STARTUP] = next.cinematicStartup
             p[Keys.PROACTIVE_ENABLED] = next.proactiveEnabled
             p[Keys.WAKE_SENSITIVITY] = next.wakeSensitivity
+            p[Keys.WAKE_LISTENING_MODE] = next.wakeListeningMode
+            p[Keys.WAKE_PRIVACY_MUTED] = next.wakePrivacyMuted
+            p[Keys.BARGE_IN_ENABLED] = next.bargeInEnabled
             p[Keys.FOCUS_MODE] = next.focusModeEnabled
         }
     }

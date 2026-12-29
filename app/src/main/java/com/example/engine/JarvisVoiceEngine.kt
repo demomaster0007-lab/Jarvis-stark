@@ -2,6 +2,9 @@ package com.example.engine
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -130,15 +133,34 @@ class JarvisVoiceEngine(private val context: Context) {
 
     private var onFinalResultCallback: ((String) -> Unit)? = null
     private var onSpeechDoneCallback: (() -> Unit)? = null
+    private var onBargeInCallback: (() -> Unit)? = null
+    private var bargeInEnabled: Boolean = true
+    private var bargeInSensitivity: Float = 0.52f
+    private val bargeInMonitor = AcousticWakeMonitor(context.applicationContext)
 
     private var lastListenLang: String = "auto"
     private var lastContinuousMode: Boolean = false
     private var silentRetryCount: Int = 0
     private var busyRetryDone: Boolean = false
+    private var usingOnDeviceRecognizer: Boolean = false
     private var userCancelledListening: Boolean = false
 
     init {
         initTts()
+    }
+
+    fun configureBargeIn(enabled: Boolean, sensitivity: Float = 0.52f, onUserInterrupted: (() -> Unit)? = null) {
+        bargeInEnabled = enabled
+        bargeInSensitivity = sensitivity.coerceIn(0.35f, 0.78f)
+        onBargeInCallback = onUserInterrupted
+    }
+
+    fun playWakeChime() {
+        runCatching {
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 55)
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 130)
+            mainHandler.postDelayed({ runCatching { tg.release() } }, 220L)
+        }
     }
 
     private fun runOnMain(block: () -> Unit) {
@@ -159,11 +181,13 @@ class JarvisVoiceEngine(private val context: Context) {
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
                             _isSpeaking.value = true
+                            startBargeInWatchIfConfigured()
                         }
 
                         override fun onDone(utteranceId: String?) {
                             val remaining = pending.decrementAndGet().coerceAtLeast(0)
                             if (remaining == 0) {
+                                bargeInMonitor.stopMonitoring()
                                 _isSpeaking.value = false
                                 _rmsLevel.value = 0f
                                 val cb = onSpeechDoneCallback
@@ -174,6 +198,7 @@ class JarvisVoiceEngine(private val context: Context) {
 
                         override fun onStop(utteranceId: String?, interrupted: Boolean) {
                             if (interrupted) {
+                                bargeInMonitor.stopMonitoring()
                                 pending.set(0)
                                 _isSpeaking.value = false
                                 _rmsLevel.value = 0f
@@ -184,6 +209,7 @@ class JarvisVoiceEngine(private val context: Context) {
                         override fun onError(utteranceId: String?) {
                             val remaining = pending.decrementAndGet().coerceAtLeast(0)
                             if (remaining == 0) {
+                                bargeInMonitor.stopMonitoring()
                                 _isSpeaking.value = false
                                 _rmsLevel.value = 0f
                             }
@@ -288,10 +314,38 @@ class JarvisVoiceEngine(private val context: Context) {
         runOnMain { launchRecognizerInternal(languageTag) }
     }
 
+    private fun startBargeInWatchIfConfigured() {
+        val cb = onBargeInCallback ?: return
+        if (!bargeInEnabled || _isListening.value || bargeInMonitor.isMonitoring.value) return
+        // Require a firmer speech streak + echo settling guard so TTS speaker playback doesn't self-interrupt
+        bargeInMonitor.startMonitoring(
+            sensitivity = (bargeInSensitivity * 0.72f).coerceIn(0.32f, 0.58f),
+            requiredVoicedFrames = 11,
+            initialGuardDelayMs = 600L
+        ) {
+            runOnMain {
+                if (_isSpeaking.value) {
+                    stopSpeaking()
+                    cb.invoke()
+                }
+            }
+        }
+    }
+
     private fun launchRecognizerInternal(languageTag: String) {
+        bargeInMonitor.stopMonitoring()
         runCatching {
             if (speechRecognizer == null) {
-                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext).apply {
+                val canUseOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    SpeechRecognizer.isOnDeviceRecognitionAvailable(context) &&
+                    (languageTag == "auto" || languageTag.startsWith("en", ignoreCase = true))
+                speechRecognizer = if (canUseOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    usingOnDeviceRecognizer = true
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(context.applicationContext)
+                } else {
+                    usingOnDeviceRecognizer = false
+                    SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
+                }.apply {
                     setRecognitionListener(createRecognitionListener())
                 }
             }
@@ -300,9 +354,9 @@ class JarvisVoiceEngine(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1100L)
                 if (languageTag != "auto" && languageTag.isNotBlank()) {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
@@ -311,9 +365,16 @@ class JarvisVoiceEngine(private val context: Context) {
                 }
             }
             _isListening.value = true
-            _recognitionStatus.value = "Listening..."
+            _recognitionStatus.value = if (usingOnDeviceRecognizer) "Listening (On-device)..." else "Listening..."
             speechRecognizer?.startListening(intent)
         }.onFailure { e ->
+            if (usingOnDeviceRecognizer) {
+                usingOnDeviceRecognizer = false
+                runCatching { speechRecognizer?.destroy() }
+                speechRecognizer = null
+                launchRecognizerInternal(languageTag)
+                return
+            }
             _isListening.value = false
             _recognitionStatus.value = "Mic Error"
             _voiceError.value = e.localizedMessage ?: "Failed to start microphone."
@@ -421,6 +482,7 @@ class JarvisVoiceEngine(private val context: Context) {
     }
 
     fun stopSpeaking() {
+        bargeInMonitor.stopMonitoring()
         onSpeechDoneCallback = null
         pending.set(0)
         runCatching { tts?.stop() }
@@ -553,6 +615,8 @@ class JarvisVoiceEngine(private val context: Context) {
 
     fun release() {
         userCancelledListening = true
+        bargeInMonitor.stopMonitoring()
+        onBargeInCallback = null
         runOnMain {
             runCatching { speechRecognizer?.destroy() }
             speechRecognizer = null

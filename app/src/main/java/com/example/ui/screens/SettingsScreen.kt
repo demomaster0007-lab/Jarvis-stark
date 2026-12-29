@@ -62,6 +62,9 @@ fun SettingsScreen(
     val voices by viewModel.availableVoices.collectAsStateWithLifecycle()
     val geminiStatus by viewModel.geminiHealthStatus.collectAsStateWithLifecycle()
     val wakeRunning by viewModel.isWakeServiceRunning.collectAsStateWithLifecycle()
+    val wakeMicMonitoring by viewModel.isWakeMicMonitoring.collectAsStateWithLifecycle()
+    val wakeStandbyStatus by viewModel.wakeStandbyStatus.collectAsStateWithLifecycle()
+    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     var wakePhrase by remember(settings.wakeWordPhrase) { mutableStateOf(settings.wakeWordPhrase) }
     var addressTitle by remember(settings.preferredAddressTitle) { mutableStateOf(settings.preferredAddressTitle) }
     var settingsQuery by remember { mutableStateOf("") }
@@ -310,21 +313,70 @@ fun SettingsScreen(
             }
         }
 
-        if (matchesSection("wake", "standby", "microphone", "battery", "service", "sensitivity")) {
+        if (matchesSection("wake", "standby", "microphone", "battery", "service", "sensitivity", "barge", "privacy")) {
             SectionHeaderText("Wake-Word Standby Service", Modifier.padding(horizontal = 4.dp))
             HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), borderColor = JarvisAmber.copy(alpha = 0.5f)) {
                 Text(
-                    "Android 15 restricts silent background hotword listening to system apps. Enabling standby runs a visible Foreground Microphone Service with a persistent notification and instant Pause button.",
+                    "Android 15 restricts silent background hotword listening to system/privileged DSP apps. Enabling standby runs a transparent Foreground Microphone Service with a persistent notification and instant Mute.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = JarvisTextSecondary
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "STANDBY: $wakeStandbyStatus",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (wakeMicMonitoring) JarvisEmerald else JarvisIce
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = wakePhrase,
                     onValueChange = { wakePhrase = it },
-                    label = { Text("Wake Phrase") },
+                    label = { Text("Primary Wake Phrase") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("LISTENING MODE", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "SCREEN_ON" to "SCREEN ON",
+                        "ALWAYS" to "SCREEN OFF*",
+                        "CHARGING" to "CHARGING",
+                        "MANUAL_PRIVACY" to "PRIVACY"
+                    ).forEach { (modeId, label) ->
+                        val active = settings.wakeListeningMode == modeId
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clickable {
+                                    viewModel.updateSettings {
+                                        it.copy(
+                                            wakeListeningMode = modeId,
+                                            wakePrivacyMuted = if (modeId == "MANUAL_PRIVACY") true else false
+                                        )
+                                    }
+                                    if (modeId != "MANUAL_PRIVACY") {
+                                        viewModel.autoArmStandbyIfEligible()
+                                    }
+                                }
+                                .testTag("wake_mode_${modeId.lowercase()}"),
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (active) JarvisAmber.copy(alpha = 0.22f) else JarvisGlass,
+                            border = BorderStroke(1.dp, if (active) JarvisAmber else JarvisBorderSubtle)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "*OEM Doze/mic policies on Android 14/15 may suspend screen-off audio capture while locked unless Unrestricted Battery is granted.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JarvisTextMuted
                 )
                 Spacer(Modifier.height(6.dp))
                 Text("WAKE SENSITIVITY • ${(settings.wakeSensitivity * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
@@ -348,17 +400,51 @@ fun SettingsScreen(
                         colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisAmber)
                     )
                 }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Instant Privacy Mute", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                        Text("Pause wake mic immediately without disabling standby", style = MaterialTheme.typography.bodySmall, color = JarvisTextMuted)
+                    }
+                    Switch(
+                        checked = settings.wakePrivacyMuted,
+                        onCheckedChange = { muted ->
+                            if (muted != settings.wakePrivacyMuted) viewModel.toggleWakePrivacyMute()
+                        },
+                        colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisAmber)
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Voice Interruption (Barge-In)", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                        Text("Interrupt Ultron TTS immediately when you speak", style = MaterialTheme.typography.bodySmall, color = JarvisTextMuted)
+                    }
+                    Switch(
+                        checked = settings.bargeInEnabled,
+                        onCheckedChange = { v -> viewModel.updateSettings { it.copy(bargeInEnabled = v) } },
+                        colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisEmerald)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = (if (telemetry.isBatteryOptimizationIgnored) "Battery Unrestricted • " else "Battery Optimized • ") + "Boot Recovery Notification Ready",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (telemetry.isBatteryOptimizationIgnored) JarvisEmerald else JarvisAmber
+                )
                 Spacer(Modifier.height(6.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth().height(48.dp).clickable {
                         viewModel.appLauncher.openSystemSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                    },
+                    }.testTag("settings_battery_opt_btn"),
                     shape = RoundedCornerShape(10.dp),
                     color = JarvisGlass,
                     border = BorderStroke(1.dp, JarvisBorderSubtle)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("BATTERY OPTIMIZATION SETTINGS", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
+                        Text(
+                            if (telemetry.isBatteryOptimizationIgnored) "BATTERY OPTIMIZATION (UNRESTRICTED)" else "GRANT UNRESTRICTED BATTERY",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = JarvisIce
+                        )
                     }
                 }
             }

@@ -12,7 +12,11 @@ import com.example.engine.ManagedFileItem
 import com.example.engine.MultiAgentOrchestrator
 import com.example.engine.SpeechProsody
 import com.example.engine.UltronAgentRole
+import com.example.engine.VoiceActivityDetector
+import com.example.engine.WakeWordMatcher
 import com.google.firebase.ai.type.ThinkingLevel
+import kotlin.math.PI
+import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -64,6 +68,20 @@ class UltronEngineUnitTest {
         assertEquals("open YouTube", plan[1].title)
         assertEquals(3, plan[2].order)
         assertEquals("mute volume", plan[2].title)
+
+        val hindiPlan = MultiAgentOrchestrator.decomposeCompoundCommands(
+            "Instagram kholo aur notifications check karo"
+        )
+        assertEquals(2, hindiPlan.size)
+        assertEquals("Instagram kholo", hindiPlan[0].title)
+        assertEquals("notifications check karo", hindiPlan[1].title)
+
+        val banglaPlan = MultiAgentOrchestrator.decomposeCompoundCommands(
+            "YouTube kholo ebong battery check karo"
+        )
+        assertEquals(2, banglaPlan.size)
+        assertEquals("YouTube kholo", banglaPlan[0].title)
+        assertEquals("battery check karo", banglaPlan[1].title)
     }
 
     @Test
@@ -110,6 +128,14 @@ class UltronEngineUnitTest {
         )
         assertEquals(LocalNativeCommand.SetTimer(300, "Coffee"), AutonomousCommandParser.parse("set a timer for 5 min for Coffee"))
         assertEquals(LocalNativeCommand.OpenApp("YouTube"), AutonomousCommandParser.parse("YouTube kholo"))
+        assertEquals(LocalNativeCommand.OpenApp("Facebook"), AutonomousCommandParser.parse("Facebook kholo"))
+        assertEquals(LocalNativeCommand.OpenApp("Instagram"), AutonomousCommandParser.parse("Instagram kholo"))
+        assertEquals(LocalNativeCommand.SearchYouTube("lo-fi"), AutonomousCommandParser.parse("YouTube par lo-fi search karo"))
+        assertEquals(LocalNativeCommand.ReadDeviceStatus, AutonomousCommandParser.parse("battery aur storage check karo"))
+        assertEquals(LocalNativeCommand.FindDuplicates, AutonomousCommandParser.parse("Mere phone mein duplicate photos dhoondo"))
+        assertEquals(LocalNativeCommand.AnalyzeScreen, AutonomousCommandParser.parse("Screen par kya likha hai"))
+        assertEquals(LocalNativeCommand.CancelActiveTask, AutonomousCommandParser.parse("cancel task"))
+        assertEquals(LocalNativeCommand.StopVoiceOutput, AutonomousCommandParser.parse("chup"))
     }
 
     @Test
@@ -152,5 +178,47 @@ class UltronEngineUnitTest {
 
         val quota = DiagnosticsEngine.classifyErrorRecovery("429 RESOURCE_EXHAUSTED quota exceeded")
         assertTrue(quota.first.contains("Quota"))
+    }
+
+    @Test
+    fun `wake word matcher accepts multilingual aliases and rejects mid sentence TV mentions`() {
+        val exact = WakeWordMatcher.match("Hey ULTRON")
+        assertTrue(exact.matched)
+        assertEquals("", exact.trailingCommand)
+
+        assertTrue(WakeWordMatcher.match("Hello ULTRON").matched)
+        assertTrue(WakeWordMatcher.match("ULTRON").matched)
+
+        val inlineCmd = WakeWordMatcher.match("Hey altron, Facebook kholo")
+        assertTrue(inlineCmd.matched)
+        assertEquals("Facebook kholo", inlineCmd.trailingCommand)
+
+        val hindi = WakeWordMatcher.match("हे अल्ट्रॉन यूट्यूब खोलो")
+        assertTrue(hindi.matched)
+        assertTrue(hindi.trailingCommand.isNotBlank())
+
+        assertTrue(WakeWordMatcher.match("হেই আল্ট্রন").matched)
+
+        // Casual mid-sentence TV dialog should not accidentally trigger
+        assertFalse(WakeWordMatcher.match("I watched Avengers Age of Ultron yesterday").matched)
+    }
+
+    @Test
+    fun `voice activity detector ignores silence and triggers on sustained voiced speech frames`() {
+        val vad = VoiceActivityDetector(sensitivity = 0.7f, requiredVoicedFrames = 4, cooldownFrames = 10)
+        val silence = ShortArray(320) { 0 }
+        repeat(10) {
+            assertFalse(vad.processFrame(silence))
+        }
+
+        // Generate 400 Hz speech-like tone at 16 kHz (~0.05 ZCR, amplitude 3200)
+        val speechFrame = ShortArray(320) { idx ->
+            (3200.0 * sin(2.0 * PI * 400.0 * idx / 16000.0)).toInt().toShort()
+        }
+        var triggered = false
+        repeat(5) {
+            if (vad.processFrame(speechFrame)) triggered = true
+        }
+        assertTrue(triggered)
     }
 }

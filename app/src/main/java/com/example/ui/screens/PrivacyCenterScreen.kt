@@ -102,6 +102,15 @@ fun PrivacyCenterScreen(
             PermRow("Notification Listener", "Summarize alerts & shield OTPs", t.hasNotificationListener) {
                 viewModel.appLauncher.openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
             }
+            PermRow("Accessibility (UI Automation)", "Read screen text, scroll, click & navigate apps", t.isAccessibilityEnabled) {
+                viewModel.appLauncher.openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            }
+            PermRow("Unrestricted Battery", "Keep Hey ULTRON foreground standby alive", t.isBatteryOptimizationIgnored) {
+                viewModel.appLauncher.openSystemSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            }
+            PermRow("Shizuku Bridge (Optional)", "Detected: ${if (t.isShizukuInstalled) "Installed" else "Not installed"}", t.isShizukuInstalled) {
+                viewModel.showBanner("Optional: install Shizuku for advanced ADB-level controls if desired.")
+            }
         }
 
         SectionHeaderText("Audio & Data Safeguards", Modifier.padding(horizontal = 4.dp))

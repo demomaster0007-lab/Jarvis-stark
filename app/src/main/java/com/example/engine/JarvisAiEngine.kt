@@ -98,7 +98,7 @@ class JarvisAiEngine {
             LONG-TERM MEMORY:
             $memoryBlock$extra
 
-            AUTONOMOUS ANDROID ACTIONS (append tags ONLY at the very end when user requests a device/app task; never mention tag syntax):
+            AUTONOMOUS ANDROID ACTIONS (append tags ONLY at the very end when user requests a device/app task; never mention tag syntax; never claim a failed action succeeded):
             - [[ACTION:OPEN_APP|App or Settings Name]]
             - [[ACTION:FLASHLIGHT|ON]] or [[ACTION:FLASHLIGHT|OFF]]
             - [[ACTION:VOLUME|UP]] or [[ACTION:VOLUME|DOWN]] or [[ACTION:VOLUME|MUTE]] or [[ACTION:VOLUME|0-100]]
@@ -120,6 +120,12 @@ class JarvisAiEngine {
             - [[ACTION:SMS|recipient::message]]
             - [[ACTION:WIFI_SETTINGS|OPEN]] or [[ACTION:BT_SETTINGS|OPEN]] or [[ACTION:ACCESSIBILITY_SETTINGS|OPEN]]
             - [[ACTION:FILE_SEARCH|query]]
+            - [[ACTION:DUPLICATES_SCAN|NOW]]
+            - [[ACTION:READ_SCREEN|NOW]]
+            - [[ACTION:UI_CLICK|exact visible button text]]
+            - [[ACTION:UI_SCROLL|DOWN]] or [[ACTION:UI_SCROLL|UP]]
+            - [[ACTION:UI_TYPE|text for focused input]]
+            - [[ACTION:UI_BACK|NOW]]
             - [[ACTION:BRIEFING|NOW]]
             """.trimIndent()
         )

@@ -74,6 +74,10 @@ fun VoiceInteractionScreen(viewModel: JarvisViewModel) {
     val voiceError by viewModel.voiceError.collectAsStateWithLifecycle()
     val streamingReply by viewModel.streamingReply.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
+    val isWakeServiceRunning by viewModel.isWakeServiceRunning.collectAsStateWithLifecycle()
+    val isWakeMicMonitoring by viewModel.isWakeMicMonitoring.collectAsStateWithLifecycle()
+    val isWakePrivacyMuted by viewModel.isWakePrivacyMuted.collectAsStateWithLifecycle()
+    val wakeStandbyStatus by viewModel.wakeStandbyStatus.collectAsStateWithLifecycle()
 
     val micPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -113,12 +117,21 @@ fun VoiceInteractionScreen(viewModel: JarvisViewModel) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("VOICE INTERFACE", style = MaterialTheme.typography.headlineLarge, color = JarvisArcWhite)
                 Text(
-                    text = if (telemetry.hasMicPermission) "Microphone authorized" else "Microphone permission required",
+                    text = when {
+                        !telemetry.hasMicPermission -> "Microphone permission required"
+                        isWakePrivacyMuted -> "Wake Mic Muted (Privacy Mode)"
+                        isWakeMicMonitoring -> "Hey ULTRON Standby Active"
+                        isWakeServiceRunning -> wakeStandbyStatus
+                        else -> "Microphone authorized"
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (telemetry.hasMicPermission) JarvisEmerald else JarvisCoral
+                    color = when {
+                        !telemetry.hasMicPermission || isWakePrivacyMuted -> JarvisCoral
+                        else -> JarvisEmerald
+                    }
                 )
             }
             StatusPill(label = stateLabel, color = accent)
@@ -252,6 +265,51 @@ fun VoiceInteractionScreen(viewModel: JarvisViewModel) {
             }
         }
 
+        if (settings.wakeWordEnabled || isWakeServiceRunning || isThinking || isSpeaking) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (settings.wakeWordEnabled || isWakeServiceRunning) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clickable { viewModel.toggleWakePrivacyMute() }
+                            .testTag("voice_wake_mute_btn"),
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isWakePrivacyMuted) JarvisEmerald.copy(alpha = 0.16f) else JarvisCoral.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, if (isWakePrivacyMuted) JarvisEmerald else JarvisCoral)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = if (isWakePrivacyMuted) "RESUME WAKE MIC" else "MUTE WAKE MIC",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isWakePrivacyMuted) JarvisEmerald else JarvisCoral
+                            )
+                        }
+                    }
+                }
+                if (isThinking || isSpeaking) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clickable { viewModel.cancelOngoingTask(spokenFeedback = false) }
+                            .testTag("voice_cancel_task_btn"),
+                        shape = RoundedCornerShape(10.dp),
+                        color = JarvisCoral.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, JarvisCoral)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("CANCEL TASK", style = MaterialTheme.typography.labelMedium, color = JarvisCoral)
+                        }
+                    }
+                }
+            }
+        }
+
         Spacer(Modifier.height(20.dp))
         SectionHeaderText("Voice Calibration")
         Spacer(Modifier.height(10.dp))
@@ -305,6 +363,23 @@ fun VoiceInteractionScreen(viewModel: JarvisViewModel) {
                     checked = settings.continuousListening,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(continuousListening = v) } },
                     colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisCyan)
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Voice Interruption (Barge-In)", style = MaterialTheme.typography.titleMedium, color = JarvisTextPrimary)
+                    Text("Automatically stop Ultron TTS when you start speaking.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextMuted)
+                }
+                Switch(
+                    checked = settings.bargeInEnabled,
+                    onCheckedChange = { v -> viewModel.updateSettings { it.copy(bargeInEnabled = v) } },
+                    colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisEmerald)
                 )
             }
 

@@ -79,7 +79,9 @@ import com.example.engine.PdfPreviewData
 import com.example.engine.UltronAgentRole
 import com.example.service.ScreenSnapshot
 import com.example.service.UltronAccessibilityService
+import com.example.service.WakeEvent
 import android.net.Uri
+import kotlinx.coroutines.Job
 import java.util.UUID
 
 private const val TAG = "JarvisViewModel"
@@ -125,6 +127,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     val telemetry: StateFlow<DeviceTelemetry> = deviceController.telemetry
     val isWakeServiceRunning: StateFlow<Boolean> = JarvisAssistantService.isRunning
+    val isWakeMicMonitoring: StateFlow<Boolean> = JarvisAssistantService.isMicActivelyMonitoring
+    val isWakePrivacyMuted: StateFlow<Boolean> = JarvisAssistantService.isPrivacyMuted
+    val wakeStandbyStatus: StateFlow<String> = JarvisAssistantService.standbyStatusText
+    val liveWakeRms: StateFlow<Float> = JarvisAssistantService.liveWakeRms
     val availableVoices: StateFlow<List<VoiceUiOption>> = voiceEngine.availableVoices
     val partialTranscript: StateFlow<String> = voiceEngine.partialTranscript
     val recognitionStatus: StateFlow<String> = voiceEngine.recognitionStatus
@@ -304,6 +310,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private var activeExecutionJob: Job? = null
+    private var lastSubmittedCommand: String = ""
+    private var lastSubmittedAtMs: Long = 0L
+
     init {
         DiagnosticsEngine.installCrashHandler(appContext)
         _lastCrashReport.value = DiagnosticsEngine.readLastCrashReport(appContext)
@@ -314,6 +324,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         refreshDevFiles()
         initDatabaseAndSession()
         observeNotificationAlerts()
+        observeWakeEventsAndBargeIn()
         registerPowerReceiver()
         startTelemetryTicker()
     }
@@ -389,6 +400,91 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 speakIfAllowed(spoken)
             }
         }
+    }
+
+    private fun observeWakeEventsAndBargeIn() {
+        viewModelScope.launch {
+            prefs.settingsFlow.collect { s ->
+                voiceEngine.configureBargeIn(
+                    enabled = s.bargeInEnabled,
+                    sensitivity = s.wakeSensitivity,
+                    onUserInterrupted = {
+                        showBanner("Interrupted — listening...")
+                        startVoiceInput()
+                    }
+                )
+            }
+        }
+        viewModelScope.launch {
+            JarvisAssistantService.wakeEvents.collect { ev ->
+                when (ev) {
+                    is WakeEvent.Detected -> {
+                        voiceEngine.playWakeChime()
+                        prefs.update { it.copy(lastMicAccessTime = System.currentTimeMillis()) }
+                        if (ev.trailingCommand.isNotBlank()) {
+                            showBanner("Wake: \"${ev.alias}\" → ${ev.trailingCommand}")
+                            sendUserMessage(ev.trailingCommand, forceSpeak = true)
+                        } else {
+                            showBanner("ULTRON listening (${ev.alias})...")
+                            startVoiceInput()
+                        }
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            // Keep wake service synchronized with voice recognition lifecycle
+            voiceEngine.isListening.collect { listening ->
+                if (!listening && !_isThinking.value && !voiceEngine.isSpeaking.value) {
+                    delay(450L)
+                    if (!voiceEngine.isListening.value && !_isThinking.value && !voiceEngine.isSpeaking.value) {
+                        JarvisAssistantService.resumeAfterCommand(appContext)
+                    }
+                }
+            }
+        }
+        autoArmStandbyIfEligible()
+    }
+
+    fun autoArmStandbyIfEligible() {
+        viewModelScope.launch {
+            val s = prefs.current()
+            val hasMic = deviceController.refresh().hasMicPermission
+            if (s.wakeWordEnabled && hasMic && !s.wakePrivacyMuted &&
+                s.wakeListeningMode != "MANUAL_PRIVACY" && !JarvisAssistantService.isRunning.value
+            ) {
+                JarvisAssistantService.start(appContext)
+            }
+        }
+    }
+
+    fun toggleWakePrivacyMute() {
+        viewModelScope.launch {
+            val s = prefs.current()
+            val nextMuted = !s.wakePrivacyMuted
+            prefs.update { it.copy(wakePrivacyMuted = nextMuted) }
+            if (nextMuted) {
+                voiceEngine.stopListening()
+                showBanner("Privacy Mute enabled — wake microphone paused.")
+            } else {
+                autoArmStandbyIfEligible()
+                showBanner("Privacy Mute released — wake standby active.")
+            }
+        }
+    }
+
+    fun cancelOngoingTask(spokenFeedback: Boolean = true) {
+        activeExecutionJob?.cancel()
+        activeExecutionJob = null
+        _isThinking.value = false
+        _streamingReply.value = ""
+        voiceEngine.stopSpeaking()
+        voiceEngine.stopListening()
+        showBanner("Ongoing task cancelled.")
+        if (spokenFeedback) {
+            speakIfAllowed("Task cancelled, ${settings.value.preferredAddressTitle}.")
+        }
+        JarvisAssistantService.resumeAfterCommand(appContext)
     }
 
     private fun registerPowerReceiver() {
@@ -475,12 +571,31 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun sendUserMessage(rawInput: String, forceSpeak: Boolean = false) {
         val text = rawInput.trim()
-        if (text.isBlank() || _isThinking.value) return
+        if (text.isBlank()) return
+
+        // Always allow immediate voice cancellation even while an ongoing task is active
+        val parsedPreCheck = AutonomousCommandParser.parse(text)
+        if (parsedPreCheck is LocalNativeCommand.CancelActiveTask) {
+            cancelOngoingTask(spokenFeedback = forceSpeak)
+            return
+        }
+        if (parsedPreCheck is LocalNativeCommand.StopVoiceOutput) {
+            stopSpeaking()
+            return
+        }
+
+        if (_isThinking.value) return
+        val now = System.currentTimeMillis()
+        if (text.equals(lastSubmittedCommand, ignoreCase = true) && now - lastSubmittedAtMs < 1200L) {
+            return
+        }
+        lastSubmittedCommand = text
+        lastSubmittedAtMs = now
 
         _aiError.value = null
         _streamingReply.value = ""
 
-        viewModelScope.launch {
+        activeExecutionJob = viewModelScope.launch {
             val convId = _activeConversationId.value ?: run {
                 val created = db.conversationDao().insert(ConversationEntity(title = text.take(28)))
                 _activeConversationId.value = created
@@ -745,11 +860,77 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 appLauncher.openSystemSettings(parsed.action)
                 "Opening ${parsed.label}, $addressTitle." to parsed.label.uppercase()
             }
+            is LocalNativeCommand.CancelActiveTask -> {
+                cancelOngoingTask(spokenFeedback = false)
+                "Cancelled active task, $addressTitle." to "TASK CANCELLED"
+            }
+            is LocalNativeCommand.StopVoiceOutput -> {
+                stopSpeaking()
+                "Voice output stopped, $addressTitle." to "VOICE MUTED"
+            }
+            is LocalNativeCommand.MediaControl -> {
+                val ok = deviceController.dispatchMediaCommand(parsed.key)
+                if (ok) "Media command ${parsed.key.lowercase().replace('_', ' ')} executed, $addressTitle." to "MEDIA ${parsed.key}"
+                else "No active media session responded, $addressTitle." to "MEDIA FAILED"
+            }
+            is LocalNativeCommand.SearchYouTube -> {
+                val ok = appLauncher.searchYouTube(parsed.query)
+                if (ok) "Searching YouTube for ${parsed.query}, $addressTitle." to "YT: ${parsed.query.take(18)}"
+                else "Unable to open YouTube search, $addressTitle." to "YT FAILED"
+            }
+            is LocalNativeCommand.SearchWeb -> {
+                val ok = appLauncher.searchWeb(parsed.query)
+                if (ok) "Searching web for ${parsed.query}, $addressTitle." to "WEB SEARCH"
+                else "Unable to open browser search, $addressTitle." to "SEARCH FAILED"
+            }
+            is LocalNativeCommand.ReadDeviceStatus -> {
+                val t = deviceController.refresh()
+                val statusMsg = "Battery is ${if (t.batteryPercent >= 0) "${t.batteryPercent}%" else "unknown"} (${if (t.isCharging) "charging" else "on battery"}), " +
+                    "storage %.1f GB free of %.1f GB, RAM %.1f GB free, network %s."
+                        .format(t.storageAvailableGb, t.storageTotalGb, t.ramAvailableGb, t.networkType)
+                "$statusMsg" to "SYSTEM STATUS"
+            }
+            is LocalNativeCommand.CheckNotifications -> {
+                val t = deviceController.refresh()
+                if (!t.hasNotificationListener) {
+                    appLauncher.openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                    "Notification access permission is not enabled yet, $addressTitle. Opening Notification Access settings now." to "PERMISSION REQUIRED"
+                } else {
+                    val recent = notificationsLog.value.take(3)
+                    if (recent.isEmpty()) {
+                        "No recent captured notifications in the log, $addressTitle." to "NO ALERTS"
+                    } else {
+                        val digest = recent.joinToString("; ") { "${it.appLabel} from ${it.sender}: ${it.message.take(60)}" }
+                        "Latest notifications, $addressTitle: $digest" to "NOTIFICATIONS (${recent.size})"
+                    }
+                }
+            }
+            is LocalNativeCommand.AnalyzeScreen -> {
+                if (!UltronAccessibilityService.isConnected.value) {
+                    appLauncher.openAccessibilitySettings()
+                    "Screen understanding requires Ultron UI Automation in Accessibility Settings, $addressTitle. Opening settings now." to "ACCESSIBILITY NEEDED"
+                } else {
+                    analyzeActiveScreenWithAi()
+                    "Analyzing visible screen elements now, $addressTitle." to "SCREEN ANALYSIS"
+                }
+            }
+            is LocalNativeCommand.FindDuplicates -> {
+                val all = _vaultFiles.value + _safFiles.value
+                if (all.isEmpty()) {
+                    "No files indexed in Vault or SAF folders yet, $addressTitle. Open File Core and pick a folder to scan Downloads or Photos." to "NO SAF FOLDER"
+                } else {
+                    val groups = fileEngine.findDuplicates(all)
+                    _duplicateFiles.value = groups
+                    if (groups.isEmpty()) "Scanned ${all.size} files and found zero duplicates, $addressTitle." to "0 DUPLICATES"
+                    else "Found ${groups.size} duplicate file group(s) across ${all.size} scanned files, $addressTitle." to "DUPLICATES (${groups.size})"
+                }
+            }
             is LocalNativeCommand.OpenApp -> {
                 val matched = withContext(Dispatchers.IO) { appLauncher.findBestMatch(parsed.target) }
                 val isKnownSystemOrWeb = parsed.target.lowercase().let {
                     "settings" in it || "wifi" in it || "wi-fi" in it || "bluetooth" in it ||
-                        "camera" in it || "alarm" in it || "youtube" in it || "whatsapp" in it
+                        "camera" in it || "alarm" in it || "youtube" in it || "whatsapp" in it ||
+                        "facebook" in it || "instagram" in it
                 }
                 if (matched != null || isKnownSystemOrWeb) {
                     val (ok, label) = appLauncher.launchByNaturalName(parsed.target)
@@ -920,6 +1101,39 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 )
                 "Files matched: ${matches.size}"
             }
+            "DUPLICATES_SCAN" -> {
+                scanForDuplicates()
+                "Scanning duplicates"
+            }
+            "READ_SCREEN" -> {
+                if (UltronAccessibilityService.isConnected.value) {
+                    analyzeActiveScreenWithAi()
+                    "Reading screen"
+                } else {
+                    "Accessibility not enabled"
+                }
+            }
+            "UI_CLICK" -> {
+                if (!UltronAccessibilityService.isConnected.value) "Failed: Accessibility disabled"
+                else if (UltronAccessibilityService.performClickText(action.payload)) "Tapped ${action.payload}"
+                else "Failed: button '${action.payload}' not found"
+            }
+            "UI_SCROLL" -> {
+                val down = !action.payload.equals("UP", ignoreCase = true)
+                if (!UltronAccessibilityService.isConnected.value) "Failed: Accessibility disabled"
+                else if (UltronAccessibilityService.performScroll(forward = down)) "Scrolled ${if (down) "down" else "up"}"
+                else "Failed: no scrollable pane"
+            }
+            "UI_TYPE" -> {
+                if (!UltronAccessibilityService.isConnected.value) "Failed: Accessibility disabled"
+                else if (UltronAccessibilityService.performTypeText(action.payload)) "Typed text"
+                else "Failed: no focused input"
+            }
+            "UI_BACK" -> {
+                if (!UltronAccessibilityService.isConnected.value) "Failed: Accessibility disabled"
+                else if (UltronAccessibilityService.performBack()) "Navigated back"
+                else "Failed: back action"
+            }
             "BRIEFING" -> {
                 runDailyBriefing()
                 "Briefing active"
@@ -947,8 +1161,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun startVoiceInput() {
         speechMuted = true
         voiceEngine.stopSpeaking()
+        JarvisAssistantService.pauseForInteractiveCommand(appContext)
         viewModelScope.launch {
             val s = prefs.current()
+            prefs.update { it.copy(lastMicAccessTime = System.currentTimeMillis()) }
             voiceEngine.startListening(
                 languageTag = s.aiLanguage,
                 continuousMode = s.continuousListening,

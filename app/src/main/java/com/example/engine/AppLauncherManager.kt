@@ -19,26 +19,43 @@ sealed interface LocalNativeCommand {
     data class AdjustVolume(val mode: String) : LocalNativeCommand // UP | DOWN | MUTE | MAX
     data class SetTimer(val seconds: Int, val label: String) : LocalNativeCommand
     data class OpenSettingsPanel(val action: String, val label: String) : LocalNativeCommand
+    data class MediaControl(val key: String) : LocalNativeCommand // PLAY_PAUSE | NEXT | PREVIOUS | STOP
+    data class SearchYouTube(val query: String) : LocalNativeCommand
+    data class SearchWeb(val query: String) : LocalNativeCommand
+    data object ReadDeviceStatus : LocalNativeCommand
+    data object CheckNotifications : LocalNativeCommand
+    data object AnalyzeScreen : LocalNativeCommand
+    data object FindDuplicates : LocalNativeCommand
+    data object CancelActiveTask : LocalNativeCommand
+    data object StopVoiceOutput : LocalNativeCommand
 }
 
 object AutonomousCommandParser {
     private val OPEN_APP_REGEX = Regex(
-        "^(?:open|launch|start)\\s+(.+?)$|^(.+?)\\s+(?:kholo|khulo|open koro|খোলো)$",
+        "^(?:please\\s+)?(?:open|launch|start|run)\\s+(.+?)$|^(.+?)\\s+(?:kholo|khulo|khol|chalu karo|chalu koro|open koro|open karo|খোলো|চালু করো|खोलो)$",
         RegexOption.IGNORE_CASE
     )
     private val TORCH_ON_REGEX = Regex(
-        "^(?:please\\s+)?(?:turn\\s+on|enable|switch\\s+on|start)\\s+(?:the\\s+)?(?:flashlight|torch)|^(?:flashlight|torch)\\s+(?:on|kholo|jwalo|on koro)$",
+        "^(?:please\\s+)?(?:turn\\s+on|enable|switch\\s+on|start)\\s+(?:the\\s+)?(?:flashlight|torch)|^(?:flashlight|torch)\\s+(?:on|kholo|jwalo|on koro|on karo|jalao)$",
         RegexOption.IGNORE_CASE
     )
     private val TORCH_OFF_REGEX = Regex(
-        "^(?:please\\s+)?(?:turn\\s+off|disable|switch\\s+off|stop)\\s+(?:the\\s+)?(?:flashlight|torch)|^(?:flashlight|torch)\\s+(?:off|bondho|bandho|off koro)$",
+        "^(?:please\\s+)?(?:turn\\s+off|disable|switch\\s+off|stop)\\s+(?:the\\s+)?(?:flashlight|torch)|^(?:flashlight|torch)\\s+(?:off|bondho|bandho|off koro|band karo|bujhao)$",
         RegexOption.IGNORE_CASE
     )
-    private val VOLUME_UP_REGEX = Regex("^(?:turn\\s+up|increase|raise)\\s+(?:the\\s+)?volume$|^volume\\s+up$", RegexOption.IGNORE_CASE)
-    private val VOLUME_DOWN_REGEX = Regex("^(?:turn\\s+down|decrease|lower)\\s+(?:the\\s+)?volume$|^volume\\s+down$", RegexOption.IGNORE_CASE)
+    private val VOLUME_UP_REGEX = Regex("^(?:turn\\s+up|increase|raise)\\s+(?:the\\s+)?volume$|^volume\\s+up$|^awaz\\s+badhao$", RegexOption.IGNORE_CASE)
+    private val VOLUME_DOWN_REGEX = Regex("^(?:turn\\s+down|decrease|lower)\\s+(?:the\\s+)?volume$|^volume\\s+down$|^awaz\\s+kam\\s+karo$", RegexOption.IGNORE_CASE)
     private val VOLUME_MUTE_REGEX = Regex("^(?:mute|silence)\\s*(?:the\\s*)?(?:volume|audio|media)?$|^volume\\s+mute$", RegexOption.IGNORE_CASE)
     private val TIMER_REGEX = Regex(
         "^(?:set\\s+(?:a\\s+)?)?timer\\s+(?:for\\s+)?(\\d+)\\s*(sec|secs|second|seconds|min|mins|minute|minutes|hr|hour|hours)(?:\\s+(?:for|named)\\s+(.+))?$",
+        RegexOption.IGNORE_CASE
+    )
+    private val YT_SEARCH_REGEX = Regex(
+        "^(?:youtube\\s+(?:par|pe|te|on)?\\s*)(.+?)\\s+(?:search\\s+(?:karo|koro)|dhoondo|chalao|play)$|^search\\s+youtube\\s+(?:for\\s+)?(.+?)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val WEB_SEARCH_REGEX = Regex(
+        "^(?:google\\s+(?:par|pe)?\\s*)?search\\s+(?:for\\s+)?(.+?)$",
         RegexOption.IGNORE_CASE
     )
 
@@ -48,15 +65,36 @@ object AutonomousCommandParser {
         val lower = text.lowercase()
 
         when {
+            lower in setOf("cancel", "cancel task", "stop task", "abort task", "kaaj bondho koro", "task band karo") ->
+                return LocalNativeCommand.CancelActiveTask
+            lower in setOf("stop speaking", "shut up", "quiet", "chup", "be quiet", "stop talking") ->
+                return LocalNativeCommand.StopVoiceOutput
             TORCH_ON_REGEX.matches(text) -> return LocalNativeCommand.SetFlashlight(true)
             TORCH_OFF_REGEX.matches(text) -> return LocalNativeCommand.SetFlashlight(false)
             VOLUME_UP_REGEX.matches(text) -> return LocalNativeCommand.AdjustVolume("UP")
             VOLUME_DOWN_REGEX.matches(text) -> return LocalNativeCommand.AdjustVolume("DOWN")
             VOLUME_MUTE_REGEX.matches(text) -> return LocalNativeCommand.AdjustVolume("MUTE")
-            lower == "wifi settings" || lower == "open wifi" || lower == "open wi-fi" ->
+            lower in setOf("wifi settings", "open wifi", "open wi-fi", "wifi kholo") ->
                 return LocalNativeCommand.OpenSettingsPanel(Settings.ACTION_WIFI_SETTINGS, "Wi-Fi Settings")
-            lower == "bluetooth settings" || lower == "open bluetooth" ->
+            lower in setOf("bluetooth settings", "open bluetooth", "bluetooth kholo") ->
                 return LocalNativeCommand.OpenSettingsPanel(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth Settings")
+            lower in setOf("pause music", "play music", "pause media", "play pause", "resume music", "gaana chalao", "gaana band karo") ->
+                return LocalNativeCommand.MediaControl("PLAY_PAUSE")
+            lower in setOf("next song", "next track", "skip track", "agla gaana") ->
+                return LocalNativeCommand.MediaControl("NEXT")
+            lower in setOf("previous song", "previous track", "pichla gaana") ->
+                return LocalNativeCommand.MediaControl("PREVIOUS")
+            ("battery" in lower && ("storage" in lower || "status" in lower || "check" in lower || "koto" in lower || "kitni" in lower)) ||
+                lower in setOf("device status", "phone status", "system status") ->
+                return LocalNativeCommand.ReadDeviceStatus
+            "notifications check" in lower || "check notifications" in lower || "read notifications" in lower ||
+                "notification batao" in lower || "notification dekho" in lower ->
+                return LocalNativeCommand.CheckNotifications
+            "screen par kya" in lower || "what is on my screen" in lower || "analyze screen" in lower ||
+                "screen dekho" in lower || "screen read" in lower || "screen a ki ache" in lower ->
+                return LocalNativeCommand.AnalyzeScreen
+            "duplicate" in lower && ("photo" in lower || "file" in lower || "dhoondo" in lower || "find" in lower || "scan" in lower) ->
+                return LocalNativeCommand.FindDuplicates
         }
 
         TIMER_REGEX.find(text)?.let { match ->
@@ -71,10 +109,22 @@ object AutonomousCommandParser {
             return LocalNativeCommand.SetTimer(seconds, label)
         }
 
+        YT_SEARCH_REGEX.find(text)?.let { match ->
+            val q = match.groupValues[1].ifBlank { match.groupValues[2] }.trim()
+            if (q.isNotBlank()) return LocalNativeCommand.SearchYouTube(q)
+        }
+
         OPEN_APP_REGEX.find(text)?.let { match ->
             val target = match.groupValues[1].ifBlank { match.groupValues[2] }.trim()
             if (target.isNotBlank() && target.split(" ").size <= 4) {
                 return LocalNativeCommand.OpenApp(target)
+            }
+        }
+
+        WEB_SEARCH_REGEX.find(text)?.let { match ->
+            val q = match.groupValues[1].trim()
+            if (q.isNotBlank() && q.length <= 80 && "screen" !in q.lowercase()) {
+                return LocalNativeCommand.SearchWeb(q)
             }
         }
         return null
@@ -201,6 +251,10 @@ class AppLauncherManager(private val context: Context) {
             "whatsapp" in lower -> {
                 openUrl("https://web.whatsapp.com")
                 true to "WhatsApp Web"
+            }
+            "facebook" in lower -> {
+                openUrl("https://www.facebook.com")
+                true to "Facebook (Web)"
             }
             else -> false to nameOrCommand
         }

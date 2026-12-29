@@ -77,6 +77,8 @@ fun TaskManagerScreen(
     val taskLogs by viewModel.taskLogs.collectAsStateWithLifecycle()
     val customCommands by viewModel.customCommands.collectAsStateWithLifecycle()
     val activeAgent by viewModel.activeAgent.collectAsStateWithLifecycle()
+    val isThinking by viewModel.isThinking.collectAsStateWithLifecycle()
+    val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
 
     var tabIndex by remember { mutableIntStateOf(0) } // 0=Planner & Logs, 1=Custom Commands, 2=Agents
     var planInput by remember { mutableStateOf("") }
@@ -133,10 +135,41 @@ fun TaskManagerScreen(
 
         when (tabIndex) {
             0 -> {
+                if (isThinking || isSpeaking) {
+                    HudGlassCard(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                        borderColor = JarvisCoral
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("ACTIVE TASK IN PROGRESS", style = MaterialTheme.typography.labelLarge, color = JarvisCoral)
+                                Text("Running via ${activeAgent.displayName} • Say 'Cancel task' anytime", style = MaterialTheme.typography.bodySmall, color = JarvisTextSecondary)
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clickable { viewModel.cancelOngoingTask(spokenFeedback = false) }
+                                    .testTag("task_cancel_active_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = JarvisCoral.copy(alpha = 0.2f),
+                                border = BorderStroke(1.dp, JarvisCoral)
+                            ) {
+                                Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                    Text("CANCEL TASK", style = MaterialTheme.typography.labelSmall, color = JarvisCoral)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
                 HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                     Text("MULTI-STEP AUTONOMOUS PLANNER", style = MaterialTheme.typography.labelLarge, color = JarvisCyan)
                     Text(
-                        "Chain commands with ';' or 'and then' (e.g. turn on flashlight; set timer 3 minutes).",
+                        "Chain commands with ';', 'aur', 'ebong', or 'and then'. Say 'Cancel task' anytime by voice.",
                         style = MaterialTheme.typography.bodySmall,
                         color = JarvisTextSecondary
                     )

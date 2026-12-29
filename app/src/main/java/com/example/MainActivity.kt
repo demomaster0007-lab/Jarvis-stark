@@ -98,7 +98,12 @@ import com.example.ui.screens.DiagnosticsCenterScreen
 import com.example.ui.screens.FileManagerScreen
 import com.example.ui.screens.TaskManagerScreen
 
+import android.content.Intent
+import com.example.service.UltronBootReceiver
+
 class MainActivity : ComponentActivity() {
+    private var vmRef: JarvisViewModel? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -107,12 +112,23 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
 
+        val autoArmWake = intent?.getBooleanExtra(UltronBootReceiver.EXTRA_AUTO_ARM_WAKE, false) == true
+
         setContent {
             val vm: JarvisViewModel = viewModel()
+            vmRef = vm
             val settings by vm.settings.collectAsStateWithLifecycle()
             JarvisTheme(hudTheme = settings.hudTheme) {
-                JarvisRootApp(vm)
+                JarvisRootApp(vm, autoArmWake = autoArmWake)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(UltronBootReceiver.EXTRA_AUTO_ARM_WAKE, false)) {
+            vmRef?.autoArmStandbyIfEligible()
         }
     }
 }
@@ -132,7 +148,10 @@ private val primaryTabs = listOf(
 )
 
 @Composable
-fun JarvisRootApp(viewModel: JarvisViewModel) {
+fun JarvisRootApp(
+    viewModel: JarvisViewModel,
+    autoArmWake: Boolean = false
+) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: "core"
@@ -142,6 +161,12 @@ fun JarvisRootApp(viewModel: JarvisViewModel) {
 
     val showPrimaryNav = currentRoute in primaryTabs.map { it.route }
     var showBootSequence by remember { mutableStateOf(settings.cinematicStartup) }
+
+    LaunchedEffect(autoArmWake) {
+        if (autoArmWake) {
+            viewModel.autoArmStandbyIfEligible()
+        }
+    }
 
     LaunchedEffect(settings.cinematicStartup) {
         if (settings.cinematicStartup && showBootSequence) {

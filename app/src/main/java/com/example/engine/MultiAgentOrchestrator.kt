@@ -152,7 +152,9 @@ object MultiAgentOrchestrator {
      * when native commands are detected.
      */
     fun decomposeCompoundCommands(input: String): List<AutonomousPlanStep> {
-        val segments = input.split(Regex("\\s+(?:and\\s+then|then)\\s+|\\s*;\\s*", RegexOption.IGNORE_CASE))
+        val segments = input.split(
+            Regex("\\s+(?:and\\s+then|then|aur|ebong|ar)\\s+|\\s*;\\s*", RegexOption.IGNORE_CASE)
+        )
             .map { it.trim() }
             .filter { it.isNotBlank() }
 
