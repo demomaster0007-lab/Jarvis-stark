@@ -37,6 +37,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY timestamp ASC")
     suspend fun getForConversation(conversationId: Long): List<MessageEntity>
 
+    @Query("SELECT * FROM messages ORDER BY timestamp DESC LIMIT 120")
+    suspend fun getRecentSnapshot(): List<MessageEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: MessageEntity): Long
 
@@ -120,6 +123,9 @@ interface AutomationDao {
 interface NotificationLogDao {
     @Query("SELECT * FROM notifications_log ORDER BY receivedAt DESC LIMIT 100")
     fun observeRecent(): Flow<List<NotificationLogEntity>>
+
+    @Query("SELECT * FROM notifications_log ORDER BY receivedAt DESC LIMIT 100")
+    suspend fun getRecentSnapshot(): List<NotificationLogEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: NotificationLogEntity): Long
@@ -311,3 +317,74 @@ interface SearchHistoryDao {
     suspend fun clearAll()
 }
 
+@Dao
+interface KnowledgeItemDao {
+    @Query("SELECT * FROM knowledge_items ORDER BY updatedAt DESC")
+    fun observeAll(): Flow<List<KnowledgeItemEntity>>
+
+    @Query("SELECT * FROM knowledge_items ORDER BY updatedAt DESC")
+    suspend fun getAllSnapshot(): List<KnowledgeItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: KnowledgeItemEntity): Long
+
+    @Update
+    suspend fun update(item: KnowledgeItemEntity)
+
+    @Delete
+    suspend fun delete(item: KnowledgeItemEntity)
+
+    @Query("DELETE FROM knowledge_items")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface ClipboardSnippetDao {
+    @Query("SELECT * FROM clipboard_snippets ORDER BY isPinned DESC, isFavorite DESC, createdAt DESC LIMIT 80")
+    fun observeAll(): Flow<List<ClipboardSnippetEntity>>
+
+    @Query("SELECT * FROM clipboard_snippets ORDER BY isPinned DESC, createdAt DESC LIMIT 80")
+    suspend fun getAllSnapshot(): List<ClipboardSnippetEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(snippet: ClipboardSnippetEntity): Long
+
+    @Update
+    suspend fun update(snippet: ClipboardSnippetEntity)
+
+    @Delete
+    suspend fun delete(snippet: ClipboardSnippetEntity)
+
+    @Query("DELETE FROM clipboard_snippets")
+    suspend fun clearAll()
+}
+
+@Dao
+interface AutomationLogDao {
+    @Query("SELECT * FROM automation_logs ORDER BY timestamp DESC LIMIT 100")
+    fun observeRecent(): Flow<List<AutomationLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(log: AutomationLogEntity): Long
+
+    @Query("DELETE FROM automation_logs")
+    suspend fun clearAll()
+}
+
+@Dao
+interface ResearchEntryDao {
+    @Query("SELECT * FROM research_entries ORDER BY createdAt DESC LIMIT 60")
+    fun observeAll(): Flow<List<ResearchEntryEntity>>
+
+    @Query("SELECT * FROM research_entries ORDER BY createdAt DESC LIMIT 60")
+    suspend fun getAllSnapshot(): List<ResearchEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entry: ResearchEntryEntity): Long
+
+    @Delete
+    suspend fun delete(entry: ResearchEntryEntity)
+
+    @Query("DELETE FROM research_entries")
+    suspend fun clearAll()
+}

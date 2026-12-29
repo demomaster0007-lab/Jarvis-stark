@@ -22,10 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewSidebar
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,9 +41,16 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import android.content.Context
+import android.hardware.display.DisplayManager
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +73,7 @@ import com.example.ui.theme.JarvisObsidian
 import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTextPrimary
 import com.example.ui.theme.JarvisTextSecondary
+import com.example.ui.theme.LocalUltronThemeTokens
 import com.example.ui.theme.UltronCrimson
 import com.example.viewmodel.JarvisViewModel
 import kotlin.math.roundToInt
@@ -94,12 +102,27 @@ fun DesktopWorkspaceScreen(
     viewModel: JarvisViewModel,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val streamingReply by viewModel.streamingReply.collectAsStateWithLifecycle()
+    val activeWorkspace by viewModel.activeWorkspaceIndex.collectAsStateWithLifecycle()
 
-    var activeWorkspace by remember { mutableIntStateOf(0) }
+    val workspaceNames = remember(settings.workspaceNamesCsv) {
+        val raw = settings.workspaceNamesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        listOf("WS 1: NEURAL", "WS 2: UTILITY", "WS 3: STUDIO", "WS 4: GAMING").mapIndexed { i, def ->
+            raw.getOrNull(i) ?: def
+        }
+    }
+    val displayCount = remember {
+        runCatching {
+            (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.displays?.size ?: 1
+        }.getOrDefault(1)
+    }
+    var showRenameDialog by remember { mutableStateOf(false) }
+
     var topZ by remember { mutableStateOf(5f) }
     var sharedBuffer by remember { mutableStateOf(viewModel.deviceController.readClipboardText()) }
     var initialAligned by remember { mutableStateOf(false) }
@@ -127,29 +150,39 @@ fun DesktopWorkspaceScreen(
     ) {
         HudSubScreenHeader(
             title = "Desktop Workspace",
-            subtitle = "Multi-workspace floating windows, snap & clipboard transfer",
-            onBack = onBack
+            subtitle = "$displayCount display(s) active • Ctrl+1..4 Switch • Ctrl+K Palette",
+            onBack = onBack,
+            trailing = {
+                Row {
+                    IconButton(onClick = { showRenameDialog = true }, modifier = Modifier.testTag("desktop_rename_ws_btn")) {
+                        Icon(Icons.Default.Edit, contentDescription = "Rename workspace", tint = JarvisIce)
+                    }
+                    IconButton(onClick = { viewModel.setCommandPaletteVisible(true) }, modifier = Modifier.testTag("desktop_palette_btn")) {
+                        Icon(Icons.Default.Keyboard, contentDescription = "Command palette", tint = JarvisCyan)
+                    }
+                }
+            }
         )
 
-        // Virtual workspace switcher + Taskbar strip combined cleanly on wide screens or stacked cleanly
+        // Virtual workspace switcher
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("WS 1: NEURAL", "WS 2: UTILITY", "WS 3: STUDIO", "WS 4: GAMING").forEachIndexed { idx, label ->
+            workspaceNames.forEachIndexed { idx, label ->
                 val active = activeWorkspace == idx
                 Surface(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .clickable { activeWorkspace = idx }
+                        .clickable { viewModel.setActiveWorkspaceIndex(idx) }
                         .testTag("desktop_ws_$idx"),
                     shape = RoundedCornerShape(10.dp),
                     color = if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
                     border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary, maxLines = 1)
+                        Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -211,17 +244,18 @@ fun DesktopWorkspaceScreen(
                 UltronFloatingWindowType.SYSTEM_INFO to "+ SysInfo",
                 UltronFloatingWindowType.IMAGE_VIEWER to "+ Photos"
             ).forEach { (winType, label) ->
+                val chipTokens = LocalUltronThemeTokens.current
                 Surface(
                     modifier = Modifier
                         .height(48.dp)
                         .clickable { viewModel.openFloatingWindow(winType) }
                         .testTag("desktop_launch_${winType.name}"),
                     shape = RoundedCornerShape(8.dp),
-                    color = JarvisCyan.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, JarvisBorderSubtle)
+                    color = chipTokens.primary.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, chipTokens.border)
                 ) {
                     Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                        Text(label, style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(label, style = MaterialTheme.typography.labelSmall, color = chipTokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -230,11 +264,12 @@ fun DesktopWorkspaceScreen(
         Spacer(Modifier.height(4.dp))
 
         // Desktop canvas with draggable & snappable windows
+        val desktopTokens = LocalUltronThemeTokens.current
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(JarvisObsidian.copy(alpha = 0.72f), RoundedCornerShape(14.dp))
+                .background(desktopTokens.background.copy(alpha = 0.78f), RoundedCornerShape(14.dp))
                 .padding(4.dp)
         ) {
             val density = LocalDensity.current
@@ -293,8 +328,8 @@ fun DesktopWorkspaceScreen(
                                 )
                             },
                         shape = RoundedCornerShape(12.dp),
-                        color = JarvisGlassStrong,
-                        border = BorderStroke(1.2.dp, JarvisBorderBright),
+                        color = desktopTokens.surfaceElevated.copy(alpha = desktopTokens.windowOpacity.coerceIn(0.84f, 0.99f)),
+                        border = BorderStroke(desktopTokens.borderThickness.coerceAtMost(1.6.dp), desktopTokens.primary.copy(alpha = 0.72f)),
                         shadowElevation = 8.dp
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
@@ -302,7 +337,7 @@ fun DesktopWorkspaceScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(JarvisCyan.copy(alpha = 0.16f))
+                                    .background(desktopTokens.primary.copy(alpha = 0.16f))
                                     .padding(start = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -310,7 +345,7 @@ fun DesktopWorkspaceScreen(
                                 Text(
                                     win.kind.title.uppercase(),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = JarvisArcWhite,
+                                    color = desktopTokens.textPrimary,
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -327,7 +362,7 @@ fun DesktopWorkspaceScreen(
                                         }
                                     }
                                 ) {
-                                    Icon(Icons.Default.ViewSidebar, contentDescription = "Snap window", tint = JarvisIce, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.AutoMirrored.Filled.ViewSidebar, contentDescription = "Snap window", tint = desktopTokens.textSecondary, modifier = Modifier.size(16.dp))
                                 }
                                 IconButton(
                                     onClick = {
@@ -335,7 +370,7 @@ fun DesktopWorkspaceScreen(
                                         windows[idx] = cur.copy(isOpen = false)
                                     }
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Close window", tint = JarvisIce, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Close, contentDescription = "Close window", tint = desktopTokens.textSecondary, modifier = Modifier.size(16.dp))
                                 }
                             }
 
@@ -352,19 +387,19 @@ fun DesktopWorkspaceScreen(
                                         val lastModelReply = streamingReply.ifBlank {
                                             messages.lastOrNull { it.role == "model" }?.content ?: "Standing by inside workspace."
                                         }
-                                        Text(lastModelReply, style = MaterialTheme.typography.bodySmall, color = JarvisTextPrimary)
+                                        Text(lastModelReply, style = MaterialTheme.typography.bodySmall, color = desktopTokens.textPrimary)
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                             OutlinedTextField(
                                                 value = miniPrompt,
                                                 onValueChange = { miniPrompt = it },
-                                                placeholder = { Text("Command...", color = JarvisTextMuted) },
+                                                placeholder = { Text("Command...", color = desktopTokens.textMuted) },
                                                 singleLine = true,
                                                 modifier = Modifier.weight(1f),
                                                 colors = OutlinedTextFieldDefaults.colors(
-                                                    focusedBorderColor = JarvisCyan,
-                                                    unfocusedBorderColor = JarvisBorderSubtle,
-                                                    focusedTextColor = JarvisArcWhite,
-                                                    unfocusedTextColor = JarvisTextPrimary
+                                                    focusedBorderColor = desktopTokens.primary,
+                                                    unfocusedBorderColor = desktopTokens.border,
+                                                    focusedTextColor = desktopTokens.textPrimary,
+                                                    unfocusedTextColor = desktopTokens.textPrimary
                                                 )
                                             )
                                             Surface(
@@ -375,17 +410,17 @@ fun DesktopWorkspaceScreen(
                                                     }
                                                 },
                                                 shape = RoundedCornerShape(8.dp),
-                                                color = JarvisCyan
+                                                color = MaterialTheme.colorScheme.primary
                                             ) {
                                                 Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                                                    Text("GO", style = MaterialTheme.typography.labelSmall, color = JarvisObsidian)
+                                                    Text("GO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary)
                                                 }
                                             }
                                         }
                                     }
                                     DesktopAppKind.NOTES_CLIPBOARD -> {
-                                        Text("CLIPBOARD BRIDGE", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
-                                        Text(sharedBuffer.ifBlank { "(Clipboard empty)" }, style = MaterialTheme.typography.bodySmall, color = JarvisIce, maxLines = 2)
+                                        Text("CLIPBOARD BRIDGE", style = MaterialTheme.typography.labelSmall, color = desktopTokens.primary)
+                                        Text(sharedBuffer.ifBlank { "(Clipboard empty)" }, style = MaterialTheme.typography.bodySmall, color = desktopTokens.textSecondary, maxLines = 2)
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Surface(
                                                 modifier = Modifier.weight(1f).height(48.dp).clickable {
@@ -563,5 +598,30 @@ fun DesktopWorkspaceScreen(
             }
         }
         Spacer(Modifier.height(4.dp))
+    }
+
+    if (showRenameDialog) {
+        var newName by remember(activeWorkspace) { mutableStateOf(workspaceNames[activeWorkspace]) }
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = { Text("Rename Workspace ${activeWorkspace + 1}") },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    singleLine = true,
+                    label = { Text("Workspace Name") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.renameWorkspace(activeWorkspace, newName)
+                    showRenameDialog = false
+                }) { Text("SAVE") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) { Text("CANCEL") }
+            }
+        )
     }
 }

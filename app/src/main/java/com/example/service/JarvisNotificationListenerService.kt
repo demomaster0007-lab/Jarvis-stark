@@ -38,7 +38,16 @@ class JarvisNotificationListenerService : NotificationListenerService() {
             if (pkg in prefs.mutedPackages) return@launch
 
             val combined = "$title $text"
+            if (JarvisTools.matchesBlockedKeywords(combined, prefs.notificationBlockedKeywords)) {
+                return@launch
+            }
             val isOtp = JarvisTools.containsSensitiveOtp(combined)
+            val (category, priorityScore) = JarvisTools.classifyNotification(
+                packageName = pkg,
+                title = title,
+                message = text,
+                priorityKeywordsCsv = prefs.notificationPriorityKeywords
+            )
             val safeMessage = if (isOtp && prefs.blockOtpAloud) {
                 JarvisTools.redactSensitiveCodes(text)
             } else {
@@ -51,11 +60,21 @@ class JarvisNotificationListenerService : NotificationListenerService() {
                 sender = title.ifBlank { appLabel },
                 message = safeMessage,
                 isSensitiveOtp = isOtp,
-                receivedAt = System.currentTimeMillis()
+                receivedAt = System.currentTimeMillis(),
+                category = category,
+                priorityScore = priorityScore
             )
             JarvisDatabase.getInstance(applicationContext).notificationLogDao().insert(entry)
 
-            if (prefs.announceNotifications && !(isOtp && prefs.blockOtpAloud)) {
+            val cal = java.util.Calendar.getInstance()
+            val nowMinutes = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+            val quiet = JarvisTools.isWithinQuietHours(
+                enabled = prefs.quietHoursEnabled,
+                startHHmm = prefs.quietHoursStart,
+                endHHmm = prefs.quietHoursEnd,
+                nowMinutesOfDay = nowMinutes
+            )
+            if (prefs.announceNotifications && !quiet && !(isOtp && prefs.blockOtpAloud)) {
                 _spokenAlerts.emit("Notification from $appLabel. ${title.take(40)}. ${safeMessage.take(80)}")
             }
         }

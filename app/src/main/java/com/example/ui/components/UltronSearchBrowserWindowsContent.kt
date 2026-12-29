@@ -39,14 +39,18 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -79,8 +83,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.example.data.local.ResearchEntryEntity
 import com.example.engine.BrowserWebCommand
 import com.example.engine.ImageSearchHit
+import com.example.engine.ResultSortMode
 import com.example.engine.SearchIntentType
 import com.example.engine.UltronFloatingWindowType
 import com.example.ui.theme.JarvisAmber
@@ -104,6 +110,9 @@ fun UniversalSearchWindowBody(
     val bundle by viewModel.searchBundle.collectAsStateWithLifecycle()
     val busy by viewModel.searchBusy.collectAsStateWithLifecycle()
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
+    val researchEntries by viewModel.researchEntries.collectAsStateWithLifecycle()
+    val researchBusy by viewModel.researchBusy.collectAsStateWithLifecycle()
+    val researchCompareText by viewModel.researchCompareText.collectAsStateWithLifecycle()
 
     val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
     val localTracks by viewModel.localMediaTracks.collectAsStateWithLifecycle()
@@ -113,7 +122,10 @@ fun UniversalSearchWindowBody(
 
     var queryText by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf<SearchIntentType?>(null) }
+    var sortMode by remember { mutableStateOf(ResultSortMode.RELEVANCE) }
     var showHistory by remember { mutableStateOf(false) }
+    var showResearchHub by remember { mutableStateOf(false) }
+    var compareA by remember { mutableStateOf<ResearchEntryEntity?>(null) }
     var previewImage by remember { mutableStateOf<ImageSearchHit?>(null) }
 
     val qTrim = queryText.trim()
@@ -158,6 +170,7 @@ fun UniversalSearchWindowBody(
     fun triggerSearchOrLaunch() {
         if (qTrim.isBlank()) return
         showHistory = false
+        showResearchHub = false
         val exactApp = instantApps.firstOrNull { it.label.equals(qTrim, ignoreCase = true) }
             ?: if (selectedTab == null && instantApps.size == 1 && instantTracks.isEmpty() && instantFiles.isEmpty()) instantApps.first() else null
         if (exactApp != null) {
@@ -165,7 +178,7 @@ fun UniversalSearchWindowBody(
             viewModel.showBanner("Launched ${exactApp.label}")
             return
         }
-        viewModel.runUniversalSearch(qTrim, forcedIntent = selectedTab, speakSummary = false)
+        viewModel.runUniversalSearch(qTrim, forcedIntent = selectedTab, speakSummary = false, sortMode = sortMode)
     }
 
     LaunchedEffect(bundle?.rawQuery) {
@@ -177,7 +190,7 @@ fun UniversalSearchWindowBody(
             OutlinedTextField(
                 value = queryText,
                 onValueChange = { queryText = it; showHistory = false },
-                placeholder = { Text("Search apps (Chrome), MP3, files, settings, web...", color = JarvisTextMuted) },
+                placeholder = { Text("Search apps (Chrome), MP3, notes, messages, web...", color = JarvisTextMuted) },
                 singleLine = true,
                 modifier = Modifier.weight(1f).testTag("universal_search_input"),
                 trailingIcon = {
@@ -194,6 +207,12 @@ fun UniversalSearchWindowBody(
                 keyboardActions = KeyboardActions(onSearch = { triggerSearchOrLaunch() })
             )
             IconButton(
+                onClick = { viewModel.startVoiceInput() },
+                modifier = Modifier.testTag("universal_search_voice_btn")
+            ) {
+                Icon(Icons.Default.Mic, contentDescription = "Voice search", tint = JarvisEmerald)
+            }
+            IconButton(
                 onClick = { triggerSearchOrLaunch() },
                 modifier = Modifier.testTag("universal_search_submit_btn")
             ) {
@@ -201,36 +220,50 @@ fun UniversalSearchWindowBody(
                 else Icon(Icons.Default.Search, contentDescription = "Execute search", tint = JarvisCyan)
             }
             IconButton(
-                onClick = { showHistory = !showHistory },
+                onClick = { showResearchHub = !showResearchHub; showHistory = false },
+                modifier = Modifier.testTag("universal_search_research_btn")
+            ) {
+                Icon(Icons.Default.Science, contentDescription = "Research Hub", tint = if (showResearchHub) JarvisEmerald else JarvisCyan)
+            }
+            IconButton(
+                onClick = { showHistory = !showHistory; showResearchHub = false },
                 modifier = Modifier.testTag("universal_search_history_btn")
             ) {
                 Icon(Icons.Default.History, contentDescription = "Search history", tint = if (showHistory) JarvisAmber else JarvisIce)
             }
         }
 
-        // Intent Filter Chips
+        // Intent Filter Chips + Sort Mode Toggle
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            SelectableStudioChip(label = "Auto", selected = !showHistory && selectedTab == null) {
-                showHistory = false; selectedTab = null
-                if (qTrim.isNotBlank()) viewModel.runUniversalSearch(qTrim, forcedIntent = null)
+            SelectableStudioChip(
+                label = "Sort: ${sortMode.label}",
+                selected = sortMode == ResultSortMode.NEWEST,
+                modifier = Modifier.testTag("search_sort_chip")
+            ) {
+                sortMode = if (sortMode == ResultSortMode.RELEVANCE) ResultSortMode.NEWEST else ResultSortMode.RELEVANCE
+                if (qTrim.isNotBlank()) viewModel.runUniversalSearch(qTrim, forcedIntent = selectedTab, sortMode = sortMode)
+            }
+            SelectableStudioChip(label = "Auto", selected = !showHistory && !showResearchHub && selectedTab == null) {
+                showHistory = false; showResearchHub = false; selectedTab = null
+                if (qTrim.isNotBlank()) viewModel.runUniversalSearch(qTrim, forcedIntent = null, sortMode = sortMode)
             }
             SearchIntentType.entries.forEach { intent ->
                 SelectableStudioChip(
                     label = intent.label,
-                    selected = !showHistory && (selectedTab == intent || (selectedTab == null && bundle?.intent == intent))
+                    selected = !showHistory && !showResearchHub && (selectedTab == intent || (selectedTab == null && bundle?.intent == intent))
                 ) {
-                    showHistory = false
+                    showHistory = false; showResearchHub = false
                     selectedTab = intent
-                    if (qTrim.isNotBlank()) viewModel.runUniversalSearch(qTrim, forcedIntent = intent)
+                    if (qTrim.isNotBlank()) viewModel.runUniversalSearch(qTrim, forcedIntent = intent, sortMode = sortMode)
                 }
             }
         }
 
         // Instant Local Desktop Suggestions (Apps, Open Windows, Local MP3/Video, Files, Settings)
-        if (!showHistory && qTrim.isNotBlank() && hasInstantMatches) {
+        if (!showHistory && !showResearchHub && qTrim.isNotBlank() && hasInstantMatches) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = JarvisGlass,
@@ -337,7 +370,81 @@ fun UniversalSearchWindowBody(
             }
         }
 
-        if (showHistory) {
+        if (showResearchHub) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("RESEARCH HUB (${researchEntries.size})", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                if (researchBusy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            }
+            if (compareA != null) {
+                Text(
+                    "Comparing against: ${compareA?.topic} (tap COMPARE on another entry)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = JarvisAmber
+                )
+            }
+            if (researchCompareText.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = JarvisCyan.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, JarvisBorderBright),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(researchCompareText, style = MaterialTheme.typography.bodySmall, color = JarvisArcWhite, modifier = Modifier.padding(8.dp))
+                }
+            }
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (researchEntries.isEmpty()) {
+                    item {
+                        Text(
+                            "Run a search and tap SAVE RESEARCH BRIEF to archive structured Facts, Inferences & Citations.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = JarvisTextSecondary
+                        )
+                    }
+                } else {
+                    items(researchEntries, key = { it.id }) { entry ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = JarvisGlass,
+                            border = BorderStroke(1.dp, if (compareA?.id == entry.id) JarvisAmber else JarvisBorderSubtle),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(entry.topic, style = MaterialTheme.typography.titleSmall, color = JarvisArcWhite, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = {
+                                        val first = compareA
+                                        if (first == null || first.id == entry.id) compareA = entry
+                                        else {
+                                            viewModel.compareResearchEntries(first, entry)
+                                            compareA = null
+                                        }
+                                    }) {
+                                        Text(if (compareA?.id == entry.id) "SELECTED" else "COMPARE", color = JarvisCyan)
+                                    }
+                                    IconButton(onClick = { viewModel.deleteResearchEntry(entry) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete research", tint = UltronCrimson, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                                if (entry.verifiedFacts.isNotBlank()) {
+                                    Text("FACTS: ${entry.verifiedFacts}", style = MaterialTheme.typography.bodySmall, color = JarvisEmerald, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (entry.inferences.isNotBlank()) {
+                                    Text("INFERENCES: ${entry.inferences}", style = MaterialTheme.typography.bodySmall, color = JarvisAmber, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (entry.citations.isNotBlank()) {
+                                    Text("CITATIONS: ${entry.citations}", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (showHistory) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -358,7 +465,7 @@ fun UniversalSearchWindowBody(
                             queryText = item.query
                             showHistory = false
                             val forced = runCatching { SearchIntentType.valueOf(item.intentKind) }.getOrNull()
-                            viewModel.runUniversalSearch(item.query, forcedIntent = forced)
+                            viewModel.runUniversalSearch(item.query, forcedIntent = forced, sortMode = sortMode)
                         }
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
@@ -372,12 +479,34 @@ fun UniversalSearchWindowBody(
             val active = bundle
             if (active == null) {
                 Text(
-                    "Ask ULTRON to search the internet, Wikipedia, videos, music, images, installed apps, or local files.",
+                    "Ask ULTRON to search the internet, Wikipedia, videos, music, images, installed apps, notes, notifications, messages, or files.",
                     style = MaterialTheme.typography.bodySmall,
                     color = JarvisTextSecondary
                 )
             } else {
                 LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = JarvisEmerald.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, JarvisEmerald.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clickable {
+                                    viewModel.saveCurrentSearchToResearch()
+                                    showResearchHub = true
+                                }
+                                .testTag("save_research_brief_btn")
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                Icon(Icons.Default.BookmarkAdd, contentDescription = null, tint = JarvisEmerald, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("SAVE RESEARCH BRIEF (FACTS / INFERENCES / CITATIONS)", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                            }
+                        }
+                    }
+
                     if (active.aiVoiceSummary.isNotBlank()) {
                         item {
                             Surface(
@@ -391,6 +520,56 @@ fun UniversalSearchWindowBody(
                                     Spacer(Modifier.height(2.dp))
                                     Text(active.aiVoiceSummary, style = MaterialTheme.typography.bodySmall, color = JarvisArcWhite)
                                 }
+                            }
+                        }
+                    }
+
+                    if (active.noteHits.isNotEmpty()) {
+                        item { Text("MATCHED NOTES & REMINDERS", style = MaterialTheme.typography.labelSmall, color = JarvisAmber) }
+                        items(active.noteHits.take(4), key = { "note_${it.id}" }) { note ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = JarvisGlass,
+                                border = BorderStroke(1.dp, JarvisBorderSubtle),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Text("${note.kind} • ${note.title}", style = MaterialTheme.typography.bodySmall, color = JarvisArcWhite)
+                                    if (note.details.isNotBlank()) {
+                                        Text(note.details, style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary, maxLines = 2)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (active.notificationHits.isNotEmpty()) {
+                        item { Text("MATCHED NOTIFICATIONS", style = MaterialTheme.typography.labelSmall, color = JarvisIce) }
+                        items(active.notificationHits.take(4), key = { "notif_${it.id}" }) { notif ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = JarvisGlass,
+                                border = BorderStroke(1.dp, JarvisBorderSubtle),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Text("${notif.appLabel} • ${notif.sender}", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                                    Text(notif.message, style = MaterialTheme.typography.bodySmall, color = JarvisArcWhite, maxLines = 2)
+                                }
+                            }
+                        }
+                    }
+
+                    if (active.messageHits.isNotEmpty()) {
+                        item { Text("MATCHED CHAT HISTORY", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald) }
+                        items(active.messageHits.take(4), key = { "msg_${it.id}" }) { msg ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = JarvisGlass,
+                                border = BorderStroke(1.dp, JarvisBorderSubtle),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("${msg.role.uppercase()}: ${msg.content}", style = MaterialTheme.typography.bodySmall, color = JarvisTextSecondary, maxLines = 2, modifier = Modifier.padding(8.dp))
                             }
                         }
                     }

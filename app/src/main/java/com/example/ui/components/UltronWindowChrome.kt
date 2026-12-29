@@ -75,6 +75,7 @@ import com.example.ui.theme.JarvisIce
 import com.example.ui.theme.JarvisObsidian
 import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.LocalUltronMotionConfig
+import com.example.ui.theme.LocalUltronThemeTokens
 import com.example.ui.theme.UltronCrimson
 import com.example.ui.theme.UltronDesignTokens
 import kotlin.math.roundToInt
@@ -258,8 +259,10 @@ fun UltronDesktopWindowFrame(
         liveHdp = hDp.coerceIn(minH.toFloat(), maxH.toFloat())
     }
 
+    val themeTokens = LocalUltronThemeTokens.current
+    val resolvedAccent = if (accentColor == JarvisCyan) themeTokens.primary else accentColor
     val effectiveZ = if (windowState.alwaysOnTop) windowState.zOrder + 500f else windowState.zOrder
-    val alphaBg = windowState.opacity.coerceIn(0.45f, 1f)
+    val alphaBg = (windowState.opacity * themeTokens.windowOpacity).coerceIn(0.45f, 1f)
     val motion = LocalUltronMotionConfig.current
     var mounted by remember(windowState.windowId) { mutableStateOf(!motion.allowMicroScale) }
     LaunchedEffect(windowState.windowId) { mounted = true }
@@ -291,19 +294,19 @@ fun UltronDesktopWindowFrame(
                 onClick = onFocus
             )
             .testTag("floating_win_${windowState.type.name}"),
-        shape = RoundedCornerShape(UltronDesignTokens.RadiusMd),
-        color = JarvisGlassStrong.copy(alpha = alphaBg),
+        shape = RoundedCornerShape(themeTokens.cornerRadius),
+        color = themeTokens.surface.copy(alpha = alphaBg),
         border = BorderStroke(
-            width = if (windowState.alwaysOnTop || windowState.isFocused) UltronDesignTokens.BorderFocusedWindow else UltronDesignTokens.BorderActive,
+            width = if (windowState.alwaysOnTop || windowState.isFocused) (themeTokens.borderThickness.value + 0.6f).dp else themeTokens.borderThickness,
             brush = Brush.linearGradient(
                 listOf(
-                    accentColor.copy(alpha = if (windowState.isFocused) 0.96f else 0.65f),
-                    JarvisBorderBright.copy(alpha = if (windowState.isFocused) 0.60f else 0.32f),
-                    UltronCrimson.copy(alpha = if (windowState.isFocused) 0.36f else 0.18f)
+                    resolvedAccent.copy(alpha = if (windowState.isFocused) 0.96f else 0.65f),
+                    themeTokens.border.copy(alpha = if (windowState.isFocused) 0.72f else 0.42f),
+                    themeTokens.secondary.copy(alpha = if (windowState.isFocused) 0.45f else 0.22f)
                 )
             )
         ),
-        shadowElevation = if (windowState.isFocused) UltronDesignTokens.ElevationFocusedWindow else UltronDesignTokens.ElevationWindow
+        shadowElevation = if (windowState.isFocused) (themeTokens.shadowElevation.value + 4f).dp else themeTokens.shadowElevation
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -314,7 +317,11 @@ fun UltronDesktopWindowFrame(
                         .height(48.dp)
                         .background(
                             Brush.horizontalGradient(
-                                listOf(accentColor.copy(alpha = 0.24f), JarvisObsidian.copy(alpha = 0.88f), accentColor.copy(alpha = 0.14f))
+                                listOf(
+                                    resolvedAccent.copy(alpha = 0.24f),
+                                    themeTokens.surfaceElevated.copy(alpha = 0.92f),
+                                    resolvedAccent.copy(alpha = 0.14f)
+                                )
                             )
                         )
                         .pointerInput(windowState.windowId) {

@@ -1,11 +1,13 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -30,23 +32,28 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -59,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.engine.FreeformWindowHelper
 import com.example.engine.JarvisTools
+import com.example.engine.UltronQrEncoder
 import com.example.ui.theme.JarvisAmber
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisBorderBright
@@ -188,6 +196,15 @@ fun TextEditorWindowBody(viewModel: JarvisViewModel) {
             }) {
                 Icon(Icons.Default.Save, contentDescription = "Save note", tint = JarvisEmerald)
             }
+            IconButton(
+                onClick = {
+                    val exportName = filename.trim().ifBlank { "ultron_note.txt" }
+                    if (text.isNotBlank()) viewModel.exportTextAssetAndShare(exportName, "text/plain", text)
+                },
+                modifier = Modifier.testTag("editor_export_btn")
+            ) {
+                Icon(Icons.Default.Share, contentDescription = "Export and share file", tint = JarvisAmber)
+            }
             IconButton(onClick = {
                 if (text.isNotBlank()) viewModel.sendUserMessage(text)
             }) {
@@ -213,22 +230,23 @@ fun TextEditorWindowBody(viewModel: JarvisViewModel) {
 
 @Composable
 fun ClipboardManagerWindowBody(viewModel: JarvisViewModel) {
-    val entries = remember { mutableStateListOf<Pair<String, Boolean>>() } // text to pinned
+    val snippets by viewModel.clipboardSnippets.collectAsStateWithLifecycle()
     var current by remember { mutableStateOf(viewModel.deviceController.readClipboardText()) }
     var searchQuery by remember { mutableStateOf("") }
     var revealSensitive by remember { mutableStateOf(false) }
+    var qrPayload by remember { mutableStateOf<String?>(null) }
 
-    val filtered = entries
-        .filter { searchQuery.isBlank() || it.first.contains(searchQuery, ignoreCase = true) }
-        .sortedByDescending { it.second }
+    val filtered = remember(snippets, searchQuery) {
+        snippets.filter { searchQuery.isBlank() || it.content.contains(searchQuery, ignoreCase = true) }
+    }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SelectableStudioChip(label = "Read", selected = true, modifier = Modifier.weight(1f)) {
+            SelectableStudioChip(label = "Read", selected = true, modifier = Modifier.weight(1f).testTag("clipboard_read_btn")) {
                 val clip = viewModel.deviceController.readClipboardText()
                 current = clip
-                if (clip.isNotBlank() && entries.none { it.first == clip }) {
-                    entries.add(0, clip to false)
+                if (clip.isNotBlank()) {
+                    viewModel.saveClipboardSnippet(clip)
                 }
             }
             SelectableStudioChip(label = if (revealSensitive) "Mask" else "Reveal", selected = revealSensitive, modifier = Modifier.weight(1f)) {
@@ -241,15 +259,23 @@ fun ClipboardManagerWindowBody(viewModel: JarvisViewModel) {
                     viewModel.sendUserMessage("Explain or summarize this safely:\n${guarded.safeText}")
                 }
             }
-            SelectableStudioChip(label = "Clear", selected = false, modifier = Modifier.weight(1f)) {
-                entries.clear()
+            SelectableStudioChip(label = "QR", selected = false, modifier = Modifier.weight(0.75f).testTag("clipboard_qr_btn")) {
+                val target = current.trim().ifBlank { searchQuery.trim() }
+                if (target.isBlank()) {
+                    viewModel.showBanner("Read clipboard or type text first to generate a QR code.")
+                } else {
+                    qrPayload = target
+                }
+            }
+            SelectableStudioChip(label = "Clear", selected = false, modifier = Modifier.weight(0.85f)) {
+                viewModel.clearClipboardSnippets()
                 current = ""
             }
         }
-        androidx.compose.material3.OutlinedTextField(
+        OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search clipboard history...", color = JarvisTextMuted) },
+            placeholder = { Text("Search persisted snippets or enter text for QR...", color = JarvisTextMuted) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("clipboard_search_input")
         )
@@ -259,7 +285,7 @@ fun ClipboardManagerWindowBody(viewModel: JarvisViewModel) {
             border = BorderStroke(1.dp, JarvisBorderSubtle),
             modifier = Modifier.fillMaxWidth()
         ) {
-            val isCurrentSensitive = com.example.engine.JarvisTools.containsSensitiveOtp(current)
+            val isCurrentSensitive = JarvisTools.containsSensitiveOtp(current)
             val displayCurrent = when {
                 current.isBlank() -> "Clipboard is currently empty."
                 isCurrentSensitive && !revealSensitive -> com.example.engine.UltronSecurityManager.sanitizeForLogOrBackup(current)
@@ -275,45 +301,82 @@ fun ClipboardManagerWindowBody(viewModel: JarvisViewModel) {
             )
         }
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(filtered, key = { it.first }) { (item, pinned) ->
-                val sensitive = com.example.engine.JarvisTools.containsSensitiveOtp(item)
-                val shown = if (sensitive && !revealSensitive) com.example.engine.UltronSecurityManager.sanitizeForLogOrBackup(item) else item
+            items(filtered, key = { it.id }) { snippet ->
+                val sensitive = snippet.isSensitive || JarvisTools.containsSensitiveOtp(snippet.content)
+                val shown = if (sensitive && !revealSensitive) com.example.engine.UltronSecurityManager.sanitizeForLogOrBackup(snippet.content) else snippet.content
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (pinned) JarvisCyan.copy(alpha = 0.14f) else JarvisGlass,
-                    border = BorderStroke(1.dp, if (pinned) JarvisBorderBright else JarvisBorderSubtle),
+                    color = if (snippet.isPinned) JarvisCyan.copy(alpha = 0.14f) else JarvisGlass,
+                    border = BorderStroke(1.dp, if (snippet.isPinned) JarvisBorderBright else JarvisBorderSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(modifier = Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = (if (pinned) "★ " else "") + shown,
+                            text = (if (snippet.isPinned) "PIN • " else "") + shown,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (sensitive && !revealSensitive) JarvisAmber else JarvisIce,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = {
-                            val idx = entries.indexOfFirst { it.first == item }
-                            if (idx >= 0) entries[idx] = item to !pinned
-                        }) {
+                        IconButton(onClick = { viewModel.toggleFavoriteClipboardSnippet(snippet) }) {
                             Icon(
-                                Icons.Default.Add,
-                                contentDescription = if (pinned) "Unpin item" else "Pin item",
-                                tint = if (pinned) JarvisAmber else JarvisTextMuted,
+                                Icons.Default.Star,
+                                contentDescription = if (snippet.isFavorite) "Unfavorite snippet" else "Favorite snippet",
+                                tint = if (snippet.isFavorite) JarvisAmber else JarvisTextMuted,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
-                        IconButton(onClick = { viewModel.deviceController.copyToClipboard(item, "ULTRON") }) {
+                        IconButton(onClick = { viewModel.togglePinClipboardSnippet(snippet) }) {
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = if (snippet.isPinned) "Unpin item" else "Pin item",
+                                tint = if (snippet.isPinned) JarvisEmerald else JarvisTextMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        IconButton(onClick = { qrPayload = snippet.content }) {
+                            Icon(Icons.Default.QrCode2, contentDescription = "Generate QR code", tint = JarvisCyan, modifier = Modifier.size(16.dp))
+                        }
+                        IconButton(onClick = { viewModel.deviceController.copyToClipboard(snippet.content, "ULTRON") }) {
                             Icon(Icons.Default.ContentPaste, contentDescription = "Copy entry", tint = JarvisCyan, modifier = Modifier.size(16.dp))
                         }
-                        IconButton(onClick = { entries.removeAll { it.first == item } }) {
+                        IconButton(onClick = { viewModel.deleteClipboardSnippet(snippet) }) {
                             Icon(Icons.Default.Delete, contentDescription = "Remove", tint = UltronCrimson, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
             }
         }
+    }
+
+    qrPayload?.let { payload ->
+        val qrResult = remember(payload) { UltronQrEncoder.renderBitmap(payload, pixelSize = 360) }
+        AlertDialog(
+            onDismissRequest = { qrPayload = null },
+            title = { Text("ULTRON QR Share") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    qrResult.onSuccess { bmp: Bitmap ->
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Scannable QR code",
+                            modifier = Modifier.size(220.dp)
+                        )
+                        Text(payload.take(78), style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                    }.onFailure { err ->
+                        Text(
+                            err.localizedMessage ?: "Payload exceeds 78 UTF-8 byte QR Version 4 limit.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = UltronCrimson
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { qrPayload = null }) { Text("CLOSE", color = JarvisCyan) }
+            }
+        )
     }
 }
 

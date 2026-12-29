@@ -92,6 +92,27 @@ object SpeechProsody {
         }
         return lastBoundary
     }
+
+    /**
+     * Maps the active TTS spoken substring (from UtteranceProgressListener.onRangeStart)
+     * to an approximate viseme label and jaw openness [0f..1f].
+     */
+    fun estimateViseme(segment: String): Pair<String, Float> {
+        val clean = segment.lowercase().trim()
+        if (clean.isEmpty()) return "REST" to 0f
+        val firstVowel = clean.firstOrNull { it in "aeiouáéíóúঅআইঈউঊএঐওঔअआइईउऊएऐओऔ" }
+        val leading = clean.first()
+        return when {
+            leading in "mbp" && firstVowel == null -> "CLOSE_M" to 0.08f
+            firstVowel in listOf('a', 'á', 'অ', 'আ', 'अ', 'आ') -> "OPEN_A" to 0.92f
+            firstVowel in listOf('o', 'ó', 'ও', 'ঔ', 'ओ', 'औ') -> "ROUND_O" to 0.72f
+            firstVowel in listOf('u', 'ú', 'উ', 'ঊ', 'उ', 'ऊ') -> "ROUND_O" to 0.56f
+            firstVowel in listOf('e', 'é', 'এ', 'ঐ', 'ए', 'ऐ') -> "WIDE_E" to 0.62f
+            firstVowel in listOf('i', 'í', 'ই', 'ঈ', 'इ', 'ई') -> "WIDE_E" to 0.44f
+            clean.any { it.isLetterOrDigit() } -> "WIDE_E" to 0.36f
+            else -> "REST" to 0.04f
+        }
+    }
 }
 
 class JarvisVoiceEngine(private val context: Context) {
@@ -120,6 +141,16 @@ class JarvisVoiceEngine(private val context: Context) {
 
     private val _rmsLevel = MutableStateFlow(0f)
     val rmsLevel: StateFlow<Float> = _rmsLevel.asStateFlow()
+
+    private val _mouthOpenLevel = MutableStateFlow(0f)
+    val mouthOpenLevel: StateFlow<Float> = _mouthOpenLevel.asStateFlow()
+
+    private val _visemeShape = MutableStateFlow("REST")
+    val visemeShape: StateFlow<String> = _visemeShape.asStateFlow()
+
+    private val activeUtterances = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile private var receivedRangeCallback = false
+    private var cadenceRunnable: Runnable? = null
 
     private val _voiceError = MutableStateFlow<String?>(null)
     val voiceError: StateFlow<String?> = _voiceError.asStateFlow()
@@ -181,12 +212,28 @@ class JarvisVoiceEngine(private val context: Context) {
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
                             _isSpeaking.value = true
+                            receivedRangeCallback = false
                             startBargeInWatchIfConfigured()
+                            startUtteranceCadenceFallback(utteranceId)
+                        }
+
+                        override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                            val full = if (utteranceId != null) activeUtterances[utteranceId] else null
+                            if (!full.isNullOrBlank() && start in full.indices) {
+                                receivedRangeCallback = true
+                                val safeEnd = end.coerceIn(start + 1, full.length)
+                                val segment = full.substring(start, safeEnd)
+                                val (viseme, open) = SpeechProsody.estimateViseme(segment)
+                                _visemeShape.value = viseme
+                                _mouthOpenLevel.value = open
+                            }
                         }
 
                         override fun onDone(utteranceId: String?) {
+                            if (utteranceId != null) activeUtterances.remove(utteranceId)
                             val remaining = pending.decrementAndGet().coerceAtLeast(0)
                             if (remaining == 0) {
+                                stopLipSync()
                                 bargeInMonitor.stopMonitoring()
                                 _isSpeaking.value = false
                                 _rmsLevel.value = 0f
@@ -197,7 +244,9 @@ class JarvisVoiceEngine(private val context: Context) {
                         }
 
                         override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                            if (utteranceId != null) activeUtterances.remove(utteranceId)
                             if (interrupted) {
+                                stopLipSync()
                                 bargeInMonitor.stopMonitoring()
                                 pending.set(0)
                                 _isSpeaking.value = false
@@ -207,8 +256,10 @@ class JarvisVoiceEngine(private val context: Context) {
 
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
+                            if (utteranceId != null) activeUtterances.remove(utteranceId)
                             val remaining = pending.decrementAndGet().coerceAtLeast(0)
                             if (remaining == 0) {
+                                stopLipSync()
                                 bargeInMonitor.stopMonitoring()
                                 _isSpeaking.value = false
                                 _rmsLevel.value = 0f
@@ -468,20 +519,59 @@ class JarvisVoiceEngine(private val context: Context) {
                 pending.set(0)
             }
             pending.incrementAndGet()
+            val uttId = UUID.randomUUID().toString()
+            activeUtterances[uttId] = cleanText
             engine.speak(
                 cleanText,
                 if (queue) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH,
                 params,
-                UUID.randomUUID().toString()
+                uttId
             )
         }.onFailure {
+            stopLipSync()
             _isSpeaking.value = false
             pending.set(0)
             Log.e(TAG, "TTS speak failed", it)
         }
     }
 
+    private fun startUtteranceCadenceFallback(utteranceId: String?) {
+        cadenceRunnable?.let { mainHandler.removeCallbacks(it) }
+        val text = if (utteranceId != null) activeUtterances[utteranceId].orEmpty() else lastSpokenText
+        if (text.isBlank()) return
+        val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty()) return
+        var idx = 0
+        val runnable = object : Runnable {
+            override fun run() {
+                if (!_isSpeaking.value || receivedRangeCallback) return
+                if (idx >= words.size) {
+                    _mouthOpenLevel.value = 0f
+                    _visemeShape.value = "REST"
+                    return
+                }
+                val (viseme, open) = SpeechProsody.estimateViseme(words[idx])
+                _visemeShape.value = viseme
+                _mouthOpenLevel.value = open
+                val wordDelayMs = (words[idx].length * 52L + 110L).coerceIn(130L, 420L)
+                idx++
+                mainHandler.postDelayed(this, wordDelayMs)
+            }
+        }
+        cadenceRunnable = runnable
+        mainHandler.postDelayed(runnable, 180L)
+    }
+
+    private fun stopLipSync() {
+        cadenceRunnable?.let { mainHandler.removeCallbacks(it) }
+        cadenceRunnable = null
+        activeUtterances.clear()
+        _mouthOpenLevel.value = 0f
+        _visemeShape.value = "REST"
+    }
+
     fun stopSpeaking() {
+        stopLipSync()
         bargeInMonitor.stopMonitoring()
         onSpeechDoneCallback = null
         pending.set(0)

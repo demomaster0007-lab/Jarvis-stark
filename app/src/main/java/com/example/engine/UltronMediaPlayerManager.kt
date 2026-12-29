@@ -79,10 +79,31 @@ class UltronMediaPlayerManager(
     private val _videoState = MutableStateFlow(VideoPlaybackUiState())
     val videoState: StateFlow<VideoPlaybackUiState> = _videoState.asStateFlow()
 
+    private val _audioSessionId = MutableStateFlow(0)
+    val audioSessionId: StateFlow<Int> = _audioSessionId.asStateFlow()
+
+    private val audioEffects = AudioEffectsController()
+    private val _equalizerState = MutableStateFlow(EqualizerState())
+    val equalizerState: StateFlow<EqualizerState> = _equalizerState.asStateFlow()
+
+    private fun refreshAudioEffectsSession() {
+        val id = (fallbackAudioPlayer?.audioSessionId?.takeIf { it > 0 }
+            ?: (audioPlayer as? ExoPlayer)?.audioSessionId?.takeIf { it > 0 }
+            ?: UltronMediaPlaybackService.activeAudioSessionId.value.takeIf { it > 0 }
+            ?: 0)
+        _audioSessionId.value = id
+        if (id > 0) {
+            _equalizerState.value = audioEffects.bindToSession(id)
+        }
+    }
+
     private val audioListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _audioState.value = _audioState.value.copy(isPlaying = isPlaying)
-            if (isPlaying) ensureProgressTickerRunning()
+            if (isPlaying) {
+                refreshAudioEffectsSession()
+                ensureProgressTickerRunning()
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -91,6 +112,7 @@ class UltronMediaPlayerManager(
             )
             if (playbackState == Player.STATE_READY) {
                 syncAudioTimeline()
+                refreshAudioEffectsSession()
                 if (audioPlayer?.isPlaying == true) ensureProgressTickerRunning()
             }
         }
@@ -399,30 +421,37 @@ class UltronMediaPlayerManager(
         return next
     }
 
+    fun setEqualizerBand(bandIndex: Int, levelMb: Int) {
+        refreshAudioEffectsSession()
+        _equalizerState.value = audioEffects.setBandLevel(bandIndex, levelMb)
+    }
+
+    fun setBassBoostStrength(strength: Int) {
+        refreshAudioEffectsSession()
+        _equalizerState.value = audioEffects.setBassStrength(strength)
+    }
+
     fun cycleEqualizerPreset(): String {
         val presets = listOf("Normal", "Bass Boost", "Vocal", "Night")
         val cur = _audioState.value.eqPresetName
         val next = presets[(presets.indexOf(cur) + 1) % presets.size]
         _audioState.value = _audioState.value.copy(eqPresetName = next)
-        runCatching {
-            val sessionId = (audioPlayer as? ExoPlayer)?.audioSessionId ?: return@runCatching
-            if (sessionId > 0) {
-                val eq = android.media.audiofx.Equalizer(0, sessionId)
-                eq.enabled = true
-                val range = eq.bandLevelRange
-                val lo = range[0]
-                val hi = range[1]
-                val bands = eq.numberOfBands
-                for (b in 0 until bands) {
-                    val level: Short = when (next) {
-                        "Bass Boost" -> if (b <= 1) (hi * 0.7f).toInt().toShort() else 0
-                        "Vocal" -> if (b in 1..(bands - 2)) (hi * 0.5f).toInt().toShort() else (lo * 0.15f).toInt().toShort()
-                        "Night" -> if (b == 0) (hi * 0.35f).toInt().toShort() else (lo * 0.25f).toInt().toShort()
-                        else -> 0
-                    }
-                    eq.setBandLevel(b.toShort(), level)
+        refreshAudioEffectsSession()
+        val state = _equalizerState.value
+        if (state.supported) {
+            val lo = state.minBandMb
+            val hi = state.maxBandMb
+            val bands = state.bandLevelsMb.size
+            for (b in 0 until bands) {
+                val level = when (next) {
+                    "Bass Boost" -> if (b <= 1) (hi * 0.7f).toInt() else 0
+                    "Vocal" -> if (b in 1..(bands - 2)) (hi * 0.5f).toInt() else (lo * 0.15f).toInt()
+                    "Night" -> if (b == 0) (hi * 0.35f).toInt() else (lo * 0.25f).toInt()
+                    else -> 0
                 }
+                _equalizerState.value = audioEffects.setBandLevel(b, level)
             }
+            _equalizerState.value = audioEffects.setBassStrength(if (next == "Bass Boost") 650 else 0)
         }
         return next
     }
@@ -687,6 +716,7 @@ class UltronMediaPlayerManager(
 
     fun release() {
         tickerJob?.cancel()
+        audioEffects.release()
         saveCurrentVideoPosition()
         audioPlayer?.removeListener(audioListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }

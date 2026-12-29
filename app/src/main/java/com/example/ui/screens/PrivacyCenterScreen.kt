@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.HudGlassCard
@@ -50,6 +51,9 @@ import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTextPrimary
 import com.example.ui.theme.JarvisTextSecondary
 import com.example.viewmodel.JarvisViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun PrivacyCenterScreen(
@@ -58,6 +62,10 @@ fun PrivacyCenterScreen(
 ) {
     val t by viewModel.telemetry.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val isWakeRunning by viewModel.isWakeServiceRunning.collectAsStateWithLifecycle()
+    val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
+    val videoState by viewModel.videoPlaybackState.collectAsStateWithLifecycle()
+    val auditEntries by viewModel.actionAuditLog.collectAsStateWithLifecycle()
     var confirmWipe by remember { mutableStateOf<String?>(null) }
 
     val permLauncher = rememberLauncherForActivityResult(
@@ -77,18 +85,56 @@ fun PrivacyCenterScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            HudSubScreenHeader("Privacy Center", "Zero-trust controls & permission transparency", onBack)
+            HudSubScreenHeader("Privacy Center", "Zero-trust controls, live service monitor & audit trail", onBack)
 
             @Composable
             fun SecurityAndSafeguards(modifier: Modifier = Modifier) {
                 Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Live Service Monitor + Emergency Stop
+                    HudGlassCard(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        borderColor = if (isWakeRunning || settings.floatingAvatarEnabled || audioState.isPlaying || videoState.isPlaying) JarvisAmber.copy(alpha = 0.7f) else JarvisEmerald.copy(alpha = 0.5f)
+                    ) {
+                        Text("LIVE SERVICE MONITOR", style = MaterialTheme.typography.labelLarge, color = JarvisArcWhite)
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            StatusPill(
+                                label = if (isWakeRunning) "WAKE ON" else "WAKE OFF",
+                                color = if (isWakeRunning) JarvisAmber else JarvisEmerald
+                            )
+                            StatusPill(
+                                label = if (settings.floatingAvatarEnabled) "AVATAR ON" else "AVATAR OFF",
+                                color = if (settings.floatingAvatarEnabled) JarvisCyan else JarvisTextMuted
+                            )
+                            StatusPill(
+                                label = if (audioState.isPlaying || videoState.isPlaying) "MEDIA ACTIVE" else "MEDIA IDLE",
+                                color = if (audioState.isPlaying || videoState.isPlaying) JarvisCyan else JarvisEmerald
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clickable { viewModel.stopAllBackgroundServices() }
+                                .testTag("emergency_stop_all_btn"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = JarvisCoral.copy(alpha = 0.2f),
+                            border = BorderStroke(1.dp, JarvisCoral)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("EMERGENCY STOP ALL SERVICES", style = MaterialTheme.typography.labelMedium, color = JarvisCoral)
+                            }
+                        }
+                    }
+
                     HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                         Text("SECURITY ARCHITECTURE", style = MaterialTheme.typography.labelLarge, color = JarvisEmerald)
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "• Gemini AI runs securely through Firebase AI Logic with App Check attestation — zero hardcoded API keys in this APK.\n" +
                                 "• Microphone access is active strictly during listening sessions or visible foreground standby.\n" +
-                                "• Long-term memories, notes, and logs are stored locally inside Room on your device.",
+                                "• Long-term memories, notes, clipboard history, and backups can be AES-256-GCM encrypted locally on device.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = JarvisTextSecondary
                         )
@@ -110,7 +156,11 @@ fun PrivacyCenterScreen(
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(
-                                modifier = Modifier.weight(1f).height(48.dp).clickable { confirmWipe = "MEMORIES" },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable { confirmWipe = "MEMORIES" }
+                                    .testTag("erase_memories_btn"),
                                 shape = RoundedCornerShape(10.dp),
                                 color = JarvisCoral.copy(alpha = 0.14f),
                                 border = BorderStroke(1.dp, JarvisCoral.copy(alpha = 0.6f))
@@ -120,7 +170,11 @@ fun PrivacyCenterScreen(
                                 }
                             }
                             Surface(
-                                modifier = Modifier.weight(1f).height(48.dp).clickable { confirmWipe = "HISTORY" },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable { confirmWipe = "HISTORY" }
+                                    .testTag("erase_chats_btn"),
                                 shape = RoundedCornerShape(10.dp),
                                 color = JarvisCoral.copy(alpha = 0.14f),
                                 border = BorderStroke(1.dp, JarvisCoral.copy(alpha = 0.6f))
@@ -136,6 +190,7 @@ fun PrivacyCenterScreen(
 
             @Composable
             fun PermissionsSection(modifier: Modifier = Modifier) {
+                val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
                 Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionHeaderText("Active Permissions", Modifier.padding(horizontal = 4.dp))
                     HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
@@ -167,6 +222,30 @@ fun PrivacyCenterScreen(
                         }
                         PermRow("Shizuku Bridge (Optional)", "Detected: ${if (t.isShizukuInstalled) "Installed" else "Not installed"}", t.isShizukuInstalled) {
                             viewModel.showBanner("Optional: install Shizuku for advanced ADB-level controls if desired.")
+                        }
+                    }
+
+                    SectionHeaderText("Security & Action Audit Timeline (${auditEntries.size})", Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+                    HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        if (auditEntries.isEmpty()) {
+                            Text("No high-level security or autonomous action events logged yet in this session.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextMuted)
+                        } else {
+                            auditEntries.take(12).forEach { entry ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${entry.agentCode} • ${fmt.format(Date(entry.timestampMs))}", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                                        Text(entry.summary, style = MaterialTheme.typography.bodySmall, color = JarvisTextPrimary)
+                                    }
+                                    StatusPill(
+                                        label = if (entry.verified) "OK" else "WARN",
+                                        color = if (entry.verified) JarvisEmerald else JarvisAmber
+                                    )
+                                }
+                            }
                         }
                     }
                 }

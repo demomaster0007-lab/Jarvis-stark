@@ -10,17 +10,27 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -65,6 +75,8 @@ fun UltronAvatarCanvas(
     eyeColorId: String = "CYAN",
     customAvatarUri: String = "",
     avatarScale: Float = 1f,
+    mouthOpenLevel: Float = 0f,
+    visemeShape: String = "REST",
     modifier: Modifier = Modifier
 ) {
     val motion = LocalUltronMotionConfig.current
@@ -162,7 +174,17 @@ fun UltronAvatarCanvas(
     val eyeGlow by animateColorAsState(eyeTargetColor, tween(260), label = "eyeGlow")
     val ringColor by animateColorAsState(ringTargetColor, tween(260), label = "ringColor")
     val clampedVoice = audioLevel.coerceIn(0f, 1f)
-    val eyeOpen = if (blinkClock > 0.95f && blinkClock < 0.99f) 0.18f else 1f
+    // Only open mouth when genuinely speaking; never leave permanently open or fake-looping while idle!
+    val targetMouthOpen = if (state == VoiceCoreState.SPEAKING) mouthOpenLevel.coerceIn(0f, 1f) else 0f
+    val smoothMouthOpen by animateFloatAsState(
+        targetValue = targetMouthOpen,
+        animationSpec = tween(durationMillis = if (targetMouthOpen > 0.05f) 70 else 110),
+        label = "mouthOpen"
+    )
+    val eyeOpen = if (blinkClock > 0.95f && blinkClock < 0.99f) 0.16f else 1f
+    val breatheScale = if (animateAvatar) 1f + (pulse - 1f) * 0.045f else 1f
+    val subtleYawX = if (animateAvatar && state != VoiceCoreState.IDLE) sin(orbitDeg * DEG_TO_RAD * 2f) * 3f else 0f
+    val subtlePitchY = if (animateAvatar) (pulse - 1f) * 5f + (if (state == VoiceCoreState.LISTENING) -2.5f else 0f) else 0f
     val eyeBrushCacheKey = remember(eyeGlow) {
         Triple(eyeGlow, Color.White, Color.Transparent)
     }
@@ -194,8 +216,37 @@ fun UltronAvatarCanvas(
     val previewPainter = if (LocalInspectionMode.current) painterResource(fallbackDrawable) else null
     val isCustom = avatarStyle.equals("CUSTOM", ignoreCase = true) && customAvatarUri.isNotBlank()
 
+    var userYawTarget by remember { mutableFloatStateOf(0f) }
+    var userPitchTarget by remember { mutableFloatStateOf(0f) }
+    val smoothYaw by animateFloatAsState(
+        targetValue = userYawTarget,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "avatarCameraYaw"
+    )
+    val smoothPitch by animateFloatAsState(
+        targetValue = userPitchTarget,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "avatarCameraPitch"
+    )
+
     Box(
-        modifier = modifier.scale(avatarScale.coerceIn(0.75f, 1.25f)),
+        modifier = modifier
+            .scale(avatarScale.coerceIn(0.75f, 1.25f))
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        userYawTarget = 0f
+                        userPitchTarget = 0f
+                    }
+                )
+            }
+            .pointerInput(Unit) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    userYawTarget = (userYawTarget + dragAmount.x * 0.08f).coerceIn(-14f, 14f)
+                    userPitchTarget = (userPitchTarget - dragAmount.y * 0.08f).coerceIn(-12f, 12f)
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         // Inner sculpted 3D humanoid bust clipped cleanly inside the holographic viewport
@@ -203,6 +254,15 @@ fun UltronAvatarCanvas(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(14.dp)
+                .graphicsLayer {
+                    cameraDistance = 12f * density
+                    rotationY = smoothYaw + (if (animateAvatar && state != VoiceCoreState.IDLE) sin(orbitDeg * DEG_TO_RAD * 2f) * 2.2f else 0f)
+                    rotationX = smoothPitch + (if (animateAvatar && state == VoiceCoreState.LISTENING) 2f else 0f)
+                    scaleX = breatheScale
+                    scaleY = breatheScale
+                    translationX = subtleYawX
+                    translationY = subtlePitchY
+                }
                 .clip(CircleShape)
                 .background(JarvisVoid),
             contentAlignment = Alignment.Center
@@ -283,6 +343,59 @@ fun UltronAvatarCanvas(
                         blendMode = BlendMode.Plus
                     )
                 }
+
+                // Real TTS-synchronized articulated vocal jaw / mouth aperture (closed when silent)
+                if (smoothMouthOpen > 0.03f) {
+                    val (mouthYFactor, mouthWidthFactor) = when (avatarStyle.uppercase()) {
+                        "AVATAR_FEMALE" -> 0.14f to 0.24f
+                        "AVATAR_MALE" -> 0.13f to 0.28f
+                        "AVATAR_ANDROID" -> 0.125f to 0.30f
+                        "AVATAR_HOLO" -> 0.13f to 0.28f
+                        else -> 0.115f to 0.32f
+                    }
+                    val shapeWidthMult = when (visemeShape) {
+                        "ROUND_O" -> 0.72f
+                        "WIDE_E" -> 1.18f
+                        "OPEN_A" -> 1.05f
+                        else -> 0.9f
+                    }
+                    val mW = r * mouthWidthFactor * shapeWidthMult
+                    val mH = (r * 0.135f * smoothMouthOpen).coerceAtLeast(2.dp.toPx())
+                    val mCenterY = c.y + r * mouthYFactor + mH * 0.18f
+                    val mTopLeft = Offset(c.x - mW / 2f, mCenterY - mH / 2f)
+
+                    // Dark jaw recess for realistic depth
+                    drawRoundRect(
+                        color = Color(0xFF04090F).copy(alpha = 0.82f),
+                        topLeft = mTopLeft,
+                        size = Size(mW, mH),
+                        cornerRadius = CornerRadius(mH * 0.45f, mH * 0.45f)
+                    )
+                    // Illuminated vocal-synthesizer matrix bars synced to jaw aperture
+                    val barCount = 5
+                    val barGap = mW / (barCount + 1)
+                    for (bIdx in 1..barCount) {
+                        val bx = mTopLeft.x + barGap * bIdx
+                        val weight = 1f - kotlin.math.abs(bIdx - 3) * 0.22f
+                        val barHalf = (mH * 0.36f * weight).coerceAtLeast(1.dp.toPx())
+                        drawLine(
+                            color = eyeGlow.copy(alpha = (0.72f + smoothMouthOpen * 0.28f).coerceAtMost(1f)),
+                            start = Offset(bx, mCenterY - barHalf),
+                            end = Offset(bx, mCenterY + barHalf),
+                            strokeWidth = 1.8.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            blendMode = BlendMode.Plus
+                        )
+                    }
+                    // Subtle metallic lower-lip rim light
+                    drawRoundRect(
+                        color = eyeGlow.copy(alpha = 0.55f * smoothMouthOpen),
+                        topLeft = mTopLeft,
+                        size = Size(mW, mH),
+                        cornerRadius = CornerRadius(mH * 0.45f, mH * 0.45f),
+                        style = Stroke(width = 1.2.dp.toPx())
+                    )
+                }
             }
 
             // Rotating radial scanner sweep wedge
@@ -311,6 +424,25 @@ fun UltronAvatarCanvas(
                 center = c,
                 style = Stroke(width = 5.dp.toPx())
             )
+            // Dynamic metallic specular sheen & rim depth tracking 3D camera yaw
+            if (visualEffects != "MINIMAL") {
+                val specCenterX = c.x + (smoothYaw / 14f) * r * 0.36f
+                val specCenterY = c.y - r * 0.22f - (smoothPitch / 12f) * r * 0.20f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.14f),
+                            ringColor.copy(alpha = 0.06f),
+                            Color.Transparent
+                        ),
+                        center = Offset(specCenterX, specCenterY),
+                        radius = r * 0.68f
+                    ),
+                    radius = r * 0.81f,
+                    center = c,
+                    blendMode = BlendMode.Plus
+                )
+            }
             drawCircle(
                 color = ringColor.copy(alpha = 0.75f),
                 radius = r * 0.82f,

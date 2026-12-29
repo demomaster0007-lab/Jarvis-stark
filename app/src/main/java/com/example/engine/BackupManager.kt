@@ -1,13 +1,21 @@
 package com.example.engine
 
+import android.util.Base64
 import com.example.data.local.AutomationEntity
 import com.example.data.local.CustomCommandEntity
 import com.example.data.local.JarvisDatabase
 import com.example.data.local.JarvisPreferences
 import com.example.data.local.MemoryEntity
 import com.example.data.local.NoteEntity
+import com.example.data.local.TaskLogEntity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 
 data class BackupRestoreSummary(
     val memoriesCount: Int,
@@ -26,7 +34,7 @@ object BackupManager {
         val customCommands = db.customCommandDao().getAllSnapshot()
 
         return JSONObject().apply {
-            put("schemaVersion", 2)
+            put("schemaVersion", 3)
             put("exportedAt", System.currentTimeMillis())
             put("settings", JSONObject().apply {
                 put("aiLanguage", settings.aiLanguage)
@@ -39,9 +47,29 @@ object BackupManager {
                 put("preferredModel", settings.preferredModel)
                 put("preferredAddressTitle", settings.preferredAddressTitle)
                 put("avatarStyle", settings.avatarStyle)
+                put("avatarEyeColor", settings.avatarEyeColor)
+                put("avatarScale", settings.avatarScale.toDouble())
                 put("hudTheme", settings.hudTheme)
                 put("cinematicStartup", settings.cinematicStartup)
                 put("proactiveEnabled", settings.proactiveEnabled)
+                put("visualEffects", settings.visualEffects)
+                put("animationIntensity", settings.animationIntensity)
+                put("reducedMotion", settings.reducedMotion)
+                put("highContrastMode", settings.highContrastMode)
+                put("uiScale", settings.uiScale.toDouble())
+                put("autoSnapEnabled", settings.autoSnapEnabled)
+                put("backgroundPlaybackOnMinimize", settings.backgroundPlaybackOnMinimize)
+                put("keepAudioOnClose", settings.keepAudioOnClose)
+                put("soundEffectsEnabled", settings.soundEffectsEnabled)
+                put("floatingAvatarEnabled", settings.floatingAvatarEnabled)
+                put("arcReactorConfigJson", settings.arcReactorConfigJson)
+                put("arcReactorPresetsJson", settings.arcReactorPresetsJson)
+                put("activeThemeJson", settings.activeThemeJson)
+                put("customThemesJson", settings.customThemesJson)
+                put("favoriteThemeIds", JSONArray(settings.favoriteThemeIds.toList()))
+                put("recentThemeIds", settings.recentThemeIds)
+                put("themeSyncAvatar", settings.themeSyncAvatar)
+                put("themeSyncReactor", settings.themeSyncReactor)
             })
             put("memories", JSONArray().apply {
                 memories.forEach { m ->
@@ -97,6 +125,14 @@ object BackupManager {
         val root = JSONObject(rawJson)
 
         root.optJSONObject("settings")?.let { s ->
+            val importedFavorites = s.optJSONArray("favoriteThemeIds")?.let { arr ->
+                buildSet {
+                    for (i in 0 until arr.length()) {
+                        val id = arr.optString(i).trim()
+                        if (id.isNotEmpty()) add(id)
+                    }
+                }
+            }
             prefs.update { cur ->
                 cur.copy(
                     aiLanguage = s.optString("aiLanguage", cur.aiLanguage),
@@ -109,9 +145,29 @@ object BackupManager {
                     preferredModel = s.optString("preferredModel", cur.preferredModel),
                     preferredAddressTitle = s.optString("preferredAddressTitle", cur.preferredAddressTitle),
                     avatarStyle = s.optString("avatarStyle", cur.avatarStyle),
+                    avatarEyeColor = s.optString("avatarEyeColor", cur.avatarEyeColor),
+                    avatarScale = s.optDouble("avatarScale", cur.avatarScale.toDouble()).toFloat(),
                     hudTheme = s.optString("hudTheme", cur.hudTheme),
                     cinematicStartup = s.optBoolean("cinematicStartup", cur.cinematicStartup),
-                    proactiveEnabled = s.optBoolean("proactiveEnabled", cur.proactiveEnabled)
+                    proactiveEnabled = s.optBoolean("proactiveEnabled", cur.proactiveEnabled),
+                    visualEffects = s.optString("visualEffects", cur.visualEffects),
+                    animationIntensity = s.optString("animationIntensity", cur.animationIntensity),
+                    reducedMotion = s.optBoolean("reducedMotion", cur.reducedMotion),
+                    highContrastMode = s.optBoolean("highContrastMode", cur.highContrastMode),
+                    uiScale = s.optDouble("uiScale", cur.uiScale.toDouble()).toFloat(),
+                    autoSnapEnabled = s.optBoolean("autoSnapEnabled", cur.autoSnapEnabled),
+                    backgroundPlaybackOnMinimize = s.optBoolean("backgroundPlaybackOnMinimize", cur.backgroundPlaybackOnMinimize),
+                    keepAudioOnClose = s.optBoolean("keepAudioOnClose", cur.keepAudioOnClose),
+                    soundEffectsEnabled = s.optBoolean("soundEffectsEnabled", cur.soundEffectsEnabled),
+                    floatingAvatarEnabled = s.optBoolean("floatingAvatarEnabled", cur.floatingAvatarEnabled),
+                    arcReactorConfigJson = if (s.has("arcReactorConfigJson")) s.optString("arcReactorConfigJson", cur.arcReactorConfigJson) else cur.arcReactorConfigJson,
+                    arcReactorPresetsJson = if (s.has("arcReactorPresetsJson")) s.optString("arcReactorPresetsJson", cur.arcReactorPresetsJson) else cur.arcReactorPresetsJson,
+                    activeThemeJson = if (s.has("activeThemeJson")) s.optString("activeThemeJson", cur.activeThemeJson) else cur.activeThemeJson,
+                    customThemesJson = if (s.has("customThemesJson")) s.optString("customThemesJson", cur.customThemesJson) else cur.customThemesJson,
+                    favoriteThemeIds = importedFavorites ?: cur.favoriteThemeIds,
+                    recentThemeIds = if (s.has("recentThemeIds")) s.optString("recentThemeIds", cur.recentThemeIds) else cur.recentThemeIds,
+                    themeSyncAvatar = s.optBoolean("themeSyncAvatar", cur.themeSyncAvatar),
+                    themeSyncReactor = s.optBoolean("themeSyncReactor", cur.themeSyncReactor)
                 )
             }
         }
@@ -203,5 +259,80 @@ object BackupManager {
             automationsCount = autoAdded,
             commandsCount = cmdAdded
         )
+    }
+
+    fun encryptBackupJson(plainJson: String, passphrase: String): String {
+        require(passphrase.length >= 4) { "Passphrase must be at least 4 characters." }
+        val rng = SecureRandom()
+        val salt = ByteArray(16).also { rng.nextBytes(it) }
+        val iv = ByteArray(12).also { rng.nextBytes(it) }
+        val keySpec = PBEKeySpec(passphrase.toCharArray(), salt, 65_536, 256)
+        val secretBytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(keySpec).encoded
+        val aesKey = SecretKeySpec(secretBytes, "AES")
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, aesKey, GCMParameterSpec(128, iv))
+        val cipherBytes = cipher.doFinal(plainJson.toByteArray(Charsets.UTF_8))
+
+        return JSONObject().apply {
+            put("ultronEncryptedBackup", true)
+            put("version", 1)
+            put("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
+            put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
+            put("ciphertext", Base64.encodeToString(cipherBytes, Base64.NO_WRAP))
+        }.toString(2)
+    }
+
+    fun isEncryptedBackup(rawPayload: String): Boolean {
+        return runCatching { JSONObject(rawPayload).optBoolean("ultronEncryptedBackup", false) }.getOrDefault(false)
+    }
+
+    fun decryptBackupJson(encryptedPayload: String, passphrase: String): Result<String> = runCatching {
+        require(passphrase.isNotBlank()) { "Passphrase required for encrypted backup." }
+        val root = JSONObject(encryptedPayload)
+        require(root.optBoolean("ultronEncryptedBackup", false)) { "Not an encrypted ULTRON backup." }
+        val salt = Base64.decode(root.getString("salt"), Base64.NO_WRAP)
+        val iv = Base64.decode(root.getString("iv"), Base64.NO_WRAP)
+        val cipherBytes = Base64.decode(root.getString("ciphertext"), Base64.NO_WRAP)
+        val keySpec = PBEKeySpec(passphrase.toCharArray(), salt, 65_536, 256)
+        val secretBytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(keySpec).encoded
+        val aesKey = SecretKeySpec(secretBytes, "AES")
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, aesKey, GCMParameterSpec(128, iv))
+        String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
+    }
+
+    fun exportNotesToCsv(notes: List<NoteEntity>): String {
+        val sb = StringBuilder("id,kind,title,details,priority,completed,createdAt\n")
+        notes.forEach { n ->
+            sb.append(n.id).append(',')
+                .append(csvEscape(n.kind)).append(',')
+                .append(csvEscape(n.title)).append(',')
+                .append(csvEscape(n.details)).append(',')
+                .append(n.priority).append(',')
+                .append(n.isCompleted).append(',')
+                .append(n.createdAt).append('\n')
+        }
+        return sb.toString()
+    }
+
+    fun exportTaskLogsToCsv(logs: List<TaskLogEntity>): String {
+        val sb = StringBuilder("id,planId,stepOrder,agentName,title,actionType,status,resultMessage,timestamp\n")
+        logs.forEach { t ->
+            sb.append(t.id).append(',')
+                .append(csvEscape(t.planId)).append(',')
+                .append(t.stepOrder).append(',')
+                .append(csvEscape(t.agentName)).append(',')
+                .append(csvEscape(t.title)).append(',')
+                .append(csvEscape(t.actionType)).append(',')
+                .append(csvEscape(t.status)).append(',')
+                .append(csvEscape(t.resultMessage)).append(',')
+                .append(t.timestamp).append('\n')
+        }
+        return sb.toString()
+    }
+
+    private fun csvEscape(raw: String): String {
+        val escaped = raw.replace("\"", "\"\"")
+        return "\"$escaped\""
     }
 }

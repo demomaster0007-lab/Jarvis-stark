@@ -14,12 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -37,6 +36,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,8 +52,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.MemoryEntity
 import com.example.ui.components.HudGlassCard
 import com.example.ui.components.HudSubScreenHeader
+import com.example.ui.theme.JarvisAmber
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisBorderBright
 import com.example.ui.theme.JarvisBorderSubtle
@@ -79,10 +82,13 @@ fun MemoryCenterScreen(
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val activeConvId by viewModel.activeConversationId.collectAsStateWithLifecycle()
+    val learningEnabled by viewModel.learningEnabled.collectAsStateWithLifecycle()
+    val learnedCorrections by viewModel.learnedCorrections.collectAsStateWithLifecycle()
 
     var tabIndex by remember { mutableIntStateOf(0) }
     var search by remember { mutableStateOf("") }
     var showAddMemory by remember { mutableStateOf(false) }
+    var editingMemory by remember { mutableStateOf<MemoryEntity?>(null) }
     var showAddNote by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
@@ -96,7 +102,7 @@ fun MemoryCenterScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             HudSubScreenHeader(
                 title = "Memory Center",
-                subtitle = "Room local encrypted-ready persistence",
+                subtitle = "Room local persistence, editing & permitted learning",
                 onBack = onBack,
                 trailing = {
                     IconButton(
@@ -124,7 +130,8 @@ fun MemoryCenterScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .clickable { tabIndex = idx },
+                            .clickable { tabIndex = idx }
+                            .testTag("memory_tab_$idx"),
                         shape = RoundedCornerShape(10.dp),
                         color = if (tabIndex == idx) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
                         border = BorderStroke(1.dp, if (tabIndex == idx) JarvisBorderBright else JarvisBorderSubtle)
@@ -140,13 +147,59 @@ fun MemoryCenterScreen(
 
             when (tabIndex) {
                 0 -> {
+                    // Explicit Learning Toggle & Learned Corrections card
+                    HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("EXPLICIT FEEDBACK LEARNING", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                                Text(
+                                    "Store permitted corrections (e.g. preferred tone or phrasing) locally.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = JarvisTextMuted
+                                )
+                            }
+                            Switch(
+                                checked = learningEnabled,
+                                onCheckedChange = { viewModel.setLearningEnabled(it) },
+                                modifier = Modifier.testTag("memory_learning_switch"),
+                                colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisEmerald)
+                            )
+                        }
+                        if (learnedCorrections.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Learned cues (${learnedCorrections.size}): ${learnedCorrections.take(3).joinToString(" • ")}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = JarvisEmerald,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = { viewModel.clearLearnedCorrections() },
+                                    modifier = Modifier.testTag("clear_learned_cues_btn")
+                                ) {
+                                    Text("CLEAR", color = JarvisAmber)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
                     OutlinedTextField(
                         value = search,
                         onValueChange = { search = it },
                         leadingIcon = { Icon(Icons.Default.Search, null, tint = JarvisCyan) },
                         placeholder = { Text("Search memories...", color = JarvisTextMuted) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("memory_search_input"),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = JarvisCyan,
                             unfocusedBorderColor = JarvisBorderSubtle,
@@ -181,7 +234,16 @@ fun MemoryCenterScreen(
                                             Spacer(Modifier.height(2.dp))
                                             Text(mem.value, style = MaterialTheme.typography.bodyLarge, color = JarvisArcWhite)
                                         }
-                                        IconButton(onClick = { viewModel.deleteMemory(mem) }) {
+                                        IconButton(
+                                            onClick = { editingMemory = mem },
+                                            modifier = Modifier.testTag("edit_memory_${mem.id}")
+                                        ) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Edit memory", tint = JarvisIce)
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.deleteMemory(mem) },
+                                            modifier = Modifier.testTag("delete_memory_${mem.id}")
+                                        ) {
                                             Icon(Icons.Default.Delete, contentDescription = "Delete memory", tint = JarvisCoral)
                                         }
                                     }
@@ -337,6 +399,42 @@ fun MemoryCenterScreen(
                 }) { Text("SAVE", color = JarvisCyan) }
             },
             dismissButton = { TextButton(onClick = { showAddMemory = false }) { Text("CANCEL") } }
+        )
+    }
+
+    editingMemory?.let { mem ->
+        var cat by remember(mem.id) { mutableStateOf(mem.category) }
+        var key by remember(mem.id) { mutableStateOf(mem.keyLabel) }
+        var value by remember(mem.id) { mutableStateOf(mem.value) }
+        AlertDialog(
+            onDismissRequest = { editingMemory = null },
+            title = { Text("Edit Long-Term Memory") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(value = cat, onValueChange = { cat = it }, label = { Text("Category") }, singleLine = true)
+                    OutlinedTextField(value = key, onValueChange = { key = it }, label = { Text("Key") }, singleLine = true)
+                    OutlinedTextField(value = value, onValueChange = { value = it }, label = { Text("Value") })
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.updateMemory(
+                            mem.copy(
+                                category = cat.trim().ifBlank { mem.category },
+                                keyLabel = key.trim().ifBlank { mem.keyLabel },
+                                value = value.trim()
+                            )
+                        )
+                        editingMemory = null
+                    },
+                    modifier = Modifier.testTag("confirm_edit_memory_btn")
+                ) { Text("UPDATE", color = JarvisCyan) }
+            },
+            dismissButton = { TextButton(onClick = { editingMemory = null }) { Text("CANCEL") } }
         )
     }
 

@@ -100,11 +100,14 @@ import com.example.R
 import com.example.engine.DeviceTelemetry
 import com.example.engine.VoiceCoreState
 import com.example.engine.WeatherReport
+import com.example.engine.ArcReactorConfig
+import com.example.engine.ArcReactorPowerState
 import com.example.ui.components.ArcCoreCanvas
 import com.example.ui.components.FloatingHudPanelOverlay
 import com.example.ui.components.HolographicPedestalCanvas
 import com.example.ui.components.HudGlassCard
 import com.example.ui.components.LiveWaveformCanvas
+import com.example.ui.components.UltronArcReactorCanvas
 import com.example.ui.components.UltronAvatarCanvas
 import com.example.ui.components.UltronFullLogo
 import com.example.ui.components.UltronHexEmblemCanvas
@@ -139,8 +142,13 @@ fun MainCoreScreen(
 ) {
     val coreState by viewModel.coreState.collectAsStateWithLifecycle()
     val rms by viewModel.rmsLevel.collectAsStateWithLifecycle()
+    val mouthOpenLevel by viewModel.mouthOpenLevel.collectAsStateWithLifecycle()
+    val visemeShape by viewModel.visemeShape.collectAsStateWithLifecycle()
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val reactorConfig = remember(settings.arcReactorConfigJson) {
+        ArcReactorConfig.deserialize(settings.arcReactorConfigJson)
+    }
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val notificationsLog by viewModel.notificationsLog.collectAsStateWithLifecycle()
     val streamingReply by viewModel.streamingReply.collectAsStateWithLifecycle()
@@ -163,6 +171,15 @@ fun MainCoreScreen(
     val audioPlayback by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
     val videoPlayback by viewModel.videoPlaybackState.collectAsStateWithLifecycle()
     val openWindowsMap by viewModel.floatingWindows.collectAsStateWithLifecycle()
+    val reactorPowerState = remember(coreState, isThinking, telemetry.isOnline, aiError, voiceError) {
+        ArcReactorPowerState.fromRuntime(
+            voiceState = coreState,
+            isThinking = isThinking,
+            isExecuting = false,
+            isOnline = telemetry.isOnline,
+            hasError = aiError != null || voiceError != null
+        )
+    }
 
     val activityMode = remember(audioPlayback.isPlaying, videoPlayback.isPlaying, openWindowsMap) {
         com.example.engine.UltronActivityModeResolver.resolve(
@@ -356,9 +373,14 @@ fun MainCoreScreen(
                                         avatarScale = settings.avatarScale,
                                         coreState = coreState,
                                         effectiveLevel = effectiveLevel,
+                                        mouthOpenLevel = mouthOpenLevel,
+                                        visemeShape = visemeShape,
                                         visualEffects = settings.visualEffects,
                                         avatarSize = avatarSize,
-                                        onTapAvatar = triggerMic
+                                        reactorConfig = reactorConfig,
+                                        reactorPowerState = reactorPowerState,
+                                        onTapAvatar = triggerMic,
+                                        onTapReactor = { onNavigate("settings") }
                                     )
 
                                     Text(
@@ -507,9 +529,14 @@ fun MainCoreScreen(
                             avatarScale = settings.avatarScale,
                             coreState = coreState,
                             effectiveLevel = effectiveLevel,
+                            mouthOpenLevel = mouthOpenLevel,
+                            visemeShape = visemeShape,
                             visualEffects = settings.visualEffects,
                             avatarSize = 196.dp,
-                            onTapAvatar = triggerMic
+                            reactorConfig = reactorConfig,
+                            reactorPowerState = reactorPowerState,
+                            onTapAvatar = triggerMic,
+                            onTapReactor = { onNavigate("settings") }
                         )
                         Text(
                             text = "ULTRON",
@@ -793,35 +820,62 @@ private fun CentralAvatarViewport(
     avatarScale: Float,
     coreState: VoiceCoreState,
     effectiveLevel: Float,
+    mouthOpenLevel: Float,
+    visemeShape: String,
     visualEffects: String,
     avatarSize: Dp,
-    onTapAvatar: () -> Unit
+    reactorConfig: ArcReactorConfig,
+    reactorPowerState: ArcReactorPowerState,
+    onTapAvatar: () -> Unit,
+    onTapReactor: () -> Unit
 ) {
-    val coreMod = Modifier
-        .size(avatarSize)
-        .clickable(onClick = onTapAvatar)
-        .testTag("ai_core_orb")
-
-    if (avatarStyle == "CORE") {
-        ArcCoreCanvas(
-            state = coreState,
-            audioLevel = effectiveLevel,
-            visualEffects = visualEffects,
-            modifier = coreMod
-        )
+    // Always keep the 3D Avatar visibly rendered as the primary hero figure —
+    // even if legacy avatarStyle == "CORE", fall back to AVATAR_ULTRON_3D and show
+    // the customizable Arc Reactor right beside/below as a distinct energy element.
+    val visibleAvatarStyle = if (avatarStyle.equals("CORE", ignoreCase = true) || avatarStyle.isBlank()) {
+        "AVATAR_ULTRON_3D"
     } else {
+        avatarStyle
+    }
+    Box(
+        modifier = Modifier
+            .size(avatarSize)
+            .testTag("ai_avatar_stage"),
+        contentAlignment = Alignment.Center
+    ) {
         UltronAvatarCanvas(
             state = coreState,
             audioLevel = effectiveLevel,
-            feminineProfile = avatarStyle == "AVATAR_FEMALE",
+            feminineProfile = visibleAvatarStyle == "AVATAR_FEMALE",
             accentPrimary = MaterialTheme.colorScheme.primary,
             visualEffects = visualEffects,
-            avatarStyle = avatarStyle,
+            avatarStyle = visibleAvatarStyle,
             eyeColorId = eyeColorId,
             customAvatarUri = customAvatarUri,
             avatarScale = avatarScale,
-            modifier = coreMod
+            mouthOpenLevel = mouthOpenLevel,
+            visemeShape = visemeShape,
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(onClick = onTapAvatar)
+                .testTag("ai_core_orb")
         )
+        // Distinct live Arc Reactor docked at the chest/pedestal rim (never covers face/eyes)
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .size((avatarSize * 0.34f).coerceIn(48.dp, 68.dp))
+                .clickable(onClick = onTapReactor)
+                .testTag("dashboard_arc_reactor_badge"),
+            contentAlignment = Alignment.Center
+        ) {
+            UltronArcReactorCanvas(
+                config = reactorConfig,
+                powerState = reactorPowerState,
+                audioLevel = effectiveLevel,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 

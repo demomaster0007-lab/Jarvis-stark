@@ -8,8 +8,10 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.ImagePart
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
@@ -359,6 +361,129 @@ class JarvisAiEngine {
         }
     }
 
+    suspend fun compareImagesStream(
+        preferredModel: String,
+        bitmapA: Bitmap,
+        bitmapB: Bitmap,
+        prompt: String,
+        aiLanguage: String,
+        onPartialText: (String) -> Unit
+    ): String {
+        val started = System.currentTimeMillis()
+        val sys = content {
+            text(
+                "You are ULTRON Visual Intelligence (${UltronAgentRole.VISION.displayName}). Compare the two provided images/screenshots carefully with zero emojis. " +
+                    "Highlight differences, UI changes, numeric or text discrepancies, and concrete takeaways. " +
+                    if (aiLanguage != "auto") "Respond in language code: $aiLanguage." else "Match the user's question language."
+            )
+        }
+        val requestContent = content {
+            image(bitmapA)
+            image(bitmapB)
+            text(prompt.ifBlank { "Compare Image A and Image B clearly: list visual, text, and layout differences." })
+        }
+        var promptTok = 0
+        var outputTok = 0
+        var usedModelName = resolveModelName(preferredModel)
+        return try {
+            val res = runWithFallback(preferredModel, sys) { model, used ->
+                usedModelName = used
+                val buffer = StringBuilder()
+                model.generateContentStream(requestContent).collect { chunk ->
+                    chunk.usageMetadata?.let { meta ->
+                        promptTok = maxOf(promptTok, meta.promptTokenCount ?: 0)
+                        outputTok = maxOf(outputTok, meta.candidatesTokenCount ?: 0)
+                    }
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                        onPartialText(buffer.toString())
+                    }
+                }
+                buffer.toString().trim()
+            }
+            MultiAgentOrchestrator.recordRequest(
+                usedModelName,
+                UltronAgentRole.VISION,
+                (System.currentTimeMillis() - started).coerceAtLeast(1L),
+                promptTok,
+                outputTok
+            )
+            res
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            MultiAgentOrchestrator.recordRequest(
+                usedModelName,
+                UltronAgentRole.VISION,
+                (System.currentTimeMillis() - started).coerceAtLeast(1L),
+                failed = true
+            )
+            throw e
+        }
+    }
+
+    suspend fun generateImageWithGemini(
+        prompt: String,
+        inputBitmap: Bitmap? = null,
+        useStudioQuality: Boolean = false
+    ): Result<Bitmap> {
+        val started = System.currentTimeMillis()
+        val modelName = if (useStudioQuality) MODEL_IMAGE_PRO else MODEL_IMAGE_FAST
+        return try {
+            val config = generationConfig {
+                responseModalities = listOf(ResponseModality.IMAGE)
+            }
+            val model = Firebase.ai.generativeModel(
+                modelName = modelName,
+                generationConfig = config
+            )
+            val bitmap = withTimeout(60_000L) {
+                val response = if (inputBitmap != null) {
+                    model.generateContent(
+                        content {
+                            image(inputBitmap)
+                            text(prompt)
+                        }
+                    )
+                } else {
+                    model.generateContent(prompt)
+                }
+                response.candidates.firstOrNull()
+                    ?.content?.parts?.filterIsInstance<ImagePart>()
+                    ?.firstOrNull()
+                    ?.image
+            }
+            MultiAgentOrchestrator.recordRequest(
+                modelName,
+                UltronAgentRole.VISION,
+                (System.currentTimeMillis() - started).coerceAtLeast(1L),
+                failed = bitmap == null
+            )
+            if (bitmap != null) Result.success(bitmap)
+            else Result.failure(IllegalStateException("No image was returned by $modelName."))
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            MultiAgentOrchestrator.recordRequest(
+                modelName,
+                UltronAgentRole.VISION,
+                (System.currentTimeMillis() - started).coerceAtLeast(1L),
+                failed = true
+            )
+            Result.failure(IllegalStateException("Image generation timed out after 60 seconds."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            MultiAgentOrchestrator.recordRequest(
+                modelName,
+                UltronAgentRole.VISION,
+                (System.currentTimeMillis() - started).coerceAtLeast(1L),
+                failed = true
+            )
+            Result.failure(e)
+        }
+    }
+
     suspend fun generateQuickUtility(
         preferredModel: String,
         instruction: String,
@@ -450,6 +575,8 @@ class JarvisAiEngine {
         const val MODEL_HYDROGEN = "gemini-4-hydrogen"
         const val MODEL_FLASH_LITE = "gemini-3.5-flash-lite"
         const val MODEL_FLASH_38 = "gemini-3.8-flash"
+        const val MODEL_IMAGE_FAST = "gemini-nano-banana-2.1"
+        const val MODEL_IMAGE_PRO = "gemini-3-pro-image"
 
         private val ACTION_REGEX = Regex("\\[\\[ACTION:([A-Z_]+)\\|([^]]+)]]")
         private val ACTION_STRIP_REGEX = Regex("\\[\\[ACTION:[^]]+]]")

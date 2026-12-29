@@ -1,6 +1,9 @@
 package com.example.engine
 
 import com.example.data.local.MediaTrackEntity
+import com.example.data.local.MessageEntity
+import com.example.data.local.NoteEntity
+import com.example.data.local.NotificationLogEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -20,6 +23,11 @@ enum class SearchIntentType(val label: String) {
     FILE("Phone Files"),
     APP("Apps"),
     KNOWLEDGE("Knowledge")
+}
+
+enum class ResultSortMode(val label: String) {
+    RELEVANCE("Relevance"),
+    NEWEST("Newest First")
 }
 
 data class WebSearchHit(
@@ -47,6 +55,10 @@ data class UniversalSearchBundle(
     val imageHits: List<ImageSearchHit> = emptyList(),
     val fileHits: List<ManagedFileItem> = emptyList(),
     val appHits: List<InstalledAppInfo> = emptyList(),
+    val noteHits: List<NoteEntity> = emptyList(),
+    val notificationHits: List<NotificationLogEntity> = emptyList(),
+    val messageHits: List<MessageEntity> = emptyList(),
+    val sortMode: ResultSortMode = ResultSortMode.RELEVANCE,
     val aiVoiceSummary: String = ""
 )
 
@@ -64,7 +76,11 @@ class UniversalSearchEngine(
         forcedIntent: SearchIntentType? = null,
         localFiles: List<ManagedFileItem> = emptyList(),
         localMedia: List<MediaTrackEntity> = emptyList(),
-        installedApps: List<InstalledAppInfo> = emptyList()
+        installedApps: List<InstalledAppInfo> = emptyList(),
+        localNotes: List<NoteEntity> = emptyList(),
+        localNotifications: List<NotificationLogEntity> = emptyList(),
+        localMessages: List<MessageEntity> = emptyList(),
+        sortMode: ResultSortMode = ResultSortMode.RELEVANCE
     ): UniversalSearchBundle = withContext(Dispatchers.IO) {
         val intent = forcedIntent ?: classifyIntent(rawQuery)
         val clean = extractCleanTopic(rawQuery)
@@ -109,6 +125,21 @@ class UniversalSearchEngine(
                 installedApps.filter { it.label.contains(clean, true) || it.packageName.contains(clean, true) }.take(8)
             } else emptyList()
 
+            val noteMatches = localNotes.filter {
+                it.title.contains(clean, true) || it.details.contains(clean, true)
+            }.let { list ->
+                if (sortMode == ResultSortMode.NEWEST) list.sortedByDescending { it.createdAt }
+                else list.sortedByDescending { it.title.contains(clean, true) }
+            }.take(10)
+
+            val notifMatches = localNotifications.filter {
+                it.appLabel.contains(clean, true) || it.sender.contains(clean, true) || it.message.contains(clean, true)
+            }.sortedByDescending { it.receivedAt }.take(10)
+
+            val messageMatches = localMessages.filter {
+                it.content.contains(clean, true)
+            }.sortedByDescending { it.timestamp }.take(10)
+
             val webHits = webDef.await()
             val wiki = wikiDef.await()
             val vids = vidDef.await()
@@ -118,7 +149,7 @@ class UniversalSearchEngine(
             val fallbackSummary = when (intent) {
                 SearchIntentType.KNOWLEDGE, SearchIntentType.WEB ->
                     wiki?.summary ?: webHits.firstOrNull()?.snippet?.ifBlank { webHits.firstOrNull()?.title }
-                    ?: "Found ${webHits.size} web results, ${vids.size} videos, and ${fileMatches.size} local files for $clean."
+                    ?: "Found ${webHits.size} web results, ${vids.size} videos, ${fileMatches.size} local files, and ${noteMatches.size} notes for $clean."
                 SearchIntentType.VIDEO ->
                     vids.firstOrNull()?.let { "Found ${vids.size} videos for $clean. Top result: ${it.title}." }
                         ?: "No playable videos returned for $clean."
@@ -146,6 +177,10 @@ class UniversalSearchEngine(
                 imageHits = imgs,
                 fileHits = fileMatches,
                 appHits = appMatches,
+                noteHits = noteMatches,
+                notificationHits = notifMatches,
+                messageHits = messageMatches,
+                sortMode = sortMode,
                 aiVoiceSummary = fallbackSummary
             )
         }
@@ -235,7 +270,7 @@ class UniversalSearchEngine(
                 .replace(Regex("^(?:ultron|jarvis)[,\\s]+", RegexOption.IGNORE_CASE), "")
                 .replace(
                     Regex(
-                        "^(?:please\\s+)?(?:search\\s+(?:the\\s+internet\\s+)?(?:for\\s+)?|find\\s+(?:information\\s+about\\s+|a\\s+video\\s+about\\s+|images\\s+of\\s+|a\\s+particular\\s+song\\s+|a\\s+file\\s+(?:on\\s+my\\s+phone\\s+)?(?:called\\s+|named\\s+)?)?|look\\s+up\\s+|google\\s+)",
+                        "^(?:please\\s+)?(?:search\\s+(?:the\\s+internet\\s+)?(?:for\\s+)?|find\\s+(?:information\\s+about\\s+|a\\s+video\\s+about\\s+|images\\s+of\\s+|a\\s+particular\\s+song\\s+|files?\\s+(?:on\\s+my\\s+phone\\s+)?(?:about\\s+|for\\s+|called\\s+|named\\s+)?|a\\s+file\\s+(?:on\\s+my\\s+phone\\s+)?(?:about\\s+|for\\s+|called\\s+|named\\s+)?)?|look\\s+up\\s+|google\\s+)",
                         RegexOption.IGNORE_CASE
                     ),
                     ""

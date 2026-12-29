@@ -12,8 +12,17 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.MainActivity
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
 @OptIn(UnstableApi::class)
 class UltronMediaPlaybackService : MediaSessionService() {
+
+    companion object {
+        private val _activeAudioSessionId = MutableStateFlow(0)
+        val activeAudioSessionId: StateFlow<Int> = _activeAudioSessionId.asStateFlow()
+    }
 
     private var mediaSession: MediaSession? = null
 
@@ -28,6 +37,19 @@ class UltronMediaPlaybackService : MediaSessionService() {
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+
+        _activeAudioSessionId.value = player.audioSessionId
+        player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                _activeAudioSessionId.value = audioSessionId
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (player.audioSessionId > 0) {
+                    _activeAudioSessionId.value = player.audioSessionId
+                }
+            }
+        })
 
         val sessionActivityIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -56,6 +78,7 @@ class UltronMediaPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        _activeAudioSessionId.value = 0
         mediaSession?.run {
             player.release()
             release()

@@ -221,4 +221,79 @@ object JarvisTools {
             else -> null
         }
     }
+
+    fun classifyNotification(
+        packageName: String,
+        title: String,
+        message: String,
+        priorityKeywordsCsv: String = "urgent,otp,delivery,meeting,call"
+    ): Pair<String, Int> {
+        val combined = "$title $message".lowercase()
+        val pkgLower = packageName.lowercase()
+        val customPriority = priorityKeywordsCsv.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        val category = when {
+            containsSensitiveOtp(combined) || "bank" in combined || "upi" in combined || "debited" in combined || "credited" in combined -> "OTP_FINANCE"
+            "call" in pkgLower || "dialer" in pkgLower || "missed call" in combined || "incoming call" in combined -> "CALL_ALERT"
+            "sale" in combined || "discount" in combined || "offer" in combined || "promo" in combined || "% off" in combined || "cashback" in combined -> "PROMO_SPAM"
+            "whatsapp" in pkgLower || "telegram" in pkgLower || "messaging" in pkgLower || "sms" in pkgLower || "gmail" in pkgLower || "slack" in pkgLower -> "MESSAGE"
+            else -> "GENERAL"
+        }
+        var score = when (category) {
+            "OTP_FINANCE", "CALL_ALERT" -> 3
+            "MESSAGE" -> 2
+            "PROMO_SPAM" -> 1
+            else -> 1
+        }
+        if (customPriority.any { it in combined }) {
+            score = maxOf(score, 3)
+        }
+        return category to score
+    }
+
+    fun matchesBlockedKeywords(text: String, blockedKeywordsCsv: String): Boolean {
+        val lower = text.lowercase()
+        return blockedKeywordsCsv.split(",")
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .any { it in lower }
+    }
+
+    fun isWithinQuietHours(
+        enabled: Boolean,
+        startHHmm: String,
+        endHHmm: String,
+        nowMinutesOfDay: Int
+    ): Boolean {
+        if (!enabled) return false
+        val start = parseHHmmToMinutes(startHHmm) ?: return false
+        val end = parseHHmmToMinutes(endHHmm) ?: return false
+        return if (start <= end) {
+            nowMinutesOfDay in start until end
+        } else {
+            nowMinutesOfDay >= start || nowMinutesOfDay < end
+        }
+    }
+
+    private fun parseHHmmToMinutes(hhmm: String): Int? {
+        val parts = hhmm.trim().split(":")
+        if (parts.size != 2) return null
+        val h = parts[0].toIntOrNull()?.takeIf { it in 0..23 } ?: return null
+        val m = parts[1].toIntOrNull()?.takeIf { it in 0..59 } ?: return null
+        return h * 60 + m
+    }
+
+    fun extractFirstUrl(text: String): String? {
+        return Regex("https?://[^\\s\"'<>]+", RegexOption.IGNORE_CASE).find(text)?.value
+    }
+
+    fun analyzeMessageRisk(text: String): String {
+        val risk = analyzeNotificationRisk("", text)
+        val hasShortUrl = Regex("(bit\\.ly|tinyurl\\.com|t\\.co|rb\\.gy)/", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        return when {
+            risk != null -> risk
+            hasShortUrl -> "CAUTION: Shortened link detected — verify destination domain before opening."
+            scamUrlRegex.containsMatchIn(text) -> "LINK PRESENT: Inspect domain spelling carefully before signing in."
+            else -> "NO OBVIOUS SCAM INDICATORS: Standard text patterns observed."
+        }
+    }
 }

@@ -56,7 +56,23 @@ data class JarvisSettings(
     val reducedMotion: Boolean = false,
     val highContrastMode: Boolean = false,
     val uiScale: Float = 1.0f,
-    val soundEffectsEnabled: Boolean = false
+    val soundEffectsEnabled: Boolean = false,
+    val arcReactorConfigJson: String = "",
+    val arcReactorPresetsJson: String = "",
+    val floatingAvatarEnabled: Boolean = false,
+    val activeThemeJson: String = "",
+    val customThemesJson: String = "",
+    val favoriteThemeIds: Set<String> = emptySet(),
+    val recentThemeIds: String = "",
+    val themeSyncAvatar: Boolean = true,
+    val themeSyncReactor: Boolean = true,
+    val workspaceNamesCsv: String = "Workspace 1,Workspace 2,Workspace 3",
+    val quietHoursEnabled: Boolean = false,
+    val quietHoursStart: String = "23:00",
+    val quietHoursEnd: String = "07:00",
+    val notificationBlockedKeywords: String = "",
+    val notificationPriorityKeywords: String = "urgent,otp,delivery,meeting,call",
+    val persistClipboardHistory: Boolean = true
 )
 
 class JarvisPreferences(private val context: Context) {
@@ -101,6 +117,22 @@ class JarvisPreferences(private val context: Context) {
         val HIGH_CONTRAST_MODE = booleanPreferencesKey("high_contrast_mode")
         val UI_SCALE = floatPreferencesKey("ui_scale")
         val SOUND_EFFECTS_ENABLED = booleanPreferencesKey("sound_effects_enabled")
+        val ARC_REACTOR_CONFIG = stringPreferencesKey("arc_reactor_config_json")
+        val ARC_REACTOR_PRESETS = stringPreferencesKey("arc_reactor_presets_json")
+        val FLOATING_AVATAR_ENABLED = booleanPreferencesKey("floating_avatar_enabled")
+        val ACTIVE_THEME_JSON = stringPreferencesKey("active_theme_json")
+        val CUSTOM_THEMES_JSON = stringPreferencesKey("custom_themes_json")
+        val FAVORITE_THEME_IDS = stringSetPreferencesKey("favorite_theme_ids")
+        val RECENT_THEME_IDS = stringPreferencesKey("recent_theme_ids")
+        val THEME_SYNC_AVATAR = booleanPreferencesKey("theme_sync_avatar")
+        val THEME_SYNC_REACTOR = booleanPreferencesKey("theme_sync_reactor")
+        val WORKSPACE_NAMES_CSV = stringPreferencesKey("workspace_names_csv")
+        val QUIET_HOURS_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
+        val QUIET_HOURS_START = stringPreferencesKey("quiet_hours_start")
+        val QUIET_HOURS_END = stringPreferencesKey("quiet_hours_end")
+        val NOTIF_BLOCKED_KEYWORDS = stringPreferencesKey("notif_blocked_keywords")
+        val NOTIF_PRIORITY_KEYWORDS = stringPreferencesKey("notif_priority_keywords")
+        val PERSIST_CLIPBOARD = booleanPreferencesKey("persist_clipboard_history")
     }
 
     private fun decode(p: Preferences): JarvisSettings = JarvisSettings(
@@ -143,7 +175,23 @@ class JarvisPreferences(private val context: Context) {
         reducedMotion = p[Keys.REDUCED_MOTION] ?: false,
         highContrastMode = p[Keys.HIGH_CONTRAST_MODE] ?: false,
         uiScale = p[Keys.UI_SCALE] ?: 1.0f,
-        soundEffectsEnabled = p[Keys.SOUND_EFFECTS_ENABLED] ?: false
+        soundEffectsEnabled = p[Keys.SOUND_EFFECTS_ENABLED] ?: false,
+        arcReactorConfigJson = p[Keys.ARC_REACTOR_CONFIG] ?: "",
+        arcReactorPresetsJson = p[Keys.ARC_REACTOR_PRESETS] ?: "",
+        floatingAvatarEnabled = p[Keys.FLOATING_AVATAR_ENABLED] ?: false,
+        activeThemeJson = p[Keys.ACTIVE_THEME_JSON] ?: "",
+        customThemesJson = p[Keys.CUSTOM_THEMES_JSON] ?: "",
+        favoriteThemeIds = p[Keys.FAVORITE_THEME_IDS] ?: emptySet(),
+        recentThemeIds = p[Keys.RECENT_THEME_IDS] ?: "",
+        themeSyncAvatar = p[Keys.THEME_SYNC_AVATAR] ?: true,
+        themeSyncReactor = p[Keys.THEME_SYNC_REACTOR] ?: true,
+        workspaceNamesCsv = p[Keys.WORKSPACE_NAMES_CSV] ?: "Workspace 1,Workspace 2,Workspace 3",
+        quietHoursEnabled = p[Keys.QUIET_HOURS_ENABLED] ?: false,
+        quietHoursStart = p[Keys.QUIET_HOURS_START] ?: "23:00",
+        quietHoursEnd = p[Keys.QUIET_HOURS_END] ?: "07:00",
+        notificationBlockedKeywords = p[Keys.NOTIF_BLOCKED_KEYWORDS] ?: "",
+        notificationPriorityKeywords = p[Keys.NOTIF_PRIORITY_KEYWORDS] ?: "urgent,otp,delivery,meeting,call",
+        persistClipboardHistory = p[Keys.PERSIST_CLIPBOARD] ?: true
     )
 
     val settingsFlow: Flow<JarvisSettings> = context.jarvisDataStore.data.map(::decode)
@@ -193,6 +241,22 @@ class JarvisPreferences(private val context: Context) {
             p[Keys.HIGH_CONTRAST_MODE] = next.highContrastMode
             p[Keys.UI_SCALE] = next.uiScale
             p[Keys.SOUND_EFFECTS_ENABLED] = next.soundEffectsEnabled
+            p[Keys.ARC_REACTOR_CONFIG] = next.arcReactorConfigJson
+            p[Keys.ARC_REACTOR_PRESETS] = next.arcReactorPresetsJson
+            p[Keys.FLOATING_AVATAR_ENABLED] = next.floatingAvatarEnabled
+            p[Keys.ACTIVE_THEME_JSON] = next.activeThemeJson
+            p[Keys.CUSTOM_THEMES_JSON] = next.customThemesJson
+            p[Keys.FAVORITE_THEME_IDS] = next.favoriteThemeIds
+            p[Keys.RECENT_THEME_IDS] = next.recentThemeIds
+            p[Keys.THEME_SYNC_AVATAR] = next.themeSyncAvatar
+            p[Keys.THEME_SYNC_REACTOR] = next.themeSyncReactor
+            p[Keys.WORKSPACE_NAMES_CSV] = next.workspaceNamesCsv
+            p[Keys.QUIET_HOURS_ENABLED] = next.quietHoursEnabled
+            p[Keys.QUIET_HOURS_START] = next.quietHoursStart
+            p[Keys.QUIET_HOURS_END] = next.quietHoursEnd
+            p[Keys.NOTIF_BLOCKED_KEYWORDS] = next.notificationBlockedKeywords
+            p[Keys.NOTIF_PRIORITY_KEYWORDS] = next.notificationPriorityKeywords
+            p[Keys.PERSIST_CLIPBOARD] = next.persistClipboardHistory
         }
     }
 

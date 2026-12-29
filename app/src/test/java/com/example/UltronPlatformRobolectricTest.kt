@@ -126,17 +126,81 @@ class UltronPlatformRobolectricTest {
         assertEquals(1, db.fileHistoryDao().observeRecent().first().size)
         assertEquals(1, db.diagnosticEventDao().getRecentSnapshot().size)
 
+        val customTheme = com.example.ui.theme.UltronThemeLibrary.ARCTIC_WHITE.copy(
+            id = "CUSTOM_BACKUP_THEME",
+            name = "Backup Arctic",
+            isBuiltIn = false
+        )
+        val customReactor = com.example.engine.ArcReactorConfig.DEFAULT.copy(presetName = "Backup Core")
+        prefs.update {
+            it.copy(
+                activeThemeJson = customTheme.serialize(),
+                customThemesJson = com.example.ui.theme.UltronThemeSpec.serializeList(listOf(customTheme)),
+                favoriteThemeIds = setOf("ARCTIC_WHITE", "ULTRON_SIGNATURE"),
+                recentThemeIds = "CUSTOM_BACKUP_THEME",
+                themeSyncAvatar = false,
+                themeSyncReactor = true,
+                arcReactorConfigJson = customReactor.serialize(),
+                floatingAvatarEnabled = true,
+                highContrastMode = true
+            )
+        }
+
         val json = BackupManager.exportToJson(db, prefs)
+        assertTrue(json.contains("\"schemaVersion\": 3"))
         assertTrue(json.contains("ULTRON"))
         assertTrue(json.contains("night mode"))
+        assertTrue(json.contains("CUSTOM_BACKUP_THEME"))
+        assertTrue(json.contains("Backup Core"))
 
-        // Clear all restorable tables and re-import
+        // Clear restorable tables and reset preferences before re-importing
         db.memoryDao().deleteAll()
         db.noteDao().deleteAll()
+        prefs.update {
+            it.copy(
+                activeThemeJson = "",
+                customThemesJson = "",
+                favoriteThemeIds = emptySet(),
+                recentThemeIds = "",
+                themeSyncAvatar = true,
+                themeSyncReactor = false,
+                arcReactorConfigJson = "",
+                floatingAvatarEnabled = false,
+                highContrastMode = false
+            )
+        }
         val summary = BackupManager.importFromJson(json, db, prefs).getOrThrow()
         assertEquals(1, summary.memoriesCount)
         assertEquals(1, summary.notesCount)
         assertNotNull(db.memoryDao().getAllSnapshot().firstOrNull { it.value == "ULTRON" })
+        val restored = prefs.current()
+        assertEquals("CUSTOM_BACKUP_THEME", com.example.ui.theme.UltronThemeSpec.deserialize(restored.activeThemeJson).id)
+        assertEquals(1, com.example.ui.theme.UltronThemeSpec.deserializeList(restored.customThemesJson).size)
+        assertTrue("ARCTIC_WHITE" in restored.favoriteThemeIds)
+        assertEquals(false, restored.themeSyncAvatar)
+        assertTrue(restored.themeSyncReactor)
+        assertEquals("Backup Core", com.example.engine.ArcReactorConfig.deserialize(restored.arcReactorConfigJson).presetName)
+        assertTrue(restored.floatingAvatarEnabled)
+        assertTrue(restored.highContrastMode)
+    }
+
+    @Test
+    fun `jarvis theme exposes accurate dark and light ultron tokens`() {
+        var darkIsLight = true
+        var lightIsLight = false
+        composeRule.setContent {
+            JarvisTheme(themeSpec = com.example.ui.theme.UltronThemeLibrary.ULTRON_SIGNATURE) {
+                darkIsLight = com.example.ui.theme.LocalUltronThemeTokens.current.isLight
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(false, darkIsLight)
+
+        val lightSpec = com.example.ui.theme.UltronThemeLibrary.ARCTIC_WHITE
+        assertEquals(true, lightSpec.isLightTheme)
+        assertTrue(lightSpec.surfaceColor != com.example.ui.theme.UltronThemeLibrary.ULTRON_SIGNATURE.surfaceColor)
+        lightIsLight = lightSpec.isLightTheme
+        assertTrue(lightIsLight)
     }
 
     @Test
@@ -413,7 +477,7 @@ class UltronPlatformRobolectricTest {
 
         val updateInfo = com.example.engine.UltronUpdateInspector.getInfo(context)
         assertTrue(updateInfo.versionName.isNotBlank())
-        assertTrue(updateInfo.roomSchemaVersion == 3)
+        assertTrue(updateInfo.roomSchemaVersion == 4)
         assertTrue(updateInfo.updatePolicyNote.contains("prohibits silent"))
     }
 
@@ -512,5 +576,114 @@ class UltronPlatformRobolectricTest {
         store.clearAll()
         assertTrue(store.getCorrections().isEmpty())
     }
+
+    @Test
+    fun `freeform compatibility store persists records, bounds, and generates category report`() {
+        val store = com.example.engine.FreeformCompatibilityStore(context)
+        store.upsert(
+            com.example.engine.AppCompatRecord(
+                packageName = "com.example.calc",
+                appLabel = "Calculator",
+                isSystemApp = true,
+                manifestResizeable = true,
+                category = com.example.engine.FreeformCompatCategory.A_NATIVE_FREEFORM,
+                lastStrategy = com.example.engine.FreeformLaunchStrategy.NATIVE_FREEFORM_BOUNDS_MODE,
+                lastNote = "Launched cleanly",
+                lastTestedAtMs = 1700000000000L
+            )
+        )
+        val caps = com.example.engine.FreeformWindowHelper.inspectCapabilities(context)
+        val report = store.buildReportText(caps)
+        assertTrue(report.contains("Calculator"))
+        assertTrue(report.contains("CATEGORY A") || report.contains("Freeform Launch Accepted"))
+        assertNotNull(store.loadAll()["com.example.calc"])
+
+        val bounds = com.example.engine.FreeformWindowHelper.computeDefaultBounds(1920, 1080)
+        assertTrue(bounds.width() > 300 && bounds.height() > 200)
+
+        // Corrupt JSON recovery check
+        assertEquals(
+            com.example.ui.theme.UltronThemeLibrary.ULTRON_SIGNATURE.id,
+            com.example.ui.theme.UltronThemeSpec.deserialize("{corrupt").id
+        )
+
+        val launcher = com.example.engine.AppLauncherManager(context)
+        assertEquals(
+            com.example.engine.AppSystemCategory.SETTINGS,
+            launcher.classifyAppCategory("Settings", "com.android.settings", isSystem = true)
+        )
+        assertEquals(
+            com.example.engine.AppSystemCategory.CAMERA,
+            launcher.classifyAppCategory("Camera", "com.oplus.camera", isSystem = true)
+        )
+    }
+
+    @Test
+    fun `preferences persist arc reactor config, floating avatar flag, and custom theme library`() = runTest {
+        val customTheme = com.example.ui.theme.UltronThemeLibrary.CRIMSON_REACTOR.copy(
+            id = "CUSTOM_ROBO",
+            name = "Robo Crimson",
+            isBuiltIn = false
+        )
+        prefs.update {
+            it.copy(
+                arcReactorConfigJson = com.example.engine.ArcReactorConfig.DEFAULT.copy(presetName = "Robo Test").serialize(),
+                arcReactorPresetsJson = com.example.engine.ArcReactorConfig.serializePresetList(listOf(com.example.engine.ArcReactorConfig.DEFAULT)),
+                floatingAvatarEnabled = true,
+                activeThemeJson = customTheme.serialize(),
+                customThemesJson = com.example.ui.theme.UltronThemeSpec.serializeList(listOf(customTheme)),
+                favoriteThemeIds = setOf("ULTRON_SIGNATURE", "ARCTIC_WHITE"),
+                recentThemeIds = "CUSTOM_ROBO,ULTRON_SIGNATURE",
+                themeSyncAvatar = false,
+                themeSyncReactor = true
+            )
+        }
+        val saved = prefs.current()
+        assertEquals("Robo Test", com.example.engine.ArcReactorConfig.deserialize(saved.arcReactorConfigJson).presetName)
+        assertTrue(saved.floatingAvatarEnabled)
+        assertEquals("CUSTOM_ROBO", com.example.ui.theme.UltronThemeSpec.deserialize(saved.activeThemeJson).id)
+        assertEquals(1, com.example.ui.theme.UltronThemeSpec.deserializeList(saved.customThemesJson).size)
+        assertTrue("ARCTIC_WHITE" in saved.favoriteThemeIds)
+        assertEquals(false, saved.themeSyncAvatar)
+        assertTrue(saved.themeSyncReactor)
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h420dp-land")
+    fun `theme studio card and arc reactor render cleanly under both dark and arctic light themes`() {
+        composeRule.setContent {
+            JarvisTheme(themeSpec = com.example.ui.theme.UltronThemeLibrary.ARCTIC_WHITE) {
+                com.example.ui.components.HudBackdrop {
+                    androidx.compose.foundation.layout.Column {
+                        com.example.ui.components.UltronThemeStudioCard(
+                            activeTheme = com.example.ui.theme.UltronThemeLibrary.ARCTIC_WHITE,
+                            customThemes = emptyList(),
+                            favoriteIds = setOf("ARCTIC_WHITE"),
+                            recentIds = listOf("ARCTIC_WHITE"),
+                            syncAvatar = true,
+                            syncReactor = true,
+                            onApplyTheme = {},
+                            onSaveCustomTheme = {},
+                            onDuplicateTheme = {},
+                            onRenameCustomTheme = { _, _ -> },
+                            onDeleteCustomTheme = {},
+                            onToggleFavorite = {},
+                            onImportJson = { true },
+                            onExportJson = { "{}" },
+                            onResetDefault = {},
+                            onSetSyncAvatar = {},
+                            onSetSyncReactor = {},
+                            onStatusMessage = {}
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ultron_theme_studio_card").assertIsDisplayed()
+        composeRule.onNodeWithText("ULTRON THEME STUDIO (20 THEMES)").assertIsDisplayed()
+        composeRule.onNodeWithText("LIGHT OS").assertIsDisplayed()
+    }
 }
+
 

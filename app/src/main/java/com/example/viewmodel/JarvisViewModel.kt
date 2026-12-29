@@ -88,6 +88,9 @@ import com.example.engine.FileManagerEngine
 import com.example.engine.FileSortMode
 import com.example.engine.FreeformWindowHelper
 import com.example.engine.GeneratedMusicResult
+import com.example.ui.theme.ThemeCategory
+import com.example.ui.theme.UltronThemeLibrary
+import com.example.ui.theme.UltronThemeSpec
 import com.example.engine.ManagedFileItem
 import com.example.engine.MediaCatalogEngine
 import com.example.engine.MultiAgentOrchestrator
@@ -110,11 +113,16 @@ import com.example.engine.UltronMediaPlayerManager
 import com.example.engine.UltronReasoningPromptBuilder
 import com.example.engine.UltronRiskEvaluator
 import com.example.engine.UltronTaskExecutionController
+import com.example.engine.AppCompatRecord
+import com.example.engine.ArcReactorConfig
+import com.example.engine.DeviceFreeformCapabilities
+import com.example.engine.FreeformCompatibilityStore
 import com.example.engine.UltronTaskSessionState
 import com.example.engine.UniversalSearchBundle
 import com.example.engine.UniversalSearchEngine
 import com.example.engine.VideoPlaybackUiState
 import com.example.engine.VideoSearchResult
+import com.example.service.UltronFloatingAvatarService
 import com.example.service.ScreenSnapshot
 import com.example.service.UltronAccessibilityService
 import com.example.service.WakeEvent
@@ -124,6 +132,15 @@ import android.os.Environment
 import android.webkit.URLUtil
 import androidx.core.content.FileProvider
 import java.io.File
+import com.example.data.local.AutomationLogEntity
+import com.example.data.local.ClipboardSnippetEntity
+import com.example.data.local.KnowledgeItemEntity
+import com.example.data.local.ResearchEntryEntity
+import com.example.engine.ApiProbeResult
+import com.example.engine.AutomationConditionEvaluator
+import com.example.engine.EqualizerState
+import com.example.engine.ResultSortMode
+import com.example.engine.SubtitleCue
 import kotlinx.coroutines.Job
 import java.util.UUID
 
@@ -194,6 +211,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     val recognitionStatus: StateFlow<String> = voiceEngine.recognitionStatus
     val voiceError: StateFlow<String?> = voiceEngine.voiceError
     val rmsLevel: StateFlow<Float> = voiceEngine.rmsLevel
+    val mouthOpenLevel: StateFlow<Float> = voiceEngine.mouthOpenLevel
+    val visemeShape: StateFlow<String> = voiceEngine.visemeShape
     val isListening: StateFlow<Boolean> = voiceEngine.isListening
     val isSpeaking: StateFlow<Boolean> = voiceEngine.isSpeaking
     val ttsReady: StateFlow<Boolean> = voiceEngine.ttsReadyFlow
@@ -243,6 +262,58 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     val customCommands: StateFlow<List<CustomCommandEntity>> = db.customCommandDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val knowledgeItems: StateFlow<List<KnowledgeItemEntity>> = db.knowledgeItemDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val clipboardSnippets: StateFlow<List<ClipboardSnippetEntity>> = db.clipboardSnippetDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val automationLogs: StateFlow<List<AutomationLogEntity>> = db.automationLogDao().observeRecent()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val researchEntries: StateFlow<List<ResearchEntryEntity>> = db.researchEntryDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val equalizerState: StateFlow<EqualizerState> = mediaManager.equalizerState
+    val audioSessionId: StateFlow<Int> = mediaManager.audioSessionId
+
+    private val expansion = UltronExpansionDelegate(
+        appContext = appContext,
+        db = db,
+        prefs = prefs,
+        aiEngine = aiEngine,
+        devEngine = devEngine,
+        fileEngine = fileEngine,
+        mediaManager = mediaManager,
+        scope = viewModelScope,
+        showBanner = ::showBanner,
+        navigateScreen = ::navigateUltronScreen,
+        sendChat = ::sendUserMessage,
+        importFiles = ::importFilesToVault,
+        refreshVault = ::refreshVaultFiles,
+        scanMedia = ::scanDeviceAndVaultMedia
+    )
+
+    val sharedIncomingBitmap: StateFlow<Bitmap?> = expansion.sharedIncomingBitmap
+    val sharedIncomingText: StateFlow<String> = expansion.sharedIncomingText
+    val creativeBusy: StateFlow<Boolean> = expansion.creativeBusy
+    val creativeTextOutput: StateFlow<String> = expansion.creativeTextOutput
+    val creativeImageState: StateFlow<CreativeImageState> = expansion.creativeImageState
+    val commBusy: StateFlow<Boolean> = expansion.commBusy
+    val commOutput: StateFlow<String> = expansion.commOutput
+    val commRiskReport: StateFlow<String?> = expansion.commRiskReport
+    val isRecordingAudio: StateFlow<Boolean> = expansion.isRecordingAudio
+    val recordAmplitude: StateFlow<Float> = expansion.recordAmplitude
+    val loadedSubtitles: StateFlow<List<SubtitleCue>> = expansion.loadedSubtitles
+    val apiProbeBusy: StateFlow<Boolean> = expansion.apiProbeBusy
+    val apiProbeResult: StateFlow<ApiProbeResult?> = expansion.apiProbeResult
+    val knowledgeAiBusy: StateFlow<Boolean> = expansion.knowledgeAiBusy
+    val knowledgeAiOutput: StateFlow<String> = expansion.knowledgeAiOutput
+    val researchBusy: StateFlow<Boolean> = expansion.researchBusy
+    val researchCompareText: StateFlow<String> = expansion.researchCompareText
+    val commandPaletteVisible: StateFlow<Boolean> = expansion.commandPaletteVisible
+    val activeWorkspaceIndex: StateFlow<Int> = expansion.activeWorkspaceIndex
+
     private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
 
@@ -255,6 +326,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private val taskController = UltronTaskExecutionController()
     private val feedbackStore = UltronFeedbackStore(appContext)
     private val actionAuditLogStore = UltronActionAuditLog()
+
+    private val freeformCompatStore = FreeformCompatibilityStore(appContext)
+    private val _freeformCompatRecords = MutableStateFlow(freeformCompatStore.loadAll())
+    val freeformCompatRecords: StateFlow<Map<String, AppCompatRecord>> = _freeformCompatRecords.asStateFlow()
+
+    private val _deviceFreeformCaps = MutableStateFlow(FreeformWindowHelper.inspectCapabilities(appContext))
+    val deviceFreeformCaps: StateFlow<DeviceFreeformCapabilities> = _deviceFreeformCaps.asStateFlow()
 
     private val _reasoningState = MutableStateFlow(UltronTaskSessionState())
     val reasoningState: StateFlow<UltronTaskSessionState> = _reasoningState.asStateFlow()
@@ -2175,6 +2253,42 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun compareBitmaps(bitmapA: Bitmap, bitmapB: Bitmap, prompt: String) {
+        viewModelScope.launch {
+            _visionState.value = VisionUiState(isAnalyzing = true, analysisText = "", errorMessage = null)
+            try {
+                val s = prefs.current()
+                val scaledA = scaleBitmapIfNeeded(bitmapA, 1024)
+                val scaledB = scaleBitmapIfNeeded(bitmapB, 1024)
+                val finalText = aiEngine.compareImagesStream(
+                    preferredModel = s.preferredModel,
+                    bitmapA = scaledA,
+                    bitmapB = scaledB,
+                    prompt = prompt,
+                    aiLanguage = s.aiLanguage,
+                    onPartialText = { partial ->
+                        _visionState.value = VisionUiState(isAnalyzing = true, analysisText = partial)
+                    }
+                )
+                _visionState.value = VisionUiState(isAnalyzing = false, analysisText = finalText)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Vision comparison failed", e)
+                _visionState.value = VisionUiState(
+                    isAnalyzing = false,
+                    errorMessage = e.localizedMessage ?: "Visual comparison failed."
+                )
+            }
+        }
+    }
+
+    fun saveVisionTextAsNote(titlePrefix: String = "Vision Capture") {
+        val text = _visionState.value.analysisText.trim()
+        if (text.isBlank()) return
+        addNote("NOTE", "$titlePrefix: ${text.take(90)}", text)
+    }
+
     fun clearVisionResult() {
         _visionState.value = VisionUiState()
     }
@@ -2259,7 +2373,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---- Automations ----
 
-    fun addAutomation(name: String, triggerType: String, actionType: String, parameter: String, scheduledTime: String) {
+    fun addAutomation(
+        name: String,
+        triggerType: String,
+        actionType: String,
+        parameter: String,
+        scheduledTime: String,
+        conditionType: String = "ANY",
+        delaySeconds: Int = 0
+    ) {
         if (name.isBlank()) return
         viewModelScope.launch {
             db.automationDao().insert(
@@ -2269,7 +2391,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     actionType = actionType,
                     parameter = parameter.trim(),
                     scheduledTime = scheduledTime.ifBlank { "08:00" },
-                    isEnabled = true
+                    isEnabled = true,
+                    conditionType = conditionType.ifBlank { "ANY" },
+                    delaySeconds = delaySeconds.coerceIn(0, 300)
                 )
             )
             if (triggerType == "DAILY_BRIEFING") {
@@ -2294,22 +2418,73 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { db.automationDao().delete(rule) }
     }
 
+    fun clearAutomationLogs() {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.automationLogDao().clearAll()
+        }
+    }
+
     fun runAutomationNow(rule: AutomationEntity) {
         viewModelScope.launch {
+            val (pct, charging) = AutomationConditionEvaluator.readBatteryState(appContext)
+            val wifi = AutomationConditionEvaluator.isWifiConnectedNow(appContext)
+            val (ok, reason) = AutomationConditionEvaluator.evaluate(rule.conditionType, pct, charging, wifi)
+            if (!ok) {
+                withContext(Dispatchers.IO) {
+                    db.automationLogDao().insert(
+                        AutomationLogEntity(
+                            ruleId = rule.id,
+                            ruleName = rule.name,
+                            status = "SKIPPED_CONDITION",
+                            details = reason
+                        )
+                    )
+                }
+                showBanner(reason)
+                return@launch
+            }
+            if (rule.delaySeconds > 0) {
+                showBanner("Automation '${rule.name}' waiting ${rule.delaySeconds}s...")
+                delay(rule.delaySeconds * 1000L)
+            }
             db.automationDao().update(rule.copy(lastRunAt = System.currentTimeMillis()))
-            when (rule.actionType) {
-                "BRIEFING" -> runDailyBriefing()
+            val summary = when (rule.actionType) {
+                "BRIEFING" -> {
+                    runDailyBriefing()
+                    "Executed daily briefing."
+                }
                 "FLASHLIGHT" -> {
                     deviceController.toggleFlashlight()
-                    showBanner("Toggled flashlight via '${rule.name}'.")
+                    "Toggled flashlight."
                 }
-                "OPEN_APP" -> appLauncher.launchByNaturalName(rule.parameter)
+                "OPEN_APP" -> {
+                    val (launched, label) = appLauncher.launchByNaturalName(rule.parameter)
+                    if (launched) "Launched $label." else "App not found: ${rule.parameter}"
+                }
+                "MULTI" -> {
+                    runMultiStepPlan(rule.parameter)
+                }
                 else -> {
-                    val t = deviceController.refresh()
-                    val text = rule.parameter.ifBlank { "Battery at ${t.batteryPercent} percent, network ${t.networkType}." }
-                    showBanner(text)
-                    speakIfAllowed(text)
+                    if (";" in rule.parameter) {
+                        runMultiStepPlan(rule.parameter)
+                    } else {
+                        val t = deviceController.refresh()
+                        val text = rule.parameter.ifBlank { "Battery at ${t.batteryPercent} percent, network ${t.networkType}." }
+                        showBanner(text)
+                        speakIfAllowed(text)
+                        text
+                    }
                 }
+            }
+            withContext(Dispatchers.IO) {
+                db.automationLogDao().insert(
+                    AutomationLogEntity(
+                        ruleId = rule.id,
+                        ruleName = rule.name,
+                        status = "EXECUTED",
+                        details = summary.take(240)
+                    )
+                )
             }
         }
     }
@@ -2607,6 +2782,24 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             showBanner("Multi-step plan finished.")
             speakIfAllowed("Plan completed: ${summary.lines().firstOrNull().orEmpty()}")
         }
+    }
+
+    fun modifyPausedInstructionAndReplan(newInstruction: String) {
+        if (newInstruction.isBlank()) return
+        cancelOngoingTask(spokenFeedback = false)
+        viewModelScope.launch {
+            delay(150L)
+            executePlanFromUi(newInstruction)
+        }
+    }
+
+    fun scheduleFutureCommand(commandText: String, delayMinutes: Long) {
+        val clean = commandText.trim()
+        if (clean.isBlank()) return
+        val mins = delayMinutes.coerceIn(1L, 10_080L)
+        JarvisReminderWorker.scheduleCommandWork(appContext, clean, mins)
+        addNote("REMINDER", "Scheduled command: $clean", "Runs when notification tapped after $mins min", mins)
+        showBanner("Command scheduled in $mins min via WorkManager.")
     }
 
     fun retryTaskStep(task: TaskLogEntity) {
@@ -3371,12 +3564,29 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         persistWindowLayout(updated)
     }
 
+    fun refreshFreeformCapabilities() {
+        _deviceFreeformCaps.value = FreeformWindowHelper.inspectCapabilities(appContext)
+        _freeformCompatRecords.value = freeformCompatStore.loadAll()
+    }
+
+    fun buildFreeformCompatReportText(): String {
+        refreshFreeformCapabilities()
+        return freeformCompatStore.buildReportText(_deviceFreeformCaps.value)
+    }
+
     fun launchAppInFloatingMode(app: InstalledAppInfo) {
+        val saved = _freeformCompatRecords.value[app.packageName]
         val report = FreeformWindowHelper.launchAppFloatingOrFallback(
             context = appContext,
             packageName = app.packageName,
             appLabel = app.label,
-            offsetIndex = _floatingWindows.value.count { it.value.isOpen }
+            launcherActivity = app.launcherActivity,
+            offsetIndex = _floatingWindows.value.count { it.value.isOpen },
+            savedRecord = saved,
+            onRecordUpdated = { record ->
+                freeformCompatStore.upsert(record)
+                _freeformCompatRecords.value = freeformCompatStore.loadAll()
+            }
         )
         if (report.launched) {
             viewModelScope.launch {
@@ -3384,6 +3594,179 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         showBanner(report.message)
+    }
+
+    fun applyArcReactorConfig(config: ArcReactorConfig) {
+        updateSettings { it.copy(arcReactorConfigJson = config.serialize()) }
+        showBanner("Arc Reactor updated: ${config.design.title}")
+    }
+
+    fun saveArcReactorPreset(config: ArcReactorConfig) {
+        val current = ArcReactorConfig.deserializePresetList(settings.value.arcReactorPresetsJson)
+        val updated = (listOf(config) + current.filterNot { it.presetName.equals(config.presetName, ignoreCase = true) }).take(10)
+        updateSettings {
+            it.copy(
+                arcReactorConfigJson = config.serialize(),
+                arcReactorPresetsJson = ArcReactorConfig.serializePresetList(updated)
+            )
+        }
+        showBanner("Saved preset: ${config.presetName}")
+    }
+
+    fun deleteArcReactorPreset(config: ArcReactorConfig) {
+        val current = ArcReactorConfig.deserializePresetList(settings.value.arcReactorPresetsJson)
+        val updated = current.filterNot { it.presetName == config.presetName }
+        updateSettings { it.copy(arcReactorPresetsJson = ArcReactorConfig.serializePresetList(updated)) }
+        showBanner("Deleted preset: ${config.presetName}")
+    }
+
+    fun restoreDefaultArcReactor() {
+        updateSettings { it.copy(arcReactorConfigJson = ArcReactorConfig.DEFAULT.serialize()) }
+        showBanner("Arc Reactor restored to ULTRON Signature default.")
+    }
+
+    fun setFloatingAvatarEnabled(enabled: Boolean) {
+        if (enabled && !UltronFloatingAvatarService.canOverlay(appContext)) {
+            showBanner("Grant 'Display over other apps' permission to enable Floating Avatar mode.")
+            return
+        }
+        if (enabled) {
+            val started = UltronFloatingAvatarService.start(appContext)
+            updateSettings { it.copy(floatingAvatarEnabled = started) }
+            showBanner(if (started) "Floating ULTRON Avatar enabled." else "Unable to start floating avatar overlay.")
+        } else {
+            UltronFloatingAvatarService.stop(appContext)
+            updateSettings { it.copy(floatingAvatarEnabled = false) }
+            showBanner("Floating ULTRON Avatar stopped.")
+        }
+    }
+
+    fun applyTheme(spec: UltronThemeSpec, showToast: Boolean = true) {
+        updateSettings { s ->
+            val recents = (listOf(spec.id) + s.recentThemeIds.split(",").filter { it.isNotBlank() && it != spec.id }).take(8)
+            val syncedReactor = if (s.themeSyncReactor) {
+                ArcReactorConfig.deserialize(s.arcReactorConfigJson).copy(
+                    coreColorHex = spec.reactorCoreHex,
+                    ringColorHex = spec.reactorRingHex
+                ).serialize()
+            } else {
+                s.arcReactorConfigJson
+            }
+            val syncedEyeColor = if (s.themeSyncAvatar) {
+                when (spec.id) {
+                    "CRIMSON_REACTOR", "CRIMSON" -> "CRIMSON"
+                    "EMERALD_QUANTUM", "EMERALD" -> "EMERALD"
+                    "AMBER", "IRON_GOLD" -> "AMBER"
+                    "VIOLET_SINGULARITY", "DARK_MATTER" -> "PURPLE"
+                    "TITANIUM_SILVER", "OBSIDIAN_BLACK", "EXECUTIVE_DARK" -> "ICE"
+                    else -> "CYAN"
+                }
+            } else {
+                s.avatarEyeColor
+            }
+            s.copy(
+                hudTheme = spec.id,
+                activeThemeJson = spec.serialize(),
+                recentThemeIds = recents.joinToString(","),
+                arcReactorConfigJson = syncedReactor,
+                avatarEyeColor = syncedEyeColor
+            )
+        }
+        if (showToast) showBanner("Theme applied: ${spec.name}")
+    }
+
+    fun saveCustomTheme(spec: UltronThemeSpec) {
+        val customId = if (spec.isBuiltIn || spec.id.isBlank()) "CUSTOM_${System.currentTimeMillis()}" else spec.id
+        val normalized = spec.copy(id = customId, category = ThemeCategory.CUSTOM, isBuiltIn = false)
+        val existing = UltronThemeSpec.deserializeList(settings.value.customThemesJson)
+        val updated = (listOf(normalized) + existing.filterNot { it.id == customId }).take(24)
+        updateSettings { s ->
+            s.copy(
+                hudTheme = normalized.id,
+                activeThemeJson = normalized.serialize(),
+                customThemesJson = UltronThemeSpec.serializeList(updated)
+            )
+        }
+        showBanner("Saved custom theme: ${normalized.name}")
+    }
+
+    fun duplicateTheme(spec: UltronThemeSpec) {
+        val copy = spec.copy(
+            id = "CUSTOM_${System.currentTimeMillis()}",
+            name = "${spec.name} Copy",
+            category = ThemeCategory.CUSTOM,
+            isBuiltIn = false
+        )
+        saveCustomTheme(copy)
+    }
+
+    fun renameCustomTheme(id: String, newName: String) {
+        val clean = newName.trim().take(36)
+        if (clean.isBlank()) return
+        val existing = UltronThemeSpec.deserializeList(settings.value.customThemesJson)
+        val updated = existing.map { if (it.id == id) it.copy(name = clean) else it }
+        updateSettings { s ->
+            val nextActive = if (s.hudTheme == id && s.activeThemeJson.isNotBlank()) {
+                UltronThemeSpec.deserialize(s.activeThemeJson).copy(name = clean).serialize()
+            } else s.activeThemeJson
+            s.copy(customThemesJson = UltronThemeSpec.serializeList(updated), activeThemeJson = nextActive)
+        }
+        showBanner("Renamed theme to $clean")
+    }
+
+    fun deleteCustomTheme(id: String) {
+        val existing = UltronThemeSpec.deserializeList(settings.value.customThemesJson)
+        val updated = existing.filterNot { it.id == id }
+        val deletingActive = settings.value.hudTheme == id
+        updateSettings { s ->
+            s.copy(
+                customThemesJson = UltronThemeSpec.serializeList(updated),
+                favoriteThemeIds = s.favoriteThemeIds - id,
+                hudTheme = if (deletingActive) UltronThemeLibrary.ULTRON_SIGNATURE.id else s.hudTheme,
+                activeThemeJson = if (deletingActive) UltronThemeLibrary.ULTRON_SIGNATURE.serialize() else s.activeThemeJson
+            )
+        }
+        showBanner("Custom theme removed.")
+    }
+
+    fun toggleFavoriteTheme(id: String) {
+        updateSettings { s ->
+            val nextFavs = if (id in s.favoriteThemeIds) s.favoriteThemeIds - id else s.favoriteThemeIds + id
+            s.copy(favoriteThemeIds = nextFavs)
+        }
+    }
+
+    fun exportActiveThemeJson(): String {
+        val s = settings.value
+        return if (s.activeThemeJson.isNotBlank()) s.activeThemeJson
+        else UltronThemeLibrary.resolveById(s.hudTheme, UltronThemeSpec.deserializeList(s.customThemesJson)).serialize()
+    }
+
+    fun importThemeJson(rawJson: String): Boolean {
+        val parsed = runCatching {
+            val trimmed = rawJson.trim()
+            if (!trimmed.startsWith("{")) error("Invalid JSON object")
+            UltronThemeSpec.deserialize(trimmed, UltronThemeLibrary.ULTRON_SIGNATURE).copy(
+                id = "CUSTOM_${System.currentTimeMillis()}",
+                category = ThemeCategory.CUSTOM,
+                isBuiltIn = false
+            )
+        }.getOrNull() ?: return false
+        saveCustomTheme(parsed)
+        return true
+    }
+
+    fun resetThemeToDefault() {
+        applyTheme(UltronThemeLibrary.ULTRON_SIGNATURE, showToast = false)
+        showBanner("Theme reset to ULTRON Signature default.")
+    }
+
+    fun setThemeAvatarSync(enabled: Boolean) {
+        updateSettings { it.copy(themeSyncAvatar = enabled) }
+    }
+
+    fun setThemeReactorSync(enabled: Boolean) {
+        updateSettings { it.copy(themeSyncReactor = enabled) }
     }
 
     fun refreshWorldInfoWeather() {
@@ -3866,18 +4249,25 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun runUniversalSearch(
         query: String,
         forcedIntent: SearchIntentType? = null,
-        speakSummary: Boolean = false
+        speakSummary: Boolean = false,
+        sortMode: ResultSortMode = ResultSortMode.RELEVANCE
     ) {
         if (query.isBlank()) return
         openFloatingWindow(UltronFloatingWindowType.UNIVERSAL_SEARCH)
         viewModelScope.launch {
             _searchBusy.value = true
+            val recentMsgs = withContext(Dispatchers.IO) { db.messageDao().getRecentSnapshot() }
+            val recentNotifs = withContext(Dispatchers.IO) { db.notificationLogDao().getRecentSnapshot() }
             val bundle = universalSearch.executeSearch(
                 rawQuery = query,
                 forcedIntent = forcedIntent,
                 localFiles = _vaultFiles.value + _safFiles.value,
                 localMedia = (_localMediaTracks.value + mediaLibraryTracks.value).distinctBy { it.uriString },
-                installedApps = _installedApps.value
+                installedApps = _installedApps.value,
+                localNotes = notes.value,
+                localNotifications = recentNotifs,
+                localMessages = recentMsgs,
+                sortMode = sortMode
             )
             var finalBundle = bundle
             if (isFirebaseReady(appContext) && (bundle.webHits.isNotEmpty() || bundle.wikiSummary != null)) {
@@ -4111,7 +4501,106 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // ---- Expansion Pack Forwarders (Studios, Clipboard, Knowledge, Research, Security, Media FX) ----
+
+    fun handleIncomingIntent(intent: Intent?) = expansion.handleIncomingIntent(intent)
+    fun clearSharedIncomingBitmap() = expansion.clearSharedIncomingBitmap()
+
+    fun setCommandPaletteVisible(visible: Boolean) = expansion.setCommandPaletteVisible(visible)
+    fun setActiveWorkspaceIndex(index: Int) = expansion.setActiveWorkspaceIndex(index)
+    fun renameWorkspace(index: Int, newName: String) = expansion.renameWorkspace(index, newName)
+
+    fun generateCreativeContent(mode: String, prompt: String, styleOrTone: String) =
+        expansion.generateCreativeContent(mode, prompt, styleOrTone)
+
+    fun generateCreativeImage(prompt: String, inputBitmap: Bitmap? = null, useStudioQuality: Boolean = false) =
+        expansion.generateCreativeImage(prompt, inputBitmap, useStudioQuality)
+
+    fun saveCreativeBitmapToVault(bitmap: Bitmap, baseName: String = "ultron_art") =
+        expansion.saveCreativeBitmapToVault(bitmap, baseName)
+
+    fun exportTextAssetAndShare(filename: String, mimeType: String, content: String) =
+        expansion.exportTextAssetAndShare(filename, mimeType, content)
+
+    fun draftOrRewriteCommunication(mode: String, tone: String, inputText: String) =
+        expansion.draftOrRewriteCommunication(mode, tone, inputText)
+
+    fun addKnowledgeItem(folder: String, tags: String, title: String, content: String, sourceRef: String = "") =
+        expansion.addKnowledgeItem(folder, tags, title, content, sourceRef)
+
+    fun updateKnowledgeItem(item: KnowledgeItemEntity) = expansion.updateKnowledgeItem(item)
+    fun deleteKnowledgeItem(item: KnowledgeItemEntity) = expansion.deleteKnowledgeItem(item)
+    fun importKnowledgeFromUri(uri: Uri, folder: String = "Research") = expansion.importKnowledgeFromUri(uri, folder)
+    fun summarizeKnowledgeItem(item: KnowledgeItemEntity) = expansion.summarizeKnowledgeItem(item)
+    fun askKnowledgeBaseWithAi(question: String) = expansion.askKnowledgeBaseWithAi(question, knowledgeItems.value)
+
+    fun saveCurrentSearchToResearch() {
+        val b = _searchBundle.value ?: return
+        val webSnippets = b.webHits.take(5).joinToString("\n") { "${it.title} (${it.url}): ${it.snippet}" }
+        expansion.saveResearchFromSearch(
+            topic = b.cleanQuery,
+            wikiSummary = b.wikiSummary?.summary.orEmpty(),
+            webSnippets = webSnippets,
+            aiSummary = b.aiVoiceSummary
+        )
+    }
+
+    fun deleteResearchEntry(entry: ResearchEntryEntity) = expansion.deleteResearchEntry(entry)
+    fun compareResearchEntries(entryA: ResearchEntryEntity, entryB: ResearchEntryEntity) =
+        expansion.compareResearchEntries(entryA, entryB)
+
+    fun saveClipboardSnippet(text: String, pin: Boolean = false, favorite: Boolean = false) =
+        expansion.saveClipboardSnippet(text, pin, favorite)
+
+    fun togglePinClipboardSnippet(snippet: ClipboardSnippetEntity) = expansion.togglePinClipboardSnippet(snippet)
+    fun toggleFavoriteClipboardSnippet(snippet: ClipboardSnippetEntity) = expansion.toggleFavoriteClipboardSnippet(snippet)
+    fun deleteClipboardSnippet(snippet: ClipboardSnippetEntity) = expansion.deleteClipboardSnippet(snippet)
+    fun clearClipboardSnippets() = expansion.clearClipboardSnippets()
+
+    fun startVaultRecording() = expansion.startVaultRecording()
+    fun stopVaultRecording(autoPlay: Boolean = true) = expansion.stopVaultRecording(autoPlay)
+    fun trimAudioTrackToVault(track: MediaTrackEntity, startMs: Long, endMs: Long) =
+        expansion.trimAudioTrackToVault(track, startMs, endMs)
+
+    fun setEqualizerBand(bandIndex: Int, levelMb: Int) = mediaManager.setEqualizerBand(bandIndex, levelMb)
+    fun setBassBoostStrength(strength: Int) = mediaManager.setBassBoostStrength(strength)
+
+    fun loadSubtitleText(rawText: String) = expansion.loadSubtitleText(rawText)
+    fun loadSubtitleFromUri(uri: Uri) = expansion.loadSubtitleFromUri(uri)
+    fun clearLoadedSubtitles() = expansion.clearLoadedSubtitles()
+    fun trimVideoTrackToVault(uriString: String, title: String, startMs: Long, endMs: Long) =
+        expansion.trimVideoTrackToVault(uriString, title, startMs, endMs)
+
+    fun exportEncryptedBackupToUri(uri: Uri, passphrase: String) = expansion.exportEncryptedBackupToUri(uri, passphrase)
+    fun importBackupFromUriWithPassphrase(uri: Uri, passphrase: String = "") =
+        expansion.importBackupFromUriWithPassphrase(uri, passphrase)
+
+    fun exportNotesCsvToUri(uri: Uri) = expansion.exportNotesCsvToUri(uri)
+    fun exportTaskLogsCsvToUri(uri: Uri) = expansion.exportTaskLogsCsvToUri(uri)
+
+    fun runDevApiProbe(method: String, url: String, jsonBody: String = "") =
+        expansion.runDevApiProbe(method, url, jsonBody)
+
+    fun stopAllBackgroundServices() {
+        JarvisAssistantService.stop(appContext)
+        UltronFloatingAvatarService.stop(appContext)
+        mediaManager.closeAndReleaseAudio()
+        mediaManager.closeAndReleaseVideo()
+        voiceEngine.stopSpeaking()
+        voiceEngine.stopListening()
+        expansion.cancelAllActiveAlerts()
+        updateSettings { it.copy(wakeWordEnabled = false, floatingAvatarEnabled = false) }
+        actionAuditLogStore.record(
+            stage = ReasoningStage.COMPLETED,
+            agent = UltronAgentRole.SECURITY,
+            summary = "Emergency stop: halted wake service, floating avatar, audio/video playback, and voice engine.",
+            verified = true
+        )
+        showBanner("All ULTRON background services, overlays, and media streams stopped.")
+    }
+
     override fun onCleared() {
+        expansion.release()
         deviceController.stopSensors()
         voiceEngine.release()
         mediaManager.release()

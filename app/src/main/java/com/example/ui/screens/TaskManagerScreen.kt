@@ -84,11 +84,13 @@ fun TaskManagerScreen(
     val taskLogs by viewModel.taskLogs.collectAsStateWithLifecycle()
     val customCommands by viewModel.customCommands.collectAsStateWithLifecycle()
     val activeAgent by viewModel.activeAgent.collectAsStateWithLifecycle()
+    val reasoningState by viewModel.reasoningState.collectAsStateWithLifecycle()
     val isThinking by viewModel.isThinking.collectAsStateWithLifecycle()
     val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
 
     var tabIndex by remember { mutableIntStateOf(0) } // 0=Planner & Logs, 1=Custom Commands, 2=Agents
     var planInput by remember { mutableStateOf("") }
+    var scheduleMinutes by remember { mutableStateOf("15") }
     var showAddMacro by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
@@ -150,31 +152,78 @@ fun TaskManagerScreen(
                     @Composable
                     fun PlannerPane(modifier: Modifier = Modifier) {
                         Column(modifier = modifier) {
-                            if (isThinking || isSpeaking) {
+                            if (isThinking || isSpeaking || reasoningState.isActive || reasoningState.isPaused) {
                                 HudGlassCard(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-                                    borderColor = JarvisCoral
+                                    borderColor = if (reasoningState.isPaused) JarvisAmber else JarvisCoral
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("ACTIVE TASK IN PROGRESS", style = MaterialTheme.typography.labelLarge, color = JarvisCoral)
-                                            Text("Running via ${activeAgent.displayName} • Say 'Cancel task' anytime", style = MaterialTheme.typography.bodySmall, color = JarvisTextSecondary)
-                                        }
-                                        Surface(
-                                            modifier = Modifier
-                                                .height(48.dp)
-                                                .clickable { viewModel.cancelOngoingTask(spokenFeedback = false) }
-                                                .testTag("task_cancel_active_btn"),
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = JarvisCoral.copy(alpha = 0.2f),
-                                            border = BorderStroke(1.dp, JarvisCoral)
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                                                Text("CANCEL TASK", style = MaterialTheme.typography.labelSmall, color = JarvisCoral)
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    if (reasoningState.isPaused) "TASK PAUSED • ${activeAgent.displayName}"
+                                                    else "ACTIVE TASK • ${reasoningState.stage.label}",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = if (reasoningState.isPaused) JarvisAmber else JarvisCoral
+                                                )
+                                                Text(
+                                                    reasoningState.progressSummary.ifBlank { "Running via ${activeAgent.displayName}" },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = JarvisTextSecondary
+                                                )
+                                            }
+                                            Surface(
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .clickable {
+                                                        if (reasoningState.isPaused) viewModel.resumeActiveTask()
+                                                        else viewModel.pauseActiveTask()
+                                                    }
+                                                    .testTag("task_pause_resume_btn"),
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = JarvisAmber.copy(alpha = 0.18f),
+                                                border = BorderStroke(1.dp, JarvisAmber)
+                                            ) {
+                                                Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                                    Text(if (reasoningState.isPaused) "RESUME" else "PAUSE", style = MaterialTheme.typography.labelSmall, color = JarvisAmber)
+                                                }
+                                            }
+                                            Spacer(Modifier.width(6.dp))
+                                            Surface(
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .clickable { viewModel.cancelOngoingTask(spokenFeedback = false) }
+                                                    .testTag("task_cancel_active_btn"),
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = JarvisCoral.copy(alpha = 0.2f),
+                                                border = BorderStroke(1.dp, JarvisCoral)
+                                            ) {
+                                                Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                                    Text("STOP", style = MaterialTheme.typography.labelSmall, color = JarvisCoral)
+                                                }
+                                            }
+                                        }
+                                        if (planInput.isNotBlank()) {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp)
+                                                    .clickable {
+                                                        viewModel.modifyPausedInstructionAndReplan(planInput)
+                                                        planInput = ""
+                                                    }
+                                                    .testTag("task_replan_btn"),
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = JarvisCyan.copy(alpha = 0.16f),
+                                                border = BorderStroke(1.dp, JarvisBorderBright)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text("MODIFY & REPLAN WITH CURRENT INPUT", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                                                }
                                             }
                                         }
                                     }
@@ -184,10 +233,35 @@ fun TaskManagerScreen(
                             HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                                 Text("MULTI-STEP AUTONOMOUS PLANNER", style = MaterialTheme.typography.labelLarge, color = JarvisCyan)
                                 Text(
-                                    "Chain commands with ';', 'aur', 'ebong', or 'and then'. Say 'Cancel task' anytime by voice.",
+                                    "Chain commands with ';', 'aur', 'ebong', or 'and then'. Run immediately or schedule later.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = JarvisTextSecondary
                                 )
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(
+                                        "Morning Brief" to "daily briefing; weather check",
+                                        "Focus Protocol" to "volume mute; open notes",
+                                        "Night Protocol" to "turn off flashlight; volume mute"
+                                    ).forEach { (presetLabel, presetCmd) ->
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = JarvisGlass,
+                                            border = BorderStroke(1.dp, JarvisBorderSubtle),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .clickable { planInput = presetCmd }
+                                                .testTag("task_preset_${presetLabel.lowercase().replace(' ', '_')}")
+                                        ) {
+                                            Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                                Text(presetLabel, style = MaterialTheme.typography.labelSmall, color = JarvisIce)
+                                            }
+                                        }
+                                    }
+                                }
                                 Spacer(Modifier.height(6.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     OutlinedTextField(
@@ -220,6 +294,36 @@ fun TaskManagerScreen(
                                             Icon(Icons.Default.PlayArrow, contentDescription = "Execute plan", tint = JarvisEmerald, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text("RUN", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(
+                                        value = scheduleMinutes,
+                                        onValueChange = { scheduleMinutes = it.filter { ch -> ch.isDigit() }.take(4) },
+                                        singleLine = true,
+                                        label = { Text("Delay (min)") },
+                                        modifier = Modifier.width(105.dp)
+                                    )
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(52.dp)
+                                            .clickable {
+                                                val mins = scheduleMinutes.toLongOrNull() ?: 15L
+                                                if (planInput.isNotBlank()) {
+                                                    viewModel.scheduleFutureCommand(planInput, mins)
+                                                    planInput = ""
+                                                }
+                                            }
+                                            .testTag("schedule_plan_btn"),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = JarvisAmber.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, JarvisAmber)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text("SCHEDULE FUTURE TASK", style = MaterialTheme.typography.labelSmall, color = JarvisAmber)
                                         }
                                     }
                                 }

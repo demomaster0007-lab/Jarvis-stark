@@ -42,6 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import android.os.Build
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -81,7 +83,11 @@ import com.example.ui.theme.JarvisTextPrimary
 import com.example.ui.theme.JarvisTextSecondary
 import com.example.ui.theme.JarvisVoid
 import com.example.ui.theme.LocalUltronMotionConfig
+import com.example.ui.theme.LocalUltronThemeTokens
+import com.example.ui.theme.ThemeMaterial
 import com.example.ui.theme.UltronCrimson
+import com.example.ui.theme.WallpaperFitMode
+import com.example.ui.theme.WallpaperPreset
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -93,13 +99,16 @@ fun HudBackdrop(
     content: @Composable BoxScope.() -> Unit
 ) {
     val motion = LocalUltronMotionConfig.current
+    val tokens = LocalUltronThemeTokens.current
+    val spec = tokens.spec
+    val animSpeed = spec.animationSpeed.coerceIn(0.2f, 2.2f)
     val animateBg = visualEffects == "FULL" && motion.allowParticlesAndScan
     val scanShift = if (animateBg) {
         val t = rememberInfiniteTransition(label = "hud_bg")
         val v by t.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing)),
+            animationSpec = infiniteRepeatable(tween((9000f / animSpeed).toInt().coerceIn(2800, 18000), easing = LinearEasing)),
             label = "scan_line"
         )
         v
@@ -108,79 +117,127 @@ fun HudBackdrop(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(JarvisVoid)
+            .background(
+                Brush.verticalGradient(
+                    listOf(tokens.background, tokens.secondaryBg, tokens.background)
+                )
+            )
     ) {
         if (visualEffects != "MINIMAL") {
-            val previewPainter = if (LocalInspectionMode.current) {
-                painterResource(id = R.drawable.img_ultron_cockpit_bg_1798528984419)
-            } else null
-            AsyncImage(
-                model = R.drawable.img_ultron_cockpit_bg_1798528984419,
-                contentDescription = null,
-                placeholder = previewPainter,
-                error = previewPainter,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(if (visualEffects == "FULL") 0.62f else 0.34f),
-                contentScale = ContentScale.Crop
-            )
+            val wallpaperModel: Any? = when (spec.wallpaperPreset) {
+                WallpaperPreset.COCKPIT_HUD -> R.drawable.img_ultron_cockpit_bg_1798528984419
+                WallpaperPreset.QUANTUM_NEBULA -> R.drawable.img_wallpaper_quantum_nebula_1798535960317
+                WallpaperPreset.OBSIDIAN_METAL -> R.drawable.img_wallpaper_obsidian_metal_1798535961935
+                WallpaperPreset.HOLO_EARTH -> R.drawable.img_ultron_holo_earth_1798528984637
+                WallpaperPreset.CUSTOM_URI -> spec.customWallpaperUri.takeIf { it.isNotBlank() }
+                    ?: R.drawable.img_ultron_cockpit_bg_1798528984419
+                else -> null
+            }
+            if (wallpaperModel != null) {
+                val previewPainter = if (LocalInspectionMode.current && wallpaperModel is Int) {
+                    painterResource(id = wallpaperModel)
+                } else null
+                val contentScale = when (spec.wallpaperFit) {
+                    WallpaperFitMode.FIT -> ContentScale.Fit
+                    WallpaperFitMode.STRETCH -> ContentScale.FillBounds
+                    WallpaperFitMode.FILL_CROP -> ContentScale.Crop
+                }
+                val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && spec.wallpaperBlur > 0.02f) {
+                    Modifier.blur((spec.wallpaperBlur * 16f).dp)
+                } else {
+                    Modifier
+                }
+                AsyncImage(
+                    model = wallpaperModel,
+                    contentDescription = null,
+                    placeholder = previewPainter,
+                    error = previewPainter,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(blurModifier)
+                        .alpha((if (visualEffects == "FULL") spec.wallpaperBrightness else spec.wallpaperBrightness * 0.6f).coerceIn(0.08f, 1f)),
+                    contentScale = contentScale
+                )
+            }
+
             Canvas(modifier = Modifier.fillMaxSize()) {
+                // Dark/light veil overlay controlling readability over wallpapers
+                val overlayAlpha = spec.wallpaperOverlayAlpha.coerceIn(0f, 0.94f)
+                if (overlayAlpha > 0.01f) {
+                    drawRect(color = tokens.background.copy(alpha = overlayAlpha))
+                }
+
+                // Procedural surface texture for non-image wallpaper presets
+                when (spec.wallpaperPreset) {
+                    WallpaperPreset.PROCEDURAL_CARBON -> {
+                        val gap = 14.dp.toPx()
+                        var x = -size.height
+                        while (x < size.width + size.height) {
+                            drawLine(Color.White.copy(alpha = 0.032f), Offset(x, 0f), Offset(x + size.height, size.height), 1.2f)
+                            drawLine(Color.Black.copy(alpha = 0.25f), Offset(x + gap * 0.5f, 0f), Offset(x + size.height + gap * 0.5f, size.height), 1.2f)
+                            x += gap
+                        }
+                    }
+                    WallpaperPreset.PROCEDURAL_ARCTIC -> {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                listOf(tokens.accent.copy(alpha = 0.14f), Color.Transparent),
+                                center = Offset(size.width * 0.8f, size.height * 0.15f),
+                                radius = size.maxDimension * 0.7f
+                            )
+                        )
+                    }
+                    else -> Unit
+                }
+
                 val center = Offset(size.width / 2f, size.height * 0.34f)
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            JarvisCyan.copy(alpha = 0.14f),
-                            UltronCrimson.copy(alpha = 0.04f),
-                            JarvisVoid.copy(alpha = 0.42f),
-                            JarvisVoid.copy(alpha = 0.86f)
+                            tokens.glow.copy(alpha = (0.14f * tokens.glowIntensity).coerceIn(0f, 0.32f)),
+                            tokens.secondary.copy(alpha = (0.04f * tokens.glowIntensity).coerceIn(0f, 0.16f)),
+                            Color.Transparent
                         ),
                         center = center,
                         radius = size.maxDimension * 0.72f
                     )
                 )
-                // Futuristic metallic cockpit frame bevel at top (cyan + subtle crimson edge streaks)
+                // Theme-matched precision top edge horizon line
                 drawLine(
                     brush = Brush.horizontalGradient(
                         listOf(
-                            UltronCrimson.copy(alpha = 0.55f),
-                            JarvisCyan.copy(alpha = 0.70f),
-                            JarvisCyan.copy(alpha = 0.25f),
-                            JarvisCyan.copy(alpha = 0.70f),
-                            UltronCrimson.copy(alpha = 0.55f)
+                            tokens.secondary.copy(alpha = 0.55f),
+                            tokens.primary.copy(alpha = 0.78f),
+                            tokens.primary.copy(alpha = 0.25f),
+                            tokens.primary.copy(alpha = 0.78f),
+                            tokens.secondary.copy(alpha = 0.55f)
                         )
                     ),
                     start = Offset(0f, 1.5.dp.toPx()),
                     end = Offset(size.width, 1.5.dp.toPx()),
                     strokeWidth = 2.dp.toPx()
                 )
-                if (visualEffects == "FULL") {
+                if (visualEffects == "FULL" && (spec.wallpaperPreset == WallpaperPreset.NEURAL_GRID || spec.wallpaperPreset == WallpaperPreset.COCKPIT_HUD)) {
                     val step = 44.dp.toPx()
+                    val gridAlpha = if (tokens.isLight) 0.045f else 0.032f
                     var x = 0f
                     while (x < size.width) {
-                        drawLine(
-                            color = JarvisCyan.copy(alpha = 0.028f),
-                            start = Offset(x, 0f),
-                            end = Offset(x, size.height),
-                            strokeWidth = 1f
-                        )
+                        drawLine(tokens.primary.copy(alpha = gridAlpha), Offset(x, 0f), Offset(x, size.height), 1f)
                         x += step
                     }
                     var y = 0f
                     while (y < size.height) {
-                        drawLine(
-                            color = JarvisCyan.copy(alpha = 0.028f),
-                            start = Offset(0f, y),
-                            end = Offset(size.width, y),
-                            strokeWidth = 1f
-                        )
+                        drawLine(tokens.primary.copy(alpha = gridAlpha), Offset(0f, y), Offset(size.width, y), 1f)
                         y += step
                     }
+                }
+                if (visualEffects == "FULL" && motion.allowParticlesAndScan && !tokens.isLight) {
                     val scanY = size.height * scanShift
                     drawRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                JarvisCyan.copy(alpha = 0.055f),
+                                tokens.glow.copy(alpha = (0.06f * tokens.glowIntensity).coerceIn(0.01f, 0.14f)),
                                 Color.Transparent
                             ),
                             startY = scanY - 36.dp.toPx(),
@@ -598,24 +655,53 @@ fun HolographicPedestalCanvas(
 @Composable
 fun HudGlassCard(
     modifier: Modifier = Modifier,
-    borderColor: Color = JarvisBorderSubtle,
-    cornerAccent: Color = JarvisCyan,
+    borderColor: Color = Color.Unspecified,
+    cornerAccent: Color = Color.Unspecified,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val tokens = LocalUltronThemeTokens.current
+    val resolvedBorder = if (borderColor == Color.Unspecified) tokens.border else borderColor
+    val resolvedAccent = if (cornerAccent == Color.Unspecified) tokens.primary else cornerAccent
+    val shape = RoundedCornerShape(tokens.cornerRadius)
+    val topColor = tokens.surfaceElevated.copy(alpha = tokens.surfaceOpacity.coerceIn(0.35f, 1f))
+    val botColor = tokens.surface.copy(alpha = (tokens.surfaceOpacity * 0.96f).coerceIn(0.32f, 1f))
+
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(JarvisGlassTop, JarvisGlass)
-                )
-            )
-            .border(1.dp, borderColor, shape)
+            .background(brush = Brush.verticalGradient(colors = listOf(topColor, botColor)))
+            .border(tokens.borderThickness, resolvedBorder, shape)
             .drawBehind {
+                // Material-specific subtle finish (zero heavy bitmap overhead)
+                when (tokens.material) {
+                    ThemeMaterial.CARBON_FIBRE -> {
+                        val gap = 10.dp.toPx()
+                        var x = -size.height
+                        while (x < size.width + size.height) {
+                            drawLine(Color.White.copy(alpha = 0.025f), Offset(x, 0f), Offset(x + size.height, size.height), 1f)
+                            x += gap
+                        }
+                    }
+                    ThemeMaterial.BRUSHED_TITANIUM, ThemeMaterial.DARK_GUNMETAL -> {
+                        val step = 6.dp.toPx()
+                        var y = 0f
+                        while (y < size.height) {
+                            drawLine(Color.White.copy(alpha = if (tokens.isLight) 0.06f else 0.018f), Offset(0f, y), Offset(size.width, y), 0.7f)
+                            y += step
+                        }
+                    }
+                    ThemeMaterial.FROSTED_GLASS, ThemeMaterial.HOLOGRAPHIC_GLASS -> {
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                listOf(Color.White.copy(alpha = 0.08f), Color.Transparent, tokens.glow.copy(alpha = 0.05f))
+                            )
+                        )
+                    }
+                    else -> Unit
+                }
                 drawLine(
                     brush = Brush.horizontalGradient(
-                        listOf(Color.Transparent, cornerAccent.copy(alpha = 0.5f), Color.Transparent)
+                        listOf(Color.Transparent, resolvedAccent.copy(alpha = 0.55f), Color.Transparent)
                     ),
                     start = Offset(12.dp.toPx(), 1f),
                     end = Offset(size.width - 12.dp.toPx(), 1f),
@@ -623,7 +709,7 @@ fun HudGlassCard(
                 )
                 val tick = 9.dp.toPx()
                 val stroke = 1.8.dp.toPx()
-                val accent = cornerAccent.copy(alpha = 0.78f)
+                val accent = resolvedAccent.copy(alpha = (0.78f * tokens.glowIntensity.coerceIn(0.35f, 1.2f)).coerceAtMost(1f))
                 drawLine(accent, Offset(0f, 0f), Offset(tick, 0f), stroke)
                 drawLine(accent, Offset(0f, 0f), Offset(0f, tick), stroke)
                 drawLine(accent, Offset(size.width, 0f), Offset(size.width - tick, 0f), stroke)
@@ -633,7 +719,7 @@ fun HudGlassCard(
                 drawLine(accent, Offset(size.width, size.height), Offset(size.width - tick, size.height), stroke)
                 drawLine(accent, Offset(size.width, size.height), Offset(size.width, size.height - tick), stroke)
             }
-            .padding(12.dp)
+            .padding(tokens.uiSpacing)
     ) {
         Column(content = content)
     }
@@ -645,24 +731,29 @@ fun HudFloatingGlassPanel(
     subtitle: String,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    accentColor: Color = JarvisCyan,
+    accentColor: Color = Color.Unspecified,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val tokens = LocalUltronThemeTokens.current
+    val resolvedAccent = if (accentColor == Color.Unspecified) tokens.primary else accentColor
+    val shape = RoundedCornerShape((tokens.cornerRadius.value + 4f).dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(
                 brush = Brush.verticalGradient(
-                    colors = listOf(JarvisGlassTop.copy(alpha = 0.96f), JarvisGlassStrong)
+                    colors = listOf(
+                        tokens.surfaceElevated.copy(alpha = tokens.windowOpacity),
+                        tokens.surface.copy(alpha = tokens.windowOpacity)
+                    )
                 )
             )
-            .border(1.2.dp, accentColor.copy(alpha = 0.65f), shape)
+            .border((tokens.borderThickness.value + 0.2f).dp, resolvedAccent.copy(alpha = 0.65f), shape)
             .drawBehind {
                 drawLine(
                     brush = Brush.horizontalGradient(
-                        colors = listOf(Color.Transparent, accentColor.copy(alpha = 0.85f), Color.Transparent)
+                        colors = listOf(Color.Transparent, resolvedAccent.copy(alpha = 0.85f), Color.Transparent)
                     ),
                     start = Offset(16.dp.toPx(), 1.5f),
                     end = Offset(size.width - 16.dp.toPx(), 1.5f),
@@ -681,7 +772,7 @@ fun HudFloatingGlassPanel(
                     Text(
                         text = title.uppercase(),
                         style = MaterialTheme.typography.titleLarge,
-                        color = JarvisArcWhite,
+                        color = tokens.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

@@ -36,6 +36,9 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -72,23 +75,26 @@ data class DeckDestination(
 fun CommandDeckScreen(onNavigate: (String) -> Unit) {
     val modules = listOf(
         DeckDestination("music_studio", "AI Music Studio", "Compose original BN/HI/EN tracks & play instantly", Icons.Default.LibraryMusic, JarvisEmerald),
-        DeckDestination("media_player", "Music & Library", "Background player, online search & playlists", Icons.Default.MusicNote, JarvisCyan),
-        DeckDestination("video_player", "Video Theater", "Floating video player, search & small/fullscreen", Icons.Default.SmartDisplay, UltronCrimson),
-        DeckDestination("universal_search", "AI Search", "Web, videos, music, images, files & AI summary", Icons.Default.Search, JarvisAmber),
+        DeckDestination("media_player", "Music & Library", "Background player, 5-band EQ & WAV trim", Icons.Default.MusicNote, JarvisCyan),
+        DeckDestination("video_player", "Video Theater", "Floating video, SRT subtitles & MP4 clip trim", Icons.Default.SmartDisplay, UltronCrimson),
+        DeckDestination("universal_search", "AI Search & Research", "Web, local notes/logs search & fact briefs", Icons.Default.Search, JarvisAmber),
         DeckDestination("web_browser", "ULTRON Browser", "Multi-tab WebView browser, bookmarks & history", Icons.Default.Public, JarvisElectricBlue),
-        DeckDestination("task_manager", "Agents & Tasks", "9 AI agents, multi-step planner & voice macros", Icons.Default.Hub, UltronCrimson),
+        DeckDestination("knowledge_base", "Knowledge Base", "Folders, tags, PDF/TXT import & cited AI Q&A", Icons.Default.MenuBook, JarvisCyan),
+        DeckDestination("creative_studio", "Creative Studio", "Gemini artwork, HTML slide decks, SRT & SVG", Icons.Default.AutoAwesome, JarvisAmber),
+        DeckDestination("communication_hub", "Comm & Mail Hub", "Draft emails, tone rewrite, thread & scam scan", Icons.Default.Mail, JarvisEmerald),
+        DeckDestination("task_manager", "Agents & Tasks", "9 AI agents, replan while paused & scheduling", Icons.Default.Hub, UltronCrimson),
         DeckDestination("file_manager", "File Core", "SAF browser, Vault, PDF viewer & duplicates", Icons.Default.FolderOpen, JarvisCyan),
-        DeckDestination("desktop_workspace", "Desktop OS", "Multi-workspace floating windows & clipboard", Icons.Default.DesktopWindows, JarvisElectricBlue),
-        DeckDestination("developer_studio", "Dev Studio", "Code editor, AI debugger & snapshots", Icons.Default.Code, JarvisEmerald),
-        DeckDestination("diagnostics", "Diagnostics", "Token usage, latency, crash log & backup JSON", Icons.Default.BugReport, JarvisAmber),
+        DeckDestination("desktop_workspace", "Desktop OS", "Multi-workspace floating windows & QR clipboard", Icons.Default.DesktopWindows, JarvisElectricBlue),
+        DeckDestination("developer_studio", "Dev Studio", "Syntax preview, code search, JSON & API tester", Icons.Default.Code, JarvisEmerald),
+        DeckDestination("diagnostics", "Diagnostics", "Token usage, latency, AES-GCM & CSV backup", Icons.Default.BugReport, JarvisAmber),
         DeckDestination("device_control", "Device Control", "Torch, volume, brightness, media, call & SMS", Icons.Default.Tune, JarvisCyan),
-        DeckDestination("app_launcher", "App Launcher", "Installed apps, quick search & settings", Icons.Default.Apps, JarvisIce),
-        DeckDestination("memory_center", "Memory Center", "Long-term memory, tasks, notes & history", Icons.Default.Memory, JarvisEmerald),
-        DeckDestination("assistant_tools", "Assistant Tools", "Weather, news, currency, calc & timer", Icons.Default.Build, JarvisCyan),
-        DeckDestination("notifications", "Notifications", "Listener shield, OTP & scam alert summaries", Icons.Default.NotificationsActive, JarvisAmber),
+        DeckDestination("app_launcher", "App Launcher", "Installed apps, app info, Store & roles", Icons.Default.Apps, JarvisIce),
+        DeckDestination("memory_center", "Memory Center", "Long-term memory, inline edit & learning", Icons.Default.Memory, JarvisEmerald),
+        DeckDestination("assistant_tools", "Assistant Tools", "Weather, currency, dual-pane translator & calc", Icons.Default.Build, JarvisCyan),
+        DeckDestination("notifications", "Notifications", "Category filters, Quiet Hours & spam shield", Icons.Default.NotificationsActive, JarvisAmber),
         DeckDestination("smart_home", "Smart Home", "Lights, plugs & Home Assistant link", Icons.Default.HomeWork, JarvisIce),
-        DeckDestination("automations", "Automations", "Charging, briefings & scheduled rules", Icons.Default.AutoMode, JarvisEmerald),
-        DeckDestination("privacy", "Privacy Center", "Permissions, mic shield & data wipe", Icons.Default.Security, JarvisAmber),
+        DeckDestination("automations", "Automations", "Conditions, delay rules, templates & logs", Icons.Default.AutoMode, JarvisEmerald),
+        DeckDestination("privacy", "Privacy Center", "Permissions, live service stop & audit log", Icons.Default.Security, JarvisAmber),
         DeckDestination("settings", "AI Settings", "Avatar, HUD theme, voice, wake & model", Icons.Default.Settings, JarvisCyan)
     )
 

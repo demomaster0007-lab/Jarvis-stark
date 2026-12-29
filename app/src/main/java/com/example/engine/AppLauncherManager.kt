@@ -8,9 +8,39 @@ import android.provider.MediaStore
 import android.provider.Settings
 import java.net.URLEncoder
 
+enum class AppSystemCategory(val label: String) {
+    SETTINGS("Settings"),
+    FILES("Files"),
+    CAMERA("Camera"),
+    GALLERY("Gallery"),
+    CALCULATOR("Calculator"),
+    CLOCK("Clock"),
+    CALENDAR("Calendar"),
+    CONTACTS("Contacts"),
+    PHONE("Phone"),
+    MESSAGES("Messages"),
+    BROWSER("Browser"),
+    MUSIC("Music"),
+    VIDEO("Video"),
+    DOWNLOADS("Downloads"),
+    PLAY_STORE("Store"),
+    SOCIAL("Social"),
+    GAME("Games"),
+    PRODUCTIVITY("Productivity"),
+    SYSTEM_UTIL("System Utility"),
+    OTHER("App")
+}
+
 data class InstalledAppInfo(
     val packageName: String,
-    val label: String
+    val label: String,
+    val launcherActivity: String = "",
+    val isSystemApp: Boolean = false,
+    val isPreinstalled: Boolean = false,
+    val category: AppSystemCategory = AppSystemCategory.OTHER,
+    val resizeMode: Int = 0,
+    val supportsMultiWindowManifest: Boolean = true,
+    val launchAvailable: Boolean = true
 )
 
 sealed interface LocalNativeCommand {
@@ -503,14 +533,62 @@ class AppLauncherManager(private val context: Context) {
         return runCatching {
             pm.queryIntentActivities(intent, 0)
                 .mapNotNull { resolveInfo ->
-                    val pkg = resolveInfo.activityInfo?.packageName ?: return@mapNotNull null
+                    val ai = resolveInfo.activityInfo ?: return@mapNotNull null
+                    val pkg = ai.packageName ?: return@mapNotNull null
                     if (pkg == context.packageName) return@mapNotNull null
-                    val label = resolveInfo.loadLabel(pm)?.toString().orEmpty().ifBlank { pkg }
-                    InstalledAppInfo(packageName = pkg, label = label)
+                    val label = resolveInfo.loadLabel(pm).toString().ifBlank { pkg }
+                    val appInfo = ai.applicationInfo
+                    val isSystem = appInfo != null &&
+                        (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                    val isUpdatedSystem = appInfo != null &&
+                        (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+                    val resizeMode = FreeformWindowHelper.readResizeModeSafe(ai)
+                    val supportsMw = FreeformWindowHelper.classifyManifestResizeable(resizeMode)
+                    InstalledAppInfo(
+                        packageName = pkg,
+                        label = label,
+                        launcherActivity = ai.name.orEmpty(),
+                        isSystemApp = isSystem,
+                        isPreinstalled = isSystem || isUpdatedSystem,
+                        category = classifyAppCategory(label, pkg, isSystem),
+                        resizeMode = resizeMode,
+                        supportsMultiWindowManifest = supportsMw,
+                        launchAvailable = ai.exported
+                    )
                 }
                 .distinctBy { it.packageName }
                 .sortedBy { it.label.lowercase() }
         }.getOrDefault(emptyList())
+    }
+
+    fun loadAppIcon(packageName: String): android.graphics.drawable.Drawable? {
+        return runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull()
+    }
+
+    fun classifyAppCategory(label: String, packageName: String, isSystem: Boolean): AppSystemCategory {
+        val l = "${label.lowercase()} ${packageName.lowercase()}"
+        return when {
+            "settings" in l -> AppSystemCategory.SETTINGS
+            "file manager" in l || "files" in l || "my files" in l || "documentsui" in l -> AppSystemCategory.FILES
+            "camera" in l -> AppSystemCategory.CAMERA
+            "gallery" in l || "photos" in l || "album" in l -> AppSystemCategory.GALLERY
+            "calculator" in l -> AppSystemCategory.CALCULATOR
+            "clock" in l || "alarm" in l -> AppSystemCategory.CLOCK
+            "calendar" in l -> AppSystemCategory.CALENDAR
+            "contacts" in l -> AppSystemCategory.CONTACTS
+            "dialer" in l || "telecom" in l || label.equals("Phone", ignoreCase = true) -> AppSystemCategory.PHONE
+            "messages" in l || "mms" in l || "sms" in l -> AppSystemCategory.MESSAGES
+            "chrome" in l || "browser" in l || "firefox" in l || "edge" in l || "opera" in l -> AppSystemCategory.BROWSER
+            "music" in l || "spotify" in l || "audio" in l -> AppSystemCategory.MUSIC
+            "youtube" in l || "video" in l || "netflix" in l || "vlc" in l -> AppSystemCategory.VIDEO
+            "download" in l -> AppSystemCategory.DOWNLOADS
+            "vending" in l || "play store" in l || "app market" in l -> AppSystemCategory.PLAY_STORE
+            "facebook" in l || "instagram" in l || "whatsapp" in l || "telegram" in l || "snapchat" in l || "twitter" in l || "reddit" in l -> AppSystemCategory.SOCIAL
+            "game" in l || "pubg" in l || "bgmi" in l || "freefire" in l || "minecraft" in l -> AppSystemCategory.GAME
+            "docs" in l || "sheets" in l || "notes" in l || "notion" in l || "office" in l || "drive" in l -> AppSystemCategory.PRODUCTIVITY
+            isSystem -> AppSystemCategory.SYSTEM_UTIL
+            else -> AppSystemCategory.OTHER
+        }
     }
 
     fun findBestMatch(query: String): InstalledAppInfo? {
@@ -760,5 +838,56 @@ class AppLauncherManager(private val context: Context) {
             openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             true
         }.getOrDefault(false)
+    }
+
+    fun openAppInfo(packageName: String): Boolean {
+        return runCatching {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openPlayStore(packageName: String): Boolean {
+        return runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrElse {
+            openUrl("https://play.google.com/store/apps/details?id=$packageName")
+        }
+    }
+
+    fun requestUninstall(packageName: String): Boolean {
+        return runCatching {
+            val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun inspectDefaultRoles(): List<Pair<String, String>> {
+        val pm = context.packageManager
+        fun labelForIntent(intent: Intent): String {
+            val res = pm.resolveActivity(intent, 0) ?: return "Not set"
+            return res.loadLabel(pm).toString().ifBlank { res.activityInfo?.packageName ?: "Default" }
+        }
+        val browser = labelForIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")))
+        val dialer = labelForIntent(Intent(Intent.ACTION_DIAL, Uri.parse("tel:12345")))
+        val home = labelForIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+        val assistant = labelForIntent(Intent(Intent.ACTION_ASSIST))
+        return listOf(
+            "Default Browser" to browser,
+            "Default Phone" to dialer,
+            "Default Home Launcher" to home,
+            "Default Assistant" to assistant
+        )
     }
 }

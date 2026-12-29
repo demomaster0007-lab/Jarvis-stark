@@ -853,5 +853,53 @@ class UltronEngineUnitTest {
         }
         assertTrue(cancelled)
     }
+
+    @Test
+    fun `arc reactor supports all 10 designs, 9 power states, and 9 activation stage labels`() {
+        assertEquals(10, com.example.engine.ArcReactorDesign.entries.size)
+        assertEquals(9, com.example.engine.ArcReactorPowerState.entries.size)
+        assertEquals("Stage 1/9 • Dormant Core", com.example.ui.components.reactorActivationStageLabel(0.05f))
+        assertEquals("Stage 9/9 • Continuous Idle", com.example.ui.components.reactorActivationStageLabel(1.0f))
+    }
+
+    @Test
+    fun `speech prosody estimates realistic viseme shapes for tts lip sync`() {
+        assertEquals("REST", SpeechProsody.estimateViseme("").first)
+        assertEquals("OPEN_A", SpeechProsody.estimateViseme("ah").first)
+        assertEquals("ROUND_O", SpeechProsody.estimateViseme("oh").first)
+        assertEquals("WIDE_E", SpeechProsody.estimateViseme("ee").first)
+        assertEquals("CLOSE_M", SpeechProsody.estimateViseme("mm").first)
+        assertTrue(SpeechProsody.estimateViseme("ah").second > 0.5f)
+        assertEquals(0f, SpeechProsody.estimateViseme("").second, 0.001f)
+    }
+
+    @Test
+    fun `theme engine provides 20 distinct built in themes, legacy aliases, and contrast helper`() {
+        val all = com.example.ui.theme.UltronThemeLibrary.ALL_BUILT_IN
+        assertEquals(20, all.size)
+        assertEquals(20, all.map { it.id }.toSet().size)
+        assertEquals(8, all.count { it.category == com.example.ui.theme.ThemeCategory.FUTURISTIC })
+        assertEquals(7, all.count { it.category == com.example.ui.theme.ThemeCategory.PROFESSIONAL })
+        assertEquals(5, all.count { it.category == com.example.ui.theme.ThemeCategory.ENERGY })
+        assertTrue(all.any { it.id == "ARCTIC_WHITE" && it.isLightTheme })
+        assertTrue(all.all { it.name.isNotBlank() && it.subtitle.isNotBlank() })
+
+        // Legacy alias compatibility
+        assertEquals(
+            com.example.ui.theme.UltronThemeLibrary.ULTRON_SIGNATURE.id,
+            com.example.ui.theme.UltronThemeLibrary.resolveById("CYAN").id
+        )
+        assertEquals(
+            com.example.ui.theme.UltronThemeLibrary.CRIMSON_REACTOR.id,
+            com.example.ui.theme.UltronThemeLibrary.resolveById("CRIMSON").id
+        )
+        // Contrast safety on white background
+        val adjusted = com.example.ui.theme.UltronThemeSpec.ensureReadableOn(
+            androidx.compose.ui.graphics.Color.White,
+            androidx.compose.ui.graphics.Color.White
+        )
+        assertTrue(adjusted != androidx.compose.ui.graphics.Color.White)
+    }
 }
+
 

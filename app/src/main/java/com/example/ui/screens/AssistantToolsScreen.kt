@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,6 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -28,9 +37,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,18 +61,35 @@ import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTextPrimary
 import com.example.ui.theme.JarvisTextSecondary
 import com.example.viewmodel.JarvisViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val TRANSLATION_LANGS = listOf(
+    "en" to "English",
+    "bn" to "Bengali",
+    "hi" to "Hindi",
+    "es" to "Spanish",
+    "ar" to "Arabic",
+    "fr" to "French",
+    "de" to "German",
+    "ja" to "Japanese"
+)
 
 @Composable
 fun AssistantToolsScreen(
     viewModel: JarvisViewModel,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val uiScope = rememberCoroutineScope()
     val weather by viewModel.weatherReport.collectAsStateWithLifecycle()
     val currency by viewModel.currencyResult.collectAsStateWithLifecycle()
     val wiki by viewModel.wikiResult.collectAsStateWithLifecycle()
     val webSummary by viewModel.webSummaryText.collectAsStateWithLifecycle()
     val busy by viewModel.toolsBusy.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
 
     var city by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("100") }
@@ -76,6 +104,22 @@ fun AssistantToolsScreen(
     var calcOut by remember { mutableStateOf("") }
     var unitVal by remember { mutableStateOf("10") }
     var unitOut by remember { mutableStateOf("") }
+
+    val txtFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            uiScope.launch {
+                val content = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty().take(5000)
+                }
+                if (content.isNotBlank()) {
+                    translateInput = content
+                    viewModel.translateWithGemini(content, translateTarget) { translatedOutput = it }
+                } else {
+                    viewModel.showBanner("Selected text file is empty.")
+                }
+            }
+        }
+    }
 
     // Stopwatch
     var swRunning by remember { mutableStateOf(false) }
@@ -115,7 +159,7 @@ fun AssistantToolsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            HudSubScreenHeader("Assistant Tools", "Real-time intelligence, math, timers & utilities", onBack)
+            HudSubScreenHeader("Assistant Tools", "Real-time intelligence, translator, math & timers", onBack)
 
             if (busy) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = JarvisCyan)
@@ -235,35 +279,113 @@ fun AssistantToolsScreen(
             @Composable
             fun TranslatorSection(modifier: Modifier = Modifier) {
                 Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionHeaderText("Multilingual Translator (Gemini)", Modifier.padding(horizontal = 4.dp))
+                    SectionHeaderText("Dual-Pane Conversation Translator", Modifier.padding(horizontal = 4.dp))
                     HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Auto-detect source • Gemini Cloud translate • Android TTS voice",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = JarvisTextMuted,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { txtFilePicker.launch(arrayOf("text/*")) },
+                                modifier = Modifier.testTag("translate_txt_file_btn")
+                            ) {
+                                Icon(Icons.Default.UploadFile, contentDescription = "Translate TXT file", tint = JarvisCyan)
+                            }
+                        }
                         OutlinedTextField(
                             value = translateInput,
                             onValueChange = { translateInput = it },
-                            placeholder = { Text("Text to translate...", color = JarvisTextMuted) },
-                            modifier = Modifier.fillMaxWidth()
+                            placeholder = { Text("Enter phrase or import .txt file (auto-detected language)...", color = JarvisTextMuted) },
+                            modifier = Modifier.fillMaxWidth().testTag("translator_input")
                         )
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Bengali", "Hindi", "English").forEach { lang ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TRANSLATION_LANGS.forEach { (code, fullName) ->
+                                val selected = translateTarget == fullName
                                 Surface(
-                                    modifier = Modifier.weight(1f).height(48.dp).clickable {
-                                        translateTarget = lang
-                                        viewModel.translateWithGemini(translateInput, lang) { translatedOutput = it }
-                                    },
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clickable {
+                                            translateTarget = fullName
+                                            viewModel.translateWithGemini(translateInput, fullName) { translatedOutput = it }
+                                        }
+                                        .testTag("translate_lang_$code"),
                                     shape = RoundedCornerShape(8.dp),
-                                    color = if (translateTarget == lang) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
-                                    border = BorderStroke(1.dp, JarvisBorderSubtle)
+                                    color = if (selected) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
+                                    border = BorderStroke(1.dp, if (selected) JarvisCyan else JarvisBorderSubtle)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(lang.uppercase(), style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                        Text("${code.uppercase()} • $fullName", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
                                     }
                                 }
                             }
                         }
                         if (translatedOutput.isNotBlank()) {
                             Spacer(Modifier.height(8.dp))
-                            Text(translatedOutput, style = MaterialTheme.typography.bodyLarge, color = JarvisEmerald)
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = JarvisEmerald.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, JarvisEmerald.copy(alpha = 0.45f))
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("TRANSLATED ($translateTarget)", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                                        Row {
+                                            IconButton(
+                                                onClick = {
+                                                    val tmp = translateInput
+                                                    translateInput = translatedOutput
+                                                    translatedOutput = tmp
+                                                },
+                                                modifier = Modifier.testTag("swap_translation_btn")
+                                            ) {
+                                                Icon(Icons.Default.SwapHoriz, contentDescription = "Swap source and translated", tint = JarvisIce)
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    val langTag = when (translateTarget) {
+                                                        "Bengali" -> "bn-IN"
+                                                        "Hindi" -> "hi-IN"
+                                                        "Spanish" -> "es-ES"
+                                                        "Arabic" -> "ar-SA"
+                                                        "French" -> "fr-FR"
+                                                        "German" -> "de-DE"
+                                                        "Japanese" -> "ja-JP"
+                                                        else -> settings.voiceLanguage
+                                                    }
+                                                    viewModel.voiceEngine.speak(
+                                                        text = translatedOutput,
+                                                        languageTag = langTag,
+                                                        preferredVoiceName = settings.selectedVoiceName,
+                                                        speed = settings.speechSpeed,
+                                                        pitch = settings.speechPitch,
+                                                        volume = settings.voiceVolume
+                                                    )
+                                                },
+                                                modifier = Modifier.testTag("speak_translation_btn")
+                                            ) {
+                                                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Speak translated text", tint = JarvisEmerald)
+                                            }
+                                        }
+                                    }
+                                    Text(translatedOutput, style = MaterialTheme.typography.bodyLarge, color = JarvisEmerald)
+                                }
+                            }
                         }
                     }
                 }

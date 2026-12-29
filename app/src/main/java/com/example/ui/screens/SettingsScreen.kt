@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -47,8 +48,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.engine.ArcReactorConfig
 import com.example.engine.UltronPluginRegistry
 import com.example.engine.UltronUpdateInspector
+import com.example.service.UltronFloatingAvatarService
+import com.example.ui.components.ArcReactorStudioCard
 import com.example.ui.components.HudGlassCard
 import com.example.ui.components.HudSubScreenHeader
 import com.example.ui.components.SectionHeaderText
@@ -56,6 +60,9 @@ import com.example.ui.components.UltronBrandEmblem
 import com.example.ui.components.UltronFullLogo
 import com.example.ui.components.UltronLogoState
 import com.example.ui.components.UltronLogoVariant
+import com.example.ui.components.UltronThemeStudioCard
+import com.example.ui.theme.UltronThemeLibrary
+import com.example.ui.theme.UltronThemeSpec
 import com.example.ui.theme.JarvisAmber
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisBorderBright
@@ -67,6 +74,7 @@ import com.example.ui.theme.JarvisIce
 import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTextPrimary
 import com.example.ui.theme.JarvisTextSecondary
+import com.example.ui.theme.UltronCrimson
 import com.example.viewmodel.JarvisViewModel
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
@@ -116,9 +124,10 @@ fun SettingsScreen(
 
     val showEngine = matchesSection("gemini", "model", "ai", "hydrogen", "flash", "firebase")
     val showAvatar = matchesSection("avatar", "theme", "hud", "color", "visual", "boot", "startup", "proactive", "eye", "scale", "window", "snap", "audio", "desktop")
+    val showReactor = matchesSection("reactor", "arc", "glow", "particle", "overlay", "floating", "bubble", "quality", "graphics", "ultra", "battery", "studio", "avatar", "theme", "wallpaper", "material", "obsidian", "arctic", "font", "blur", "color")
     val showVoice = matchesSection("personality", "voice", "pitch", "speed", "tts", "speak", "address")
     val showWake = matchesSection("wake", "standby", "microphone", "battery", "service", "sensitivity", "barge", "privacy")
-    val showPlugins = matchesSection("plugin", "extension", "module", "tool", "update", "version")
+    val showPlugins = matchesSection("plugin", "extension", "module", "tool", "update", "version", "motion", "contrast")
 
     BoxWithConstraints(
         modifier = Modifier
@@ -217,7 +226,7 @@ fun SettingsScreen(
                                 "AVATAR_HOLO" to "HOLO WIRE",
                                 "AVATAR_MALE" to "MASCULINE",
                                 "AVATAR_FEMALE" to "FEMININE",
-                                "CORE" to "ARC CORE",
+                                "CORE" to "3D + CORE",
                                 "CUSTOM" to "CUSTOM PHOTO"
                             ).forEach { (styleId, label) ->
                                 val active = settings.avatarStyle == styleId
@@ -818,6 +827,174 @@ fun SettingsScreen(
                 }
             }
 
+            @Composable
+            fun ReactorAndOverlaySection(modifier: Modifier = Modifier) {
+                val activeReactor = remember(settings.arcReactorConfigJson) {
+                    ArcReactorConfig.deserialize(settings.arcReactorConfigJson)
+                }
+                val savedReactorPresets = remember(settings.arcReactorPresetsJson) {
+                    ArcReactorConfig.deserializePresetList(settings.arcReactorPresetsJson)
+                }
+                val canOverlay = UltronFloatingAvatarService.canOverlay(context)
+                val currentQuality = when {
+                    settings.visualEffects == "FULL" && settings.animationIntensity == "CINEMATIC" -> "ULTRA"
+                    settings.visualEffects == "FULL" -> "HIGH"
+                    settings.visualEffects == "MINIMAL" -> "BATTERY_SAVER"
+                    else -> "BALANCED"
+                }
+
+                val customThemesList = remember(settings.customThemesJson) {
+                    UltronThemeSpec.deserializeList(settings.customThemesJson)
+                }
+                val activeThemeSpec = remember(settings.hudTheme, settings.activeThemeJson, customThemesList) {
+                    if (settings.activeThemeJson.isNotBlank()) {
+                        UltronThemeSpec.deserialize(settings.activeThemeJson, UltronThemeLibrary.resolveById(settings.hudTheme, customThemesList))
+                    } else {
+                        UltronThemeLibrary.resolveById(settings.hudTheme, customThemesList)
+                    }
+                }
+                val recentThemeIds = remember(settings.recentThemeIds) {
+                    settings.recentThemeIds.split(",").filter { it.isNotBlank() }
+                }
+
+                Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeaderText("Theme Studio, Arc Reactor & 3D Quality", Modifier.padding(horizontal = 4.dp))
+                    UltronThemeStudioCard(
+                        activeTheme = activeThemeSpec,
+                        customThemes = customThemesList,
+                        favoriteIds = settings.favoriteThemeIds,
+                        recentIds = recentThemeIds,
+                        syncAvatar = settings.themeSyncAvatar,
+                        syncReactor = settings.themeSyncReactor,
+                        onApplyTheme = { viewModel.applyTheme(it) },
+                        onSaveCustomTheme = { viewModel.saveCustomTheme(it) },
+                        onDuplicateTheme = { viewModel.duplicateTheme(it) },
+                        onRenameCustomTheme = { id, name -> viewModel.renameCustomTheme(id, name) },
+                        onDeleteCustomTheme = { viewModel.deleteCustomTheme(it) },
+                        onToggleFavorite = { viewModel.toggleFavoriteTheme(it) },
+                        onImportJson = { viewModel.importThemeJson(it) },
+                        onExportJson = { viewModel.exportActiveThemeJson() },
+                        onResetDefault = { viewModel.resetThemeToDefault() },
+                        onSetSyncAvatar = { viewModel.setThemeAvatarSync(it) },
+                        onSetSyncReactor = { viewModel.setThemeReactorSync(it) },
+                        onStatusMessage = { viewModel.showBanner(it) },
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    ArcReactorStudioCard(
+                        currentConfig = activeReactor,
+                        savedPresets = savedReactorPresets,
+                        onApply = { viewModel.applyArcReactorConfig(it) },
+                        onSavePreset = { viewModel.saveArcReactorPreset(it) },
+                        onDeletePreset = { viewModel.deleteArcReactorPreset(it) },
+                        onRestoreDefault = { viewModel.restoreDefaultArcReactor() },
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+
+                    HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        Text("GRAPHICS QUALITY TIER", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                        Text(
+                            "Controls particle density, specular sheen, lens flare, and animation budget for smooth 60–120Hz output.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = JarvisTextMuted
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                "ULTRA" to "ULTRA",
+                                "HIGH" to "HIGH",
+                                "BALANCED" to "BALANCED",
+                                "BATTERY_SAVER" to "SAVER"
+                            ).forEach { (tier, label) ->
+                                val active = currentQuality == tier
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clickable {
+                                            when (tier) {
+                                                "ULTRA" -> viewModel.updateSettings { it.copy(visualEffects = "FULL", animationIntensity = "CINEMATIC", reducedMotion = false) }
+                                                "HIGH" -> viewModel.updateSettings { it.copy(visualEffects = "FULL", animationIntensity = "BALANCED", reducedMotion = false) }
+                                                "BALANCED" -> viewModel.updateSettings { it.copy(visualEffects = "BALANCED", animationIntensity = "BALANCED") }
+                                                else -> viewModel.updateSettings { it.copy(visualEffects = "MINIMAL", animationIntensity = "MINIMAL") }
+                                            }
+                                            viewModel.showBanner("Graphics tier set to $label.")
+                                        }
+                                        .testTag("graphics_tier_${tier.lowercase()}"),
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
+                                    border = BorderStroke(1.dp, if (active) JarvisCyan else JarvisBorderSubtle)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Floating Avatar Overlay Bubble", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                                Text(
+                                    if (canOverlay) "Optional draggable bubble over other apps (SYSTEM_ALERT_WINDOW granted)."
+                                    else "Requires Android 'Display over other apps' permission before enabling.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (canOverlay) JarvisEmerald else JarvisAmber
+                                )
+                            }
+                            Switch(
+                                checked = settings.floatingAvatarEnabled && canOverlay,
+                                onCheckedChange = { enabled ->
+                                    if (enabled && !UltronFloatingAvatarService.canOverlay(context)) {
+                                        viewModel.showBanner("Grant 'Display over other apps' first.")
+                                        runCatching {
+                                            val intent = Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:${context.packageName}")
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            context.startActivity(intent)
+                                        }
+                                    } else {
+                                        viewModel.setFloatingAvatarEnabled(enabled)
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisEmerald),
+                                modifier = Modifier.testTag("settings_floating_avatar_switch")
+                            )
+                        }
+                        if (!canOverlay) {
+                            Spacer(Modifier.height(6.dp))
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .clickable {
+                                        runCatching {
+                                            val intent = Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:${context.packageName}")
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            context.startActivity(intent)
+                                        }
+                                    }
+                                    .testTag("settings_grant_overlay_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = JarvisAmber.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, JarvisAmber)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("GRANT OVERLAY PERMISSION", style = MaterialTheme.typography.labelSmall, color = JarvisAmber)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (wideLandscape) {
                 if (showEngine || showAvatar) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -826,6 +1003,7 @@ fun SettingsScreen(
                         if (showEngine xor showAvatar) Spacer(Modifier.weight(1f))
                     }
                 }
+                if (showReactor) ReactorAndOverlaySection(Modifier.fillMaxWidth())
                 if (showVoice || showWake) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (showVoice) VoiceSection(Modifier.weight(1f))
@@ -837,6 +1015,7 @@ fun SettingsScreen(
             } else {
                 if (showEngine) EngineSection(Modifier.fillMaxWidth())
                 if (showAvatar) AvatarSection(Modifier.fillMaxWidth())
+                if (showReactor) ReactorAndOverlaySection(Modifier.fillMaxWidth())
                 if (showVoice) VoiceSection(Modifier.fillMaxWidth())
                 if (showWake) WakeSection(Modifier.fillMaxWidth())
                 if (showPlugins) PluginsAndUpdatesSection(Modifier.fillMaxWidth())

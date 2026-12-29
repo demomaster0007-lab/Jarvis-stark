@@ -51,7 +51,9 @@ data class AutomationEntity(
     val parameter: String = "",
     val scheduledTime: String = "08:00",
     val isEnabled: Boolean = true,
-    val lastRunAt: Long? = null
+    val lastRunAt: Long? = null,
+    val conditionType: String = "ANY", // "ANY" | "CHARGING" | "BATTERY_ABOVE_30" | "BATTERY_LOW" | "WIFI_CONNECTED"
+    val delaySeconds: Int = 0
 )
 
 @Entity(tableName = "notifications_log")
@@ -63,7 +65,9 @@ data class NotificationLogEntity(
     val message: String,
     val isSensitiveOtp: Boolean = false,
     val summary: String? = null,
-    val receivedAt: Long = System.currentTimeMillis()
+    val receivedAt: Long = System.currentTimeMillis(),
+    val category: String = "GENERAL", // "MESSAGE" | "OTP_FINANCE" | "PROMO_SPAM" | "CALL_ALERT" | "GENERAL"
+    val priorityScore: Int = 1 // 1=Normal, 2=Important, 3=Urgent
 )
 
 @Entity(tableName = "smart_home_devices")
@@ -196,3 +200,47 @@ data class SearchHistoryEntity(
     val searchedAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "knowledge_items")
+data class KnowledgeItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val folder: String = "Personal", // "Work" | "Study" | "Personal" | "Code" | "Research"
+    val tags: String = "",
+    val title: String,
+    val content: String,
+    val summary: String = "",
+    val sourceRef: String = "",
+    val linkedIds: String = "", // comma-separated KnowledgeItem IDs
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "clipboard_snippets")
+data class ClipboardSnippetEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val content: String,
+    val isPinned: Boolean = false,
+    val isFavorite: Boolean = false,
+    val isSensitive: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "automation_logs")
+data class AutomationLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val ruleId: Long = 0,
+    val ruleName: String,
+    val status: String, // "EXECUTED" | "SKIPPED_CONDITION" | "FAILED"
+    val details: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "research_entries")
+data class ResearchEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val topic: String,
+    val summary: String,
+    val verifiedFacts: String = "",
+    val inferences: String = "",
+    val citations: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)

@@ -87,6 +87,10 @@ import com.example.ui.theme.JarvisTextSecondary
 import com.example.ui.theme.JarvisVoid
 import com.example.viewmodel.JarvisViewModel
 
+import android.graphics.pdf.PdfRenderer
+import androidx.compose.runtime.LaunchedEffect
+import com.example.engine.JarvisTools
+
 @Composable
 fun VisionScreen(viewModel: JarvisViewModel) {
     val context = LocalContext.current
@@ -95,10 +99,22 @@ fun VisionScreen(viewModel: JarvisViewModel) {
     val visionState by viewModel.visionState.collectAsStateWithLifecycle()
     val a11yConnected by viewModel.accessibilityConnected.collectAsStateWithLifecycle()
     val screenSnapshot by viewModel.screenSnapshot.collectAsStateWithLifecycle()
+    val incomingBitmap by viewModel.sharedIncomingBitmap.collectAsStateWithLifecycle()
 
     var selectedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var compareBitmapB by remember { mutableStateOf<Bitmap?>(null) }
+    var compareMode by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("Identify key objects, read any visible text, and summarize clearly.") }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+
+    LaunchedEffect(incomingBitmap) {
+        val shared = incomingBitmap
+        if (shared != null) {
+            selectedBitmap = shared
+            viewModel.analyzeBitmap(shared, prompt)
+            viewModel.clearSharedIncomingBitmap()
+        }
+    }
 
     val cameraPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -183,6 +199,50 @@ fun VisionScreen(viewModel: JarvisViewModel) {
         }
     }
 
+    val photoPickerBLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()?.let { bmp ->
+                compareBitmapB = bmp
+                val bmpA = selectedBitmap
+                if (bmpA != null) {
+                    viewModel.compareBitmaps(bmpA, bmp, prompt)
+                }
+            }
+        }
+    }
+
+    val pdfScanLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    PdfRenderer(pfd).use { renderer ->
+                        if (renderer.pageCount > 0) {
+                            renderer.openPage(0).use { page ->
+                                val bmp = Bitmap.createBitmap(
+                                    (page.width * 2).coerceIn(480, 1400),
+                                    (page.height * 2).coerceIn(480, 1800),
+                                    Bitmap.Config.ARGB_8888
+                                )
+                                bmp.eraseColor(android.graphics.Color.WHITE)
+                                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                selectedBitmap = bmp
+                                viewModel.analyzeBitmap(bmp, "Read and summarize page 1 of this PDF document clearly.")
+                            }
+                        }
+                    }
+                }
+            }.onFailure {
+                viewModel.showBanner("Unable to render PDF page: ${it.localizedMessage}")
+            }
+        }
+    }
+
     val onPickPhoto: () -> Unit = {
         photoPickerLauncher.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -191,9 +251,10 @@ fun VisionScreen(viewModel: JarvisViewModel) {
 
     val presets = listOf(
         "OCR Text" to "Extract all visible text verbatim from this image.",
+        "Error Fix" to "Diagnose this error, stacktrace, or broken UI screenshot and explain the exact root cause and fix steps.",
         "Identify" to "Identify objects, devices, or scenes in this image clearly.",
         "Document" to "Summarize this document or screenshot and list key action items.",
-        "QR / Code" to "Read any QR codes, labels, barcodes, or technical identifiers visible."
+        "QR / URL" to "Read any QR codes, URLs, labels, barcodes, or technical identifiers verbatim."
     )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -249,6 +310,39 @@ fun VisionScreen(viewModel: JarvisViewModel) {
                             onScanOrCamera = onScanOrCamera,
                             onPickPhoto = onPickPhoto
                         )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable { pdfScanLauncher.launch(arrayOf("application/pdf")) }
+                                    .testTag("vision_pdf_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = JarvisGlass,
+                                border = BorderStroke(1.dp, JarvisBorderSubtle)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("PDF PAGE 1", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable {
+                                        compareMode = true
+                                        photoPickerBLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    }
+                                    .testTag("vision_compare_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (compareMode && compareBitmapB != null) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
+                                border = BorderStroke(1.dp, if (compareMode) JarvisBorderBright else JarvisBorderSubtle)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(if (compareBitmapB == null) "COMPARE A vs B" else "RE-COMPARE B", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                                }
+                            }
+                        }
                         VisionPresetRow(presets = presets) { presetPrompt ->
                             prompt = presetPrompt
                             selectedBitmap?.let { viewModel.analyzeBitmap(it, presetPrompt) }
@@ -274,9 +368,21 @@ fun VisionScreen(viewModel: JarvisViewModel) {
                             prompt = prompt,
                             hasBitmap = selectedBitmap != null,
                             onPromptChange = { prompt = it },
-                            onAnalyze = { selectedBitmap?.let { viewModel.analyzeBitmap(it, prompt) } }
+                            onAnalyze = {
+                                val bmpA = selectedBitmap
+                                val bmpB = compareBitmapB
+                                if (bmpA != null && compareMode && bmpB != null) {
+                                    viewModel.compareBitmaps(bmpA, bmpB, prompt)
+                                } else if (bmpA != null) {
+                                    viewModel.analyzeBitmap(bmpA, prompt)
+                                }
+                            }
                         )
-                        VisionAnalysisCard(visionState = visionState)
+                        VisionAnalysisCard(
+                            visionState = visionState,
+                            onSaveAsNote = { viewModel.saveVisionTextAsNote("Vision Capture") },
+                            onOpenDetectedUrl = { url -> viewModel.openInInternalBrowser(url) }
+                        )
                     }
                 }
             } else {
@@ -317,7 +423,11 @@ fun VisionScreen(viewModel: JarvisViewModel) {
                         onPromptChange = { prompt = it },
                         onAnalyze = { selectedBitmap?.let { viewModel.analyzeBitmap(it, prompt) } }
                     )
-                    VisionAnalysisCard(visionState = visionState)
+                    VisionAnalysisCard(
+                        visionState = visionState,
+                        onSaveAsNote = { viewModel.saveVisionTextAsNote("Vision Capture") },
+                        onOpenDetectedUrl = { url -> viewModel.openInInternalBrowser(url) }
+                    )
                     Spacer(Modifier.height(14.dp))
                 }
             }
@@ -558,7 +668,14 @@ private fun VisionPromptField(
 }
 
 @Composable
-private fun VisionAnalysisCard(visionState: com.example.viewmodel.VisionUiState) {
+private fun VisionAnalysisCard(
+    visionState: com.example.viewmodel.VisionUiState,
+    onSaveAsNote: () -> Unit = {},
+    onOpenDetectedUrl: (String) -> Unit = {}
+) {
+    val detectedUrl = remember(visionState.analysisText) {
+        JarvisTools.extractFirstUrl(visionState.analysisText)
+    }
     HudGlassCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -581,6 +698,41 @@ private fun VisionAnalysisCard(visionState: com.example.viewmodel.VisionUiState)
             style = MaterialTheme.typography.bodyMedium,
             color = if (visionState.errorMessage != null) JarvisCoral else JarvisTextPrimary
         )
+        if (visionState.analysisText.isNotBlank() && !visionState.isAnalyzing) {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clickable(onClick = onSaveAsNote)
+                        .testTag("vision_save_note_btn"),
+                    shape = RoundedCornerShape(8.dp),
+                    color = JarvisEmerald.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, JarvisEmerald)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("SAVE AS NOTE", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                    }
+                }
+                if (detectedUrl != null) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clickable { onOpenDetectedUrl(detectedUrl) }
+                            .testTag("vision_open_url_btn"),
+                        shape = RoundedCornerShape(8.dp),
+                        color = JarvisCyan.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, JarvisBorderBright)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("OPEN DETECTED URL", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

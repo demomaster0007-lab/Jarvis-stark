@@ -113,11 +113,14 @@ import com.example.ui.screens.AppLauncherScreen
 import com.example.ui.screens.AssistantToolsScreen
 import com.example.ui.screens.AutomationScreen
 import com.example.ui.screens.CommandDeckScreen
+import com.example.ui.screens.CommunicationHubScreen
+import com.example.ui.screens.CreativeStudioScreen
 import com.example.ui.screens.DesktopWorkspaceScreen
 import com.example.ui.screens.DeveloperStudioScreen
 import com.example.ui.screens.DeviceControlScreen
 import com.example.ui.screens.DiagnosticsCenterScreen
 import com.example.ui.screens.FileManagerScreen
+import com.example.ui.screens.KnowledgeBaseScreen
 import com.example.ui.screens.MainCoreScreen
 import com.example.ui.screens.MemoryCenterScreen
 import com.example.ui.screens.NotificationsScreen
@@ -141,7 +144,10 @@ import com.example.ui.theme.JarvisTextMuted
 import com.example.ui.theme.JarvisTheme
 import com.example.ui.theme.JarvisTitanium
 import com.example.ui.theme.JarvisVoid
+import com.example.ui.theme.LocalUltronThemeTokens
 import com.example.ui.theme.UltronCrimson
+import com.example.ui.theme.UltronThemeLibrary
+import com.example.ui.theme.UltronThemeSpec
 import com.example.viewmodel.JarvisViewModel
 import com.example.viewmodel.PendingSensitiveAction
 import kotlinx.coroutines.delay
@@ -216,8 +222,22 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            val activeThemeSpec = remember(settings.hudTheme, settings.activeThemeJson, settings.customThemesJson) {
+                val customs = UltronThemeSpec.deserializeList(settings.customThemesJson)
+                if (settings.activeThemeJson.isNotBlank()) {
+                    UltronThemeSpec.deserialize(settings.activeThemeJson, UltronThemeLibrary.resolveById(settings.hudTheme, customs))
+                } else {
+                    UltronThemeLibrary.resolveById(settings.hudTheme, customs)
+                }
+            }
+
+            val initialIntent = intent
+            LaunchedEffect(vm) {
+                vm.handleIncomingIntent(initialIntent)
+            }
+
             CompositionLocalProvider(LocalUltronMotionConfig provides motionConfig) {
-                JarvisTheme(hudTheme = settings.hudTheme) {
+                JarvisTheme(hudTheme = settings.hudTheme, themeSpec = activeThemeSpec) {
                     JarvisRootApp(
                         viewModel = vm,
                         performanceEngine = perfEngine,
@@ -245,6 +265,7 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(UltronBootReceiver.EXTRA_AUTO_ARM_WAKE, false)) {
             vmRef?.autoArmStandbyIfEligible()
         }
+        vmRef?.handleIncomingIntent(intent)
     }
 
     override fun onResume() {
@@ -267,12 +288,24 @@ class MainActivity : ComponentActivity() {
         val vm = vmRef
         if (vm != null && event.action == KeyEvent.ACTION_DOWN) {
             when {
-                event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_F -> {
+                event.isCtrlPressed && (event.keyCode == KeyEvent.KEYCODE_F || event.keyCode == KeyEvent.KEYCODE_SPACE) -> {
                     vm.openFloatingWindow(UltronFloatingWindowType.UNIVERSAL_SEARCH)
+                    return true
+                }
+                event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_K -> {
+                    vm.setCommandPaletteVisible(!vm.commandPaletteVisible.value)
                     return true
                 }
                 event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_M -> {
                     vm.openFloatingWindow(UltronFloatingWindowType.MEDIA_PLAYER)
+                    return true
+                }
+                event.isCtrlPressed && event.keyCode in listOf(
+                    KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_4
+                ) -> {
+                    val idx = event.keyCode - KeyEvent.KEYCODE_1
+                    vm.setActiveWorkspaceIndex(idx)
+                    vm.showBanner("Switched to Desktop Workspace ${idx + 1}")
                     return true
                 }
                 event.isAltPressed && event.keyCode == KeyEvent.KEYCODE_TAB -> {
@@ -284,6 +317,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 event.keyCode == KeyEvent.KEYCODE_ESCAPE -> {
+                    if (vm.commandPaletteVisible.value) {
+                        vm.setCommandPaletteVisible(false)
+                        return true
+                    }
                     val topVisible = vm.floatingWindows.value.values
                         .filter { it.isOpen && !it.isMinimized }
                         .maxByOrNull { it.zOrder }
@@ -570,6 +607,24 @@ fun JarvisRootApp(
                                     onBack = { navController.popBackStack() }
                                 )
                             }
+                            composable("knowledge_base") {
+                                KnowledgeBaseScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable("creative_studio") {
+                                CreativeStudioScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable("communication_hub") {
+                                CommunicationHubScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
                         }
 
                         // Persistent Multi-Window Floating Media, Video, Search & Browser Overlay
@@ -588,10 +643,11 @@ fun JarvisRootApp(
                                 .align(Alignment.TopCenter)
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
+                            val bannerTokens = LocalUltronThemeTokens.current
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = JarvisGlassStrong,
-                                border = BorderStroke(1.dp, JarvisBorderBright),
+                                color = bannerTokens.surfaceElevated.copy(alpha = 0.96f),
+                                border = BorderStroke(1.dp, bannerTokens.primary.copy(alpha = 0.72f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { viewModel.clearBanner() }
@@ -599,7 +655,7 @@ fun JarvisRootApp(
                                 Text(
                                     text = banner.orEmpty(),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = JarvisArcWhite,
+                                    color = bannerTokens.textPrimary,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                 )
                             }
@@ -664,10 +720,11 @@ fun JarvisRootApp(
         )
     }
     if (showThemesDialog) {
+        val dlgTokens = LocalUltronThemeTokens.current
         AlertDialog(
             onDismissRequest = { showThemesDialog = false },
-            containerColor = JarvisObsidian,
-            title = { Text("ULTRON HUD THEMES", color = JarvisArcWhite, style = MaterialTheme.typography.titleMedium) },
+            containerColor = dlgTokens.surface,
+            title = { Text("ULTRON HUD THEMES", color = dlgTokens.textPrimary, style = MaterialTheme.typography.titleMedium) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
@@ -687,8 +744,8 @@ fun JarvisRootApp(
                                 }
                                 .testTag("theme_pick_$id"),
                             shape = RoundedCornerShape(10.dp),
-                            color = if (active) color.copy(alpha = 0.20f) else JarvisTitanium.copy(alpha = 0.6f),
-                            border = BorderStroke(1.2.dp, if (active) color else JarvisBorderSubtle)
+                            color = if (active) color.copy(alpha = 0.20f) else dlgTokens.surfaceElevated.copy(alpha = 0.78f),
+                            border = BorderStroke(1.2.dp, if (active) color else dlgTokens.border)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -701,7 +758,7 @@ fun JarvisRootApp(
                                         .clip(CircleShape)
                                         .background(color)
                                 )
-                                Text(label, color = JarvisArcWhite, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                Text(label, color = dlgTokens.textPrimary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                                 if (active) Text("ACTIVE", color = color, style = MaterialTheme.typography.labelSmall)
                             }
                         }
@@ -712,7 +769,7 @@ fun JarvisRootApp(
                 TextButton(onClick = {
                     showThemesDialog = false
                     navigatePrimary("settings")
-                }) { Text("FULL SETTINGS", color = JarvisCyan) }
+                }) { Text("FULL SETTINGS", color = dlgTokens.primary) }
             },
             dismissButton = {
                 TextButton(onClick = { showThemesDialog = false }) { Text("CLOSE") }
@@ -721,10 +778,11 @@ fun JarvisRootApp(
     }
 
     if (showPowerDialog) {
+        val dlgTokens = LocalUltronThemeTokens.current
         AlertDialog(
             onDismissRequest = { showPowerDialog = false },
-            containerColor = JarvisObsidian,
-            title = { Text("POWER & STANDBY CONTROL", color = JarvisArcWhite, style = MaterialTheme.typography.titleMedium) },
+            containerColor = dlgTokens.surface,
+            title = { Text("POWER & STANDBY CONTROL", color = dlgTokens.textPrimary, style = MaterialTheme.typography.titleMedium) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
@@ -742,7 +800,7 @@ fun JarvisRootApp(
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 if (isWakeServiceRunning) "STOP ALWAYS-ON WAKE SERVICE" else "START ALWAYS-ON WAKE SERVICE",
-                                color = JarvisArcWhite,
+                                color = dlgTokens.textPrimary,
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
@@ -756,13 +814,13 @@ fun JarvisRootApp(
                                 showPowerDialog = false
                             },
                         shape = RoundedCornerShape(10.dp),
-                        color = JarvisTitanium.copy(alpha = 0.7f),
-                        border = BorderStroke(1.dp, JarvisBorderSubtle)
+                        color = dlgTokens.surfaceElevated.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, dlgTokens.border)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 if (isWakePrivacyMuted) "UNMUTE MICROPHONE" else "PRIVACY MUTE MICROPHONE",
-                                color = JarvisIce,
+                                color = dlgTokens.textPrimary,
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
@@ -790,7 +848,70 @@ fun JarvisRootApp(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showPowerDialog = false }) { Text("DONE", color = JarvisCyan) }
+                TextButton(onClick = { showPowerDialog = false }) { Text("DONE", color = dlgTokens.primary) }
+            }
+        )
+    }
+
+    val paletteVisible by viewModel.commandPaletteVisible.collectAsStateWithLifecycle()
+    if (paletteVisible) {
+        val dlgTokens = LocalUltronThemeTokens.current
+        var quickCmd by remember { mutableStateOf("") }
+        val quickRoutes = listOf(
+            "Universal Search (Ctrl+F / Ctrl+Space)" to "universal_search",
+            "Knowledge Base" to "knowledge_base",
+            "Creative Studio (Gemini Art / Deck / SVG)" to "creative_studio",
+            "Communication & Mail Hub" to "communication_hub",
+            "Agents & Task Command Centre" to "task_manager",
+            "Desktop Workspaces (Ctrl+1..4)" to "desktop_workspace",
+            "Developer Studio & API Tester" to "developer_studio",
+            "Security & Privacy Command Centre" to "privacy"
+        )
+        AlertDialog(
+            onDismissRequest = { viewModel.setCommandPaletteVisible(false) },
+            containerColor = dlgTokens.surface,
+            title = { Text("ULTRON COMMAND & SHORTCUTS PALETTE", color = dlgTokens.textPrimary, style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = quickCmd,
+                        onValueChange = { quickCmd = it },
+                        singleLine = true,
+                        placeholder = { Text("Run any ULTRON command...", color = dlgTokens.textMuted) },
+                        modifier = Modifier.fillMaxWidth().testTag("command_palette_input")
+                    )
+                    Text("SHORTCUTS: Ctrl+K Palette • Ctrl+Space Search • Ctrl+M Media • Alt+Tab Switch • Esc Minimize", style = MaterialTheme.typography.labelSmall, color = dlgTokens.textMuted)
+                    quickRoutes.filter { quickCmd.isBlank() || it.first.contains(quickCmd, true) }.forEach { (label, route) ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clickable {
+                                    viewModel.setCommandPaletteVisible(false)
+                                    handleRouteOrFloatingWindow(route)
+                                }
+                                .testTag("palette_route_$route"),
+                            shape = RoundedCornerShape(8.dp),
+                            color = dlgTokens.surfaceElevated.copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, dlgTokens.border)
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                                Text(label, color = dlgTokens.textPrimary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (quickCmd.isNotBlank()) {
+                        viewModel.sendUserMessage(quickCmd)
+                    }
+                    viewModel.setCommandPaletteVisible(false)
+                }) { Text("RUN", color = dlgTokens.primary) }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.setCommandPaletteVisible(false) }) { Text("CLOSE") }
             }
         )
     }
@@ -805,10 +926,11 @@ private fun UltronBottomNavDock(
     onSelectTab: (String) -> Unit,
     onCenterClick: () -> Unit
 ) {
-    val activeAccent = MaterialTheme.colorScheme.primary
+    val tokens = LocalUltronThemeTokens.current
+    val activeAccent = tokens.primary
     Surface(
-        color = JarvisObsidian.copy(alpha = 0.96f),
-        border = BorderStroke(1.dp, JarvisBorderSubtle),
+        color = tokens.surface.copy(alpha = tokens.taskbarOpacity.coerceIn(0.84f, 0.99f)),
+        border = BorderStroke(tokens.borderThickness.coerceAtMost(1.5.dp), tokens.border),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.navigationBarsPadding()) {
@@ -859,7 +981,7 @@ private fun UltronBottomNavDock(
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
-                                    listOf(activeAccent.copy(alpha = 0.30f), JarvisObsidian)
+                                    listOf(activeAccent.copy(alpha = 0.30f), tokens.background)
                                 )
                             )
                             .clickable(onClick = onCenterClick)
@@ -894,11 +1016,12 @@ private fun UltronBottomNavDock(
                 }
             }
 
-            // Reference cockpit footer strip
+            // Reference cockpit footer strip themed by LocalUltronThemeTokens
+            val footerTokens = LocalUltronThemeTokens.current
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(JarvisVoid.copy(alpha = 0.92f))
+                    .background(footerTokens.background.copy(alpha = footerTokens.taskbarOpacity))
                     .padding(horizontal = 14.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -906,13 +1029,13 @@ private fun UltronBottomNavDock(
                 Text(
                     text = "THINK  •  ANALYZE  •  EXECUTE",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, letterSpacing = 1.4.sp),
-                    color = JarvisTextMuted,
+                    color = footerTokens.textMuted,
                     maxLines = 1
                 )
                 Text(
                     text = "ULTRON - YOUR PERSONAL AI COMPANION",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, letterSpacing = 1.2.sp),
-                    color = JarvisTextMuted,
+                    color = footerTokens.textMuted,
                     maxLines = 1
                 )
             }
@@ -928,6 +1051,7 @@ private fun DockTabItem(
     activeAccent: Color,
     onClick: () -> Unit
 ) {
+    val tokens = LocalUltronThemeTokens.current
     val itemAccent = when {
         tab.route == "privacy" && selected -> UltronCrimson
         tab.route == "action_power" -> UltronCrimson.copy(alpha = 0.9f)
@@ -951,7 +1075,7 @@ private fun DockTabItem(
             Icon(
                 imageVector = tab.icon,
                 contentDescription = tab.label,
-                tint = if (selected) JarvisArcWhite else JarvisIce.copy(alpha = 0.85f),
+                tint = if (selected) tokens.textPrimary else tokens.textSecondary,
                 modifier = Modifier.size(if (compactLandscape) 18.dp else 20.dp)
             )
             Text(
@@ -960,7 +1084,7 @@ private fun DockTabItem(
                     fontSize = 9.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                 ),
-                color = if (selected) JarvisArcWhite else JarvisTextMuted,
+                color = if (selected) tokens.textPrimary else tokens.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

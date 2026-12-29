@@ -1,6 +1,9 @@
 package com.example.ui.components
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -10,6 +13,7 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -33,11 +37,16 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -45,18 +54,18 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.compose.material3.CircularProgressIndicator
@@ -87,12 +96,16 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.data.local.MediaTrackEntity
 import com.example.engine.MusicGenerationRequest
 import com.example.engine.UltronFloatingWindowType
+import com.example.engine.VideoMediaTools
 import com.example.ui.theme.JarvisAmber
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisBorderBright
@@ -111,10 +124,20 @@ import com.example.viewmodel.JarvisViewModel
 
 @Composable
 fun AiMusicStudioWindowBody(viewModel: JarvisViewModel) {
+    val context = LocalContext.current
     val busy by viewModel.musicGenBusy.collectAsStateWithLifecycle()
     val stage by viewModel.musicGenStage.collectAsStateWithLifecycle()
     val lastGen by viewModel.lastGeneratedMusic.collectAsStateWithLifecycle()
     val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
+    val isRecording by viewModel.isRecordingAudio.collectAsStateWithLifecycle()
+    val recordAmp by viewModel.recordAmplitude.collectAsStateWithLifecycle()
+
+    val micPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) viewModel.startVaultRecording()
+        else viewModel.showBanner("Microphone permission is needed for audio capture.")
+    }
 
     var prompt by remember { mutableStateOf("") }
     var genre by remember { mutableStateOf("Auto") }
@@ -250,6 +273,45 @@ fun AiMusicStudioWindowBody(viewModel: JarvisViewModel) {
                     }
                 }
             }
+            Surface(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clickable {
+                        if (isRecording) {
+                            viewModel.stopVaultRecording(autoPlay = true)
+                        } else {
+                            val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                            if (hasMic) viewModel.startVaultRecording()
+                            else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                    .testTag("music_record_voice_btn"),
+                shape = RoundedCornerShape(10.dp),
+                color = if (isRecording) UltronCrimson.copy(alpha = 0.24f) else JarvisGlass,
+                border = BorderStroke(1.dp, if (isRecording) UltronCrimson else JarvisBorderSubtle)
+            ) {
+                Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
+                        contentDescription = if (isRecording) "Stop recording" else "Record audio",
+                        tint = if (isRecording) UltronCrimson else JarvisEmerald,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (isRecording) "STOP" else "REC", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                }
+            }
+        }
+
+        if (isRecording) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("RECORDING .M4A TO VAULT (LIVE INPUT)", style = MaterialTheme.typography.labelSmall, color = UltronCrimson)
+                LinearProgressIndicator(
+                    progress = { recordAmp.coerceIn(0.05f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                    color = UltronCrimson
+                )
+            }
         }
 
         if (stage.isNotBlank()) {
@@ -333,10 +395,14 @@ fun MediaPlayerWindowBody(viewModel: JarvisViewModel) {
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val playlistItems by viewModel.playlistItems.collectAsStateWithLifecycle()
     val searchBusy by viewModel.mediaSearchBusy.collectAsStateWithLifecycle()
+    val eqState by viewModel.equalizerState.collectAsStateWithLifecycle()
 
     var activeTab by remember { mutableIntStateOf(0) } // 0: Play/Search, 1: Library, 2: Playlists, 3: Recent
     var musicQuery by remember { mutableStateOf("") }
     var newPlaylistName by remember { mutableStateOf("") }
+    var showEqTrimPanel by remember { mutableStateOf(false) }
+    var wavTrimStartSec by remember { mutableStateOf("0") }
+    var wavTrimEndSec by remember { mutableStateOf("10") }
 
     val mediaPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -493,8 +559,71 @@ fun MediaPlayerWindowBody(viewModel: JarvisViewModel) {
                     SelectableStudioChip(label = "EQ: ${audioState.eqPresetName}", selected = audioState.eqPresetName != "Normal") {
                         viewModel.mediaManager.cycleEqualizerPreset()
                     }
+                    SelectableStudioChip(label = "5-Band / Trim", selected = showEqTrimPanel, modifier = Modifier.testTag("media_eq_trim_toggle")) {
+                        showEqTrimPanel = !showEqTrimPanel
+                    }
                     IconButton(onClick = { viewModel.mediaManager.stopAudio() }) {
                         Icon(Icons.Default.Stop, contentDescription = "Stop audio", tint = UltronCrimson, modifier = Modifier.size(18.dp))
+                    }
+                }
+                if (showEqTrimPanel) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = JarvisObsidian,
+                        border = BorderStroke(1.dp, JarvisBorderSubtle),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(eqState.statusNote, style = MaterialTheme.typography.labelSmall, color = if (eqState.supported) JarvisEmerald else JarvisAmber)
+                            if (eqState.supported) {
+                                val minMb = eqState.minBandMb.toFloat()
+                                val maxMb = eqState.maxBandMb.toFloat().coerceAtLeast(minMb + 1f)
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                                    eqState.bandLevelsMb.forEachIndexed { idx, lvl ->
+                                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text("B${idx + 1}", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                                            Slider(
+                                                value = lvl.toFloat().coerceIn(minMb, maxMb),
+                                                onValueChange = { viewModel.setEqualizerBand(idx, it.toInt()) },
+                                                valueRange = minMb..maxMb
+                                            )
+                                        }
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Bass", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
+                                    Slider(
+                                        value = eqState.bassStrength.toFloat().coerceIn(0f, 1000f),
+                                        onValueChange = { viewModel.setBassBoostStrength(it.toInt()) },
+                                        valueRange = 0f..1000f,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            audioState.currentTrack?.let { curTrack ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(
+                                        value = wavTrimStartSec,
+                                        onValueChange = { wavTrimStartSec = it.filter(Char::isDigit).take(4) },
+                                        label = { Text("Start s") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedTextField(
+                                        value = wavTrimEndSec,
+                                        onValueChange = { wavTrimEndSec = it.filter(Char::isDigit).take(4) },
+                                        label = { Text("End s") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    SelectableStudioChip(label = "Trim WAV", selected = true, modifier = Modifier.testTag("trim_wav_btn")) {
+                                        val sMs = (wavTrimStartSec.toLongOrNull() ?: 0L) * 1000L
+                                        val eMs = (wavTrimEndSec.toLongOrNull() ?: 10L) * 1000L
+                                        viewModel.trimAudioTrackToVault(curTrack, sMs, eMs)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 audioState.errorMessage?.let {
@@ -633,10 +762,25 @@ fun VideoTheaterWindowBody(
     viewModel: JarvisViewModel,
     onRequestPip: () -> Unit
 ) {
+    val context = LocalContext.current
     val videoState by viewModel.videoPlaybackState.collectAsStateWithLifecycle()
     val results by viewModel.videoSearchResults.collectAsStateWithLifecycle()
     val busy by viewModel.mediaSearchBusy.collectAsStateWithLifecycle()
+    val subtitles by viewModel.loadedSubtitles.collectAsStateWithLifecycle()
     var videoQuery by remember { mutableStateOf("") }
+    var localThumb by remember { mutableStateOf<Bitmap?>(null) }
+    var showTrimPanel by remember { mutableStateOf(false) }
+    var clipStartSec by remember { mutableStateOf("0") }
+    var clipEndSec by remember { mutableStateOf("10") }
+
+    val srtPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.loadSubtitleFromUri(uri)
+    }
+
+    LaunchedEffect(videoState.localVideoTrack?.uriString) {
+        val uri = videoState.localVideoTrack?.uriString
+        localThumb = if (!uri.isNullOrBlank()) VideoMediaTools.extractThumbnail(context, uri) else null
+    }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Search Bar
@@ -765,6 +909,34 @@ fun VideoTheaterWindowBody(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            val activeCaption = VideoMediaTools.activeSubtitleAt(subtitles, videoState.positionMs)
+            if (!activeCaption.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = JarvisVoid.copy(alpha = 0.82f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 12.dp, vertical = 18.dp)
+                ) {
+                    Text(
+                        text = activeCaption,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JarvisArcWhite,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            localThumb?.let { bmp ->
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "Local video thumbnail",
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                )
+            }
         }
 
         // Video Controls Row
@@ -795,6 +967,30 @@ fun VideoTheaterWindowBody(
             SelectableStudioChip(label = videoState.aspectMode, selected = videoState.aspectMode != "FIT") {
                 viewModel.mediaManager.cycleVideoAspectMode()
             }
+            IconButton(
+                onClick = { srtPicker.launch(arrayOf("*/*")) },
+                modifier = Modifier.testTag("video_load_srt_btn")
+            ) {
+                Icon(Icons.Default.Subtitles, contentDescription = "Load SRT/VTT subtitles", tint = if (subtitles.isNotEmpty()) JarvisEmerald else JarvisIce)
+            }
+            videoState.currentVideo?.let { curVid ->
+                IconButton(
+                    onClick = {
+                        viewModel.addNote("TODO", "Watch Later: ${curVid.title}", curVid.watchUrl.ifBlank { curVid.streamOrEmbedUrl })
+                    },
+                    modifier = Modifier.testTag("video_watch_later_btn")
+                ) {
+                    Icon(Icons.Default.BookmarkAdd, contentDescription = "Save to Watch Later", tint = JarvisAmber)
+                }
+            }
+            if (videoState.localVideoTrack != null) {
+                IconButton(
+                    onClick = { showTrimPanel = !showTrimPanel },
+                    modifier = Modifier.testTag("video_trim_toggle_btn")
+                ) {
+                    Icon(Icons.Default.ContentCut, contentDescription = "Trim video clip", tint = JarvisCyan)
+                }
+            }
             IconButton(onClick = { viewModel.toggleMaximizeFloatingWindow(UltronFloatingWindowType.VIDEO_PLAYER) }) {
                 Icon(Icons.Default.Fullscreen, contentDescription = "Fullscreen theater", tint = JarvisCyan)
             }
@@ -807,6 +1003,31 @@ fun VideoTheaterWindowBody(
             if (videoState.currentVideo?.isYouTube == true) {
                 SelectableStudioChip(label = "Watch Fallback", selected = false) {
                     viewModel.mediaManager.switchVideoToWatchFallback()
+                }
+            }
+        }
+        if (showTrimPanel && videoState.localVideoTrack != null) {
+            val localTrack = videoState.localVideoTrack!!
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = clipStartSec,
+                    onValueChange = { clipStartSec = it.filter(Char::isDigit).take(4) },
+                    label = { Text("Start s") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = clipEndSec,
+                    onValueChange = { clipEndSec = it.filter(Char::isDigit).take(4) },
+                    label = { Text("End s") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                SelectableStudioChip(label = "Trim MP4", selected = true, modifier = Modifier.testTag("trim_mp4_btn")) {
+                    val sMs = (clipStartSec.toLongOrNull() ?: 0L) * 1000L
+                    val eMs = (clipEndSec.toLongOrNull() ?: 10L) * 1000L
+                    viewModel.trimVideoTrackToVault(localTrack.uriString, localTrack.title, sMs, eMs)
+                    showTrimPanel = false
                 }
             }
         }

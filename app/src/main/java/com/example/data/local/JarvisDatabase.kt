@@ -27,9 +27,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistItemEntity::class,
         BrowserBookmarkEntity::class,
         BrowserHistoryEntity::class,
-        SearchHistoryEntity::class
+        SearchHistoryEntity::class,
+        KnowledgeItemEntity::class,
+        ClipboardSnippetEntity::class,
+        AutomationLogEntity::class,
+        ResearchEntryEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -49,6 +53,10 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
     abstract fun browserDao(): BrowserDao
     abstract fun searchHistoryDao(): SearchHistoryDao
+    abstract fun knowledgeItemDao(): KnowledgeItemDao
+    abstract fun clipboardSnippetDao(): ClipboardSnippetDao
+    abstract fun automationLogDao(): AutomationLogDao
+    abstract fun researchEntryDao(): ResearchEntryDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -192,6 +200,68 @@ abstract class JarvisDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE automations ADD COLUMN conditionType TEXT NOT NULL DEFAULT 'ANY'")
+                db.execSQL("ALTER TABLE automations ADD COLUMN delaySeconds INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE notifications_log ADD COLUMN category TEXT NOT NULL DEFAULT 'GENERAL'")
+                db.execSQL("ALTER TABLE notifications_log ADD COLUMN priorityScore INTEGER NOT NULL DEFAULT 1")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS knowledge_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        folder TEXT NOT NULL,
+                        tags TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        summary TEXT NOT NULL,
+                        sourceRef TEXT NOT NULL,
+                        linkedIds TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS clipboard_snippets (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        content TEXT NOT NULL,
+                        isPinned INTEGER NOT NULL,
+                        isFavorite INTEGER NOT NULL,
+                        isSensitive INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS automation_logs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        ruleId INTEGER NOT NULL,
+                        ruleName TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        details TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS research_entries (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        topic TEXT NOT NULL,
+                        summary TEXT NOT NULL,
+                        verifiedFacts TEXT NOT NULL,
+                        inferences TEXT NOT NULL,
+                        citations TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: JarvisDatabase? = null
 
@@ -202,7 +272,7 @@ abstract class JarvisDatabase : RoomDatabase() {
                     JarvisDatabase::class.java,
                     "jarvis_core.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()
                     .also { instance = it }

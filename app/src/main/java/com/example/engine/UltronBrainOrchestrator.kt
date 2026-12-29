@@ -397,7 +397,7 @@ class UltronPluginRegistry(context: Context) {
  * 7. Update & Compatibility Checker — honest version metadata without claiming silent APK installs.
  */
 object UltronUpdateInspector {
-    fun getInfo(context: Context, roomSchemaVersion: Int = 3): UpdateCompatibilityInfo {
+    fun getInfo(context: Context, roomSchemaVersion: Int = 4): UpdateCompatibilityInfo {
         val pkgInfo = runCatching {
             @Suppress("DEPRECATION")
             context.packageManager.getPackageInfo(context.packageName, 0)

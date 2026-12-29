@@ -20,12 +20,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -84,16 +87,38 @@ fun DiagnosticsCenterScreen(
         if (uri != null) viewModel.exportDiagnosticsToUri(uri)
     }
 
+    var backupPassphrase by remember { mutableStateOf("") }
+
     val exportBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null) viewModel.exportBackupToUri(uri)
+        if (uri != null) {
+            if (backupPassphrase.trim().length >= 4) {
+                viewModel.exportEncryptedBackupToUri(uri, backupPassphrase.trim())
+            } else {
+                viewModel.exportBackupToUri(uri)
+            }
+        }
     }
 
     val importBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) viewModel.importBackupFromUri(uri)
+        if (uri != null) {
+            viewModel.importBackupFromUriWithPassphrase(uri, backupPassphrase.trim())
+        }
+    }
+
+    val exportNotesCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) viewModel.exportNotesCsvToUri(uri)
+    }
+
+    val exportTaskCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) viewModel.exportTaskLogsCsvToUri(uri)
     }
 
     BoxWithConstraints(
@@ -247,19 +272,34 @@ fun DiagnosticsCenterScreen(
                 Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionHeaderText("Memory & Config Backup / Export", Modifier.padding(horizontal = 4.dp))
                     HudGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        OutlinedTextField(
+                            value = backupPassphrase,
+                            onValueChange = { backupPassphrase = it },
+                            singleLine = true,
+                            label = { Text("Backup Passphrase (4+ chars = AES-256-GCM)") },
+                            modifier = Modifier.fillMaxWidth().testTag("diag_backup_passphrase")
+                        )
+                        Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
-                                    .clickable { exportBackupLauncher.launch("ultron_backup.json") }
+                                    .clickable {
+                                        val name = if (backupPassphrase.trim().length >= 4) "ultron_encrypted_backup.json" else "ultron_backup.json"
+                                        exportBackupLauncher.launch(name)
+                                    }
                                     .testTag("diag_export_backup_btn"),
                                 shape = RoundedCornerShape(10.dp),
                                 color = JarvisEmerald.copy(alpha = 0.16f),
                                 border = BorderStroke(1.dp, JarvisEmerald)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Text("EXPORT BACKUP", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                                    Text(
+                                        if (backupPassphrase.trim().length >= 4) "EXPORT ENCRYPTED" else "EXPORT BACKUP",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = JarvisEmerald
+                                    )
                                 }
                             }
                             Surface(
@@ -274,6 +314,37 @@ fun DiagnosticsCenterScreen(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text("RESTORE BACKUP", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable { exportNotesCsvLauncher.launch("ultron_notes.csv") }
+                                    .testTag("diag_export_notes_csv_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = JarvisGlass,
+                                border = BorderStroke(1.dp, JarvisBorderSubtle)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("NOTES CSV", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable { exportTaskCsvLauncher.launch("ultron_tasks.csv") }
+                                    .testTag("diag_export_tasks_csv_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = JarvisGlass,
+                                border = BorderStroke(1.dp, JarvisBorderSubtle)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("TASKS CSV", style = MaterialTheme.typography.labelSmall, color = JarvisIce)
                                 }
                             }
                         }
