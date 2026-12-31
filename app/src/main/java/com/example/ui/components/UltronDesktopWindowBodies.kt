@@ -661,6 +661,28 @@ private fun SystemAccessReadinessSection(
             }
 
             OutlinedButton(
+                onClick = {
+                    val setupIntent = Intent(context, com.example.MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        putExtra(com.example.engine.UltronAssistantRoleHelper.EXTRA_OPEN_SETUP_WIZARD, true)
+                    }
+                    openIntent(setupIntent)
+                },
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("cc_open_assistant_wizard")
+            ) {
+                Icon(Icons.Default.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.size(6.dp))
+                Text(
+                    if (com.example.engine.UltronAssistantRoleHelper.isDefaultDigitalAssistant(context)) {
+                        "Manage Default Digital Assistant (Active)"
+                    } else {
+                        "Set Up Default Digital Assistant (Replace Gemini)"
+                    },
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+
+            OutlinedButton(
                 onClick = { openIntent(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) },
                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("cc_open_dev_options")
             ) {

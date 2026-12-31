@@ -111,6 +111,7 @@ import com.example.ui.theme.UltronMotionConfig
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.ApiAccountsScreen
 import com.example.ui.screens.AppLauncherScreen
+import com.example.ui.screens.AssistantSetupWizardScreen
 import com.example.ui.screens.AssistantToolsScreen
 import com.example.ui.screens.AutomationScreen
 import com.example.ui.screens.CommandDeckScreen
@@ -644,7 +645,17 @@ fun JarvisRootApp(
                                 PrivacyCenterScreen(viewModel = viewModel, onBack = { navigatePrimary("core") })
                             }
                             composable("settings") {
-                                SettingsScreen(viewModel = viewModel, onBack = { navigatePrimary("core") })
+                                SettingsScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navigatePrimary("core") },
+                                    onOpenAssistantSetup = { navController.navigate("assistant_setup") { launchSingleTop = true } }
+                                )
+                            }
+                            composable("assistant_setup") {
+                                AssistantSetupWizardScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
                             }
                             composable("file_manager") {
                                 FileManagerScreen(viewModel = viewModel, onBack = { navigatePrimary("core") })
@@ -952,6 +963,7 @@ fun JarvisRootApp(
             "Developer Studio & API Tester" to "developer_studio",
             "ULTRON Control Center (Mode A/B/C)" to "system",
             "API & Account Hub (OAuth 2.0 PKCE)" to "api_accounts",
+            "Default Digital Assistant Setup Wizard" to "assistant_setup",
             "Security & Privacy Command Centre" to "privacy"
         )
         AlertDialog(

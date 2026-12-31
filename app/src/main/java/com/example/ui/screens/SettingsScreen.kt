@@ -82,7 +82,8 @@ import androidx.compose.ui.graphics.Color
 @Composable
 fun SettingsScreen(
     viewModel: JarvisViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenAssistantSetup: () -> Unit = {}
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val voices by viewModel.availableVoices.collectAsStateWithLifecycle()
@@ -158,6 +159,57 @@ fun SettingsScreen(
                     unfocusedTextColor = JarvisTextPrimary
                 )
             )
+
+            // Prominent Android Default Digital Assistant Setup Wizard Entry Card
+            if (matchesSection("assistant", "default", "gemini", "voice", "wake", "setup", "wizard", "permission", "battery", "realme")) {
+                val assistantReadiness = remember(context) {
+                    com.example.engine.UltronAssistantRoleHelper.snapshot(context)
+                }
+                HudGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp)
+                        .clickable { onOpenAssistantSetup() }
+                        .testTag("settings_open_assistant_setup")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "DEFAULT DIGITAL ASSISTANT SETUP",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (assistantReadiness.isDefaultAssistant) JarvisEmerald else JarvisCyan
+                            )
+                            Text(
+                                if (assistantReadiness.isDefaultAssistant) {
+                                    "ULTRON is set as your Android Digital Assistant (${assistantReadiness.fullReadyCount}/${assistantReadiness.fullTotalCount} ready)"
+                                } else {
+                                    "Make ULTRON your system default assistant instead of Google Gemini/Assistant"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = JarvisTextPrimary
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = (if (assistantReadiness.isDefaultAssistant) JarvisEmerald else JarvisCyan).copy(alpha = 0.20f),
+                            border = BorderStroke(1.dp, if (assistantReadiness.isDefaultAssistant) JarvisEmerald else JarvisCyan),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    if (assistantReadiness.isDefaultAssistant) "MANAGE" else "SET UP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = JarvisArcWhite
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             @Composable
             fun EngineSection(modifier: Modifier = Modifier) {

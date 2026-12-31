@@ -96,7 +96,9 @@ data class JarvisSettings(
     val desktopFontId: String = "ULTRON_SCIFI", // "ULTRON_SCIFI" | "FLUENT_INTER" | "GEOMETRIC_JAKARTA" | "MONO_DEV"
     val keyboardShortcutsJson: String = "",
     val externalDisplayConfigJson: String = "",
-    val safRootsJson: String = ""
+    val safRootsJson: String = "",
+    val assistantSetupCompleted: Boolean = false,
+    val assistantAllowScreenContext: Boolean = false
 )
 
 class JarvisPreferences(private val context: Context) {
@@ -180,6 +182,8 @@ class JarvisPreferences(private val context: Context) {
         val KEYBOARD_SHORTCUTS_JSON = stringPreferencesKey("keyboard_shortcuts_json")
         val EXTERNAL_DISPLAY_CONFIG_JSON = stringPreferencesKey("external_display_config_json")
         val SAF_ROOTS_JSON = stringPreferencesKey("saf_roots_json")
+        val ASSISTANT_SETUP_COMPLETED = booleanPreferencesKey("assistant_setup_completed")
+        val ASSISTANT_ALLOW_SCREEN_CONTEXT = booleanPreferencesKey("assistant_allow_screen_context")
     }
 
     private fun decode(p: Preferences): JarvisSettings = JarvisSettings(
@@ -261,7 +265,9 @@ class JarvisPreferences(private val context: Context) {
         desktopFontId = p[Keys.DESKTOP_FONT_ID] ?: "ULTRON_SCIFI",
         keyboardShortcutsJson = p[Keys.KEYBOARD_SHORTCUTS_JSON] ?: "",
         externalDisplayConfigJson = p[Keys.EXTERNAL_DISPLAY_CONFIG_JSON] ?: "",
-        safRootsJson = p[Keys.SAF_ROOTS_JSON] ?: ""
+        safRootsJson = p[Keys.SAF_ROOTS_JSON] ?: "",
+        assistantSetupCompleted = p[Keys.ASSISTANT_SETUP_COMPLETED] ?: false,
+        assistantAllowScreenContext = p[Keys.ASSISTANT_ALLOW_SCREEN_CONTEXT] ?: false
     )
 
     val settingsFlow: Flow<JarvisSettings> = context.jarvisDataStore.data.map(::decode)
@@ -350,6 +356,8 @@ class JarvisPreferences(private val context: Context) {
             p[Keys.KEYBOARD_SHORTCUTS_JSON] = next.keyboardShortcutsJson
             p[Keys.EXTERNAL_DISPLAY_CONFIG_JSON] = next.externalDisplayConfigJson
             p[Keys.SAF_ROOTS_JSON] = next.safRootsJson
+            p[Keys.ASSISTANT_SETUP_COMPLETED] = next.assistantSetupCompleted
+            p[Keys.ASSISTANT_ALLOW_SCREEN_CONTEXT] = next.assistantAllowScreenContext
         }
     }
 

@@ -29,6 +29,7 @@ import com.example.engine.SubtitleCue
 import com.example.engine.SystemBridgeReport
 import com.example.engine.UltronAgentRole
 import com.example.engine.UltronApiIntegrationHub
+import com.example.engine.UltronAssistantRoleHelper
 import com.example.engine.UltronMediaPlayerManager
 import com.example.engine.UltronMemoryEngine
 import com.example.engine.UltronOperatingMode
@@ -204,6 +205,36 @@ class UltronExpansionDelegate(
             intent.removeExtra(JarvisReminderWorker.EXTRA_RUN_COMMAND)
             showBanner("Executing scheduled command: $scheduledCmd")
             sendChat(scheduledCmd, false)
+            return
+        }
+
+        if (intent.getBooleanExtra(UltronAssistantRoleHelper.EXTRA_OPEN_SETUP_WIZARD, false)) {
+            intent.removeExtra(UltronAssistantRoleHelper.EXTRA_OPEN_SETUP_WIZARD)
+            navigateScreen("assistant_setup")
+            return
+        }
+
+        val assistantPrompt = intent.getStringExtra(UltronAssistantRoleHelper.EXTRA_VOICE_PROMPT).orEmpty().trim()
+        val assistantContext = intent.getStringExtra(UltronAssistantRoleHelper.EXTRA_SCREEN_CONTEXT).orEmpty().trim()
+        val isAssistLaunch = intent.action == Intent.ACTION_ASSIST ||
+            intent.getBooleanExtra(UltronAssistantRoleHelper.EXTRA_ASSISTANT_LAUNCH, false)
+        if (isAssistLaunch || assistantPrompt.isNotBlank()) {
+            intent.removeExtra(UltronAssistantRoleHelper.EXTRA_VOICE_PROMPT)
+            intent.removeExtra(UltronAssistantRoleHelper.EXTRA_SCREEN_CONTEXT)
+            intent.removeExtra(UltronAssistantRoleHelper.EXTRA_ASSISTANT_LAUNCH)
+            if (assistantPrompt.isNotBlank()) {
+                val combined = if (assistantContext.isNotBlank()) {
+                    val guarded = UltronPromptSecurityGuard.wrapUntrustedExternalContent("screen_context", assistantContext)
+                    "$assistantPrompt\n\n[Attached Screen Context]\n${guarded.safeText}"
+                } else {
+                    assistantPrompt
+                }
+                showBanner("ULTRON Assistant: \"$assistantPrompt\"")
+                navigateScreen("chat")
+                sendChat(combined, true)
+            } else {
+                navigateScreen("voice")
+            }
             return
         }
 

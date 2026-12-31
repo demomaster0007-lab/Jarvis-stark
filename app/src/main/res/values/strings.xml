@@ -16,4 +16,7 @@
     <string name="accessibility_service_description">Optional user-enabled assistant helper to read active screen UI elements, scroll, tap labeled controls, or insert text only when commanded.</string>
     <string name="media_channel_name">Ultron Media Core</string>
     <string name="media_channel_desc">Persistent controls for AI-generated songs and background audio playback.</string>
+    <string name="voice_interaction_service_label">ULTRON Digital Assistant</string>
+    <string name="voice_interaction_session_label">ULTRON Assistant Overlay</string>
+    <string name="recognition_service_label">ULTRON Speech Bridge</string>
 </resources>

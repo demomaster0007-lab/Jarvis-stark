@@ -92,6 +92,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
@@ -187,6 +191,40 @@
             android:name=".service.UltronFloatingAvatarService"
             android:enabled="true"
             android:exported="false" />
+
+        <!-- Official Android Default Digital Assistant (VoiceInteractionService) -->
+        <service
+            android:name=".service.UltronVoiceInteractionService"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/voice_interaction_service_label"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/voice_interaction_service" />
+        </service>
+
+        <!-- Assistant Floating Overlay Session Service -->
+        <service
+            android:name=".service.UltronVoiceInteractionSessionService"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/voice_interaction_session_label"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <!-- Delegating RecognitionService for Digital Assistant Eligibility -->
+        <service
+            android:name=".service.UltronRecognitionService"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/recognition_service_label">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
 
         <!-- Boot / App-update Recovery Receiver (Android 14/15 FGS-restriction compliant) -->
         <receiver
