@@ -244,15 +244,117 @@ fun AiChatScreen(
                     Surface(
                         modifier = Modifier
                             .height(48.dp)
-                            .clickable { viewModel.cancelOngoingTask(spokenFeedback = false) }
+                            .clickable { viewModel.executeEmergencyStop(spokenFeedback = false) }
                             .testTag("chat_stage_stop_btn"),
                         shape = RoundedCornerShape(8.dp),
                         color = UltronCrimson.copy(alpha = 0.2f),
                         border = BorderStroke(1.dp, UltronCrimson)
                     ) {
                         Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                            Text("STOP", style = MaterialTheme.typography.labelSmall, color = UltronCrimson)
+                            Text("ULTRON STOP", style = MaterialTheme.typography.labelSmall, color = UltronCrimson)
                         }
+                    }
+                }
+            }
+        }
+
+        // Live Autonomous Mission Execution Card (Understand -> Analyse -> Plan -> Execute -> Verify -> Report)
+        val activeMission by viewModel.activeMission.collectAsStateWithLifecycle()
+        AnimatedVisibility(visible = activeMission.missionId.isNotBlank()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .testTag("chat_autonomous_mission_card"),
+                shape = RoundedCornerShape(12.dp),
+                color = JarvisGlassStrong,
+                border = BorderStroke(
+                    1.dp,
+                    when (activeMission.phase) {
+                        com.example.engine.MissionPhase.NEEDS_APPROVAL -> com.example.ui.theme.JarvisAmber
+                        com.example.engine.MissionPhase.STOPPED, com.example.engine.MissionPhase.FAILED -> UltronCrimson
+                        com.example.engine.MissionPhase.REPORT -> JarvisEmerald
+                        else -> JarvisCyan
+                    }.copy(alpha = 0.8f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusPill(
+                            label = activeMission.phase.label,
+                            color = when (activeMission.phase) {
+                                com.example.engine.MissionPhase.NEEDS_APPROVAL -> com.example.ui.theme.JarvisAmber
+                                com.example.engine.MissionPhase.STOPPED, com.example.engine.MissionPhase.FAILED -> UltronCrimson
+                                com.example.engine.MissionPhase.REPORT -> JarvisEmerald
+                                else -> JarvisCyan
+                            }
+                        )
+                        Text(
+                            text = activeMission.goal,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = JarvisIce,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                        )
+                        if (activeMission.isRunning) {
+                            Surface(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clickable { viewModel.executeEmergencyStop(spokenFeedback = false) }
+                                    .testTag("mission_emergency_stop_btn"),
+                                shape = RoundedCornerShape(8.dp),
+                                color = UltronCrimson.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, UltronCrimson)
+                            ) {
+                                Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                    Text("STOP", style = MaterialTheme.typography.labelSmall, color = UltronCrimson)
+                                }
+                            }
+                        } else {
+                            Surface(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clickable { viewModel.dismissMissionCard() }
+                                    .testTag("mission_dismiss_btn"),
+                                shape = RoundedCornerShape(8.dp),
+                                color = JarvisGlass,
+                                border = BorderStroke(1.dp, JarvisBorderSubtle)
+                            ) {
+                                Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                    Text("DISMISS", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
+                                }
+                            }
+                        }
+                    }
+                    if (activeMission.summary.isNotBlank()) {
+                        Text(
+                            text = activeMission.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = JarvisIce,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    activeMission.steps.takeLast(3).forEach { st ->
+                        Text(
+                            text = "[${st.status}] ${st.phase.label}: ${st.title} — ${st.detail}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = when (st.status) {
+                                "SUCCESS" -> JarvisEmerald
+                                "FAILED", "BLOCKED" -> UltronCrimson
+                                else -> JarvisTextMuted
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

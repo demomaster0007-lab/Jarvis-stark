@@ -182,9 +182,20 @@ class JarvisAiEngine {
             - [[ACTION:BROWSER_OPEN|url or search query]]
             - [[ACTION:WINDOW_CONTROL|AI_MUSIC_STUDIO|MEDIA_PLAYER|VIDEO_PLAYER|UNIVERSAL_SEARCH|WEB_BROWSER|FILE_EXPLORER|DESKTOP_CONTROL_CENTER|NOTIFICATIONS_CENTER|SHORTCUTS_GUIDE|EXTERNAL_DISPLAY::OPEN|MINIMIZE|MAXIMIZE|SMALL|CLOSE]]
             - [[ACTION:BRIEFING|NOW]]
+            - [[ACTION:PREPARE_VIDEO_UPLOAD|app name (Instagram/Facebook/YouTube)::video keyword or empty]]
+            - [[ACTION:ORGANIZE_DOWNLOADS|NOW]]
+            - [[ACTION:SPAM_AUDIT|NOW]]
+            - [[ACTION:WHATSAPP_REPLY_DRAFT|contact or context hint]]
+            - [[ACTION:AUTONOMOUS_SCREEN_TASK|app name::goal]]
+            - [[ACTION:EMERGENCY_STOP|NOW]]
             NATURAL HUMAN INTENT RULE:
             - Understand casual Bengali, Banglish, Hindi, Hinglish, and English requests naturally like a human assistant (e.g., "ei file ta khuje delete kore dao", "folder banao", "amar screen pore shonao", "volume komiye dao").
             - When a user asks to find AND delete a specific file, ALWAYS emit [[ACTION:FIND_AND_DELETE_FILE|filename or keyword]] — never guess or claim it is deleted before the user approves the on-screen confirmation prompt.
+            - For preparing video uploads (caption/hashtags/opening app), ALWAYS emit [[ACTION:PREPARE_VIDEO_UPLOAD|app::keyword]] — never publish automatically without approval.
+            - For multi-step in-app UI navigation (e.g. open Facebook and like latest posts, navigate menus), emit [[ACTION:AUTONOMOUS_SCREEN_TASK|app::goal]] — never claim UI clicks succeeded before the engine verifies them.
+            - For organizing downloads/files, emit [[ACTION:ORGANIZE_DOWNLOADS|NOW]]. For finding spam messages/notifications, emit [[ACTION:SPAM_AUDIT|NOW]].
+            - For preparing WhatsApp replies, emit [[ACTION:WHATSAPP_REPLY_DRAFT|hint]] — never send private messages without approval.
+            - Never perform financial/UPI payments or purchases; refuse or pause for manual user completion.
             - For multi-step requests in one sentence, emit all needed action tags in execution order at the very end.
             """.trimIndent()
         )
@@ -705,6 +716,70 @@ class JarvisAiEngine {
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    /**
+     * Generates a concise, natural Title / Caption / Hashtags triple for video upload preparation.
+     */
+    suspend fun generateVideoUploadMetadata(
+        fileName: String,
+        sizeLabel: String,
+        targetApp: String,
+        preferredModel: String = MODEL_FLASH_LITE
+    ): Triple<String, String, String> = withContext(Dispatchers.IO) {
+        val prompt = """
+            Prepare social media upload metadata for a video file.
+            Target app: $targetApp
+            Filename: $fileName ($sizeLabel)
+            Respond in EXACTLY 3 lines with no extra text:
+            TITLE: <short catchy title>
+            CAPTION: <engaging 1-2 sentence caption>
+            HASHTAGS: <5 relevant hashtags separated by spaces>
+        """.trimIndent()
+        val raw = runWithFallback(preferredModel, null) { model, _ ->
+            model.generateContent(prompt).text.orEmpty().trim()
+        }
+        val title = Regex("TITLE:\\s*(.+)", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)?.trim()
+            .orEmpty().ifBlank { fileName.substringBeforeLast('.').replace('_', ' ').trim() }
+        val caption = Regex("CAPTION:\\s*(.+)", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)?.trim()
+            .orEmpty().ifBlank { "Sharing $title — prepared with ULTRON." }
+        val hashtags = Regex("HASHTAGS:\\s*(.+)", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)?.trim()
+            .orEmpty().ifBlank { "#ultron #video #reels #android #trending" }
+        Triple(title, caption, hashtags)
+    }
+
+    /**
+     * Chooses the single safest next UI action for the closed-loop autonomous screen agent
+     * using the live numbered UI element map from AccessibilityService.
+     */
+    suspend fun chooseNextScreenAction(
+        goal: String,
+        stepNumber: Int,
+        screenReport: ScreenIntelligenceReport,
+        history: List<String>,
+        preferredModel: String = MODEL_FLASH_LITE
+    ): ScreenAgentDecision = withContext(Dispatchers.IO) {
+        val historyBlock = if (history.isEmpty()) "None yet." else history.takeLast(5).joinToString("\n") { "- $it" }
+        val prompt = """
+            You are ULTRON's real-time Android Screen Navigation Agent.
+            USER GOAL: $goal
+            STEP: $stepNumber of 6
+            ACTIVE APP: ${screenReport.activePackage.ifBlank { "Unknown" }} (${screenReport.windowTitle})
+            VISIBLE INTERACTIVE ELEMENTS:
+            ${screenReport.interactiveMap}
+            PREVIOUS ACTIONS:
+            $historyBlock
+
+            Choose EXACTLY ONE next safe action. Never pay money, delete important data, or send private messages without user approval (return NEEDS_USER instead).
+            Respond in EXACTLY 3 lines:
+            ACTION: CLICK_TEXT|TYPE_TEXT|SCROLL_DOWN|SCROLL_UP|BACK|WAIT|DONE|NEEDS_USER|ABORT
+            TARGET: <exact button text for CLICK_TEXT, text to type for TYPE_TEXT, otherwise empty>
+            REASON: <short concise explanation>
+        """.trimIndent()
+        val raw = runWithFallback(preferredModel, null) { model, _ ->
+            model.generateContent(prompt).text.orEmpty().trim()
+        }
+        UltronScreenIntelligence.parseDecision(raw)
     }
 
     companion object {

@@ -214,10 +214,13 @@ object UltronRiskEvaluator {
     private val highRiskKeywords = listOf(
         "delete all", "erase all", "wipe ", "factory reset", "format storage",
         "uninstall ", "transfer money", "send money", "pay ", "delete backup",
-        "clear all history", "delete selected file"
+        "clear all history", "delete selected file", "bank transfer", "upi",
+        "gpay", "phonepe", "paytm", "place order", "buy now", "checkout",
+        "send whatsapp", "send private message"
     )
     private val mediumRiskKeywords = listOf(
-        "delete ", "remove ", "send sms", "call ", "post publicly", "email "
+        "delete ", "remove ", "send sms", "call ", "post publicly", "email ",
+        "upload ", "reply to ", "share publicly"
     )
 
     fun evaluate(input: String): RiskAssessment {

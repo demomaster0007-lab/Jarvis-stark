@@ -286,6 +286,43 @@ class UltronAccessibilityService : AccessibilityService() {
         return start?.isEnabled == true && start.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
+    fun findNodeCenterByText(targetText: String): Pair<Float, Float>? {
+        val root = rootInActiveWindow ?: return null
+        val qLower = targetText.trim().lowercase()
+        if (qLower.isBlank()) return null
+        val allNodes = mutableListOf<AccessibilityNodeInfo>()
+        collectAllNodes(root, allNodes, depth = 0)
+        val match = allNodes.firstOrNull { node ->
+            extractNodeLabels(node).any { it.equals(qLower, ignoreCase = true) }
+        } ?: allNodes.firstOrNull { node ->
+            extractNodeLabels(node).any { it.lowercase().contains(qLower) }
+        } ?: return null
+        val rect = Rect()
+        match.getBoundsInScreen(rect)
+        return if (rect.right > rect.left && rect.bottom > rect.top) {
+            (rect.left + rect.right) / 2f to (rect.top + rect.bottom) / 2f
+        } else null
+    }
+
+    fun clickTextWithFallback(targetText: String): Boolean {
+        if (clickElementByText(targetText)) return true
+        val center = findNodeCenterByText(targetText) ?: return false
+        return dispatchTapCoordinates(center.first, center.second)
+    }
+
+    /**
+     * Dismisses only harmless non-destructive popups ("Not now", "Maybe later", "Skip", "Dismiss", "Close").
+     * Never clicks financial, delete, send, or broad-permission accept buttons.
+     */
+    fun dismissSafePopup(): String? {
+        val safeLabels = listOf("Not now", "Maybe later", "Skip", "Dismiss", "No thanks", "Close")
+        val snap = captureActiveScreen()
+        val match = snap.elements.firstOrNull { el ->
+            el.clickable && safeLabels.any { lbl -> el.text.equals(lbl, ignoreCase = true) }
+        } ?: return null
+        return if (clickTextWithFallback(match.text)) match.text else null
+    }
+
     private fun extractNodeLabels(node: AccessibilityNodeInfo): List<String> {
         val list = mutableListOf<String>()
         node.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let(list::add)
@@ -399,6 +436,8 @@ class UltronAccessibilityService : AccessibilityService() {
 
         fun refreshSnapshot(): ScreenSnapshot? = instance?.captureActiveScreen()
         fun performClickText(label: String): Boolean = instance?.clickElementByText(label) ?: false
+        fun performClickTextWithFallback(label: String): Boolean = instance?.clickTextWithFallback(label) ?: false
+        fun dismissSafePopup(): String? = instance?.dismissSafePopup()
         fun performLongPressText(label: String): Boolean = instance?.longPressElementByText(label) ?: false
         fun performTapAt(x: Float, y: Float): Boolean = instance?.dispatchTapCoordinates(x, y) ?: false
         fun performGestureSwipe(direction: String): Boolean = instance?.dispatchSwipeGesture(direction) ?: false

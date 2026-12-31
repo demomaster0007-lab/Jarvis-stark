@@ -159,6 +159,9 @@ import com.example.engine.SecondaryAiProviderConfig
 import com.example.engine.SystemBridgeReport
 import com.example.engine.UltronApiIntegrationHub
 import com.example.engine.UltronAutonomousAgentLoop
+import com.example.engine.UltronAutonomousMissionEngine
+import com.example.engine.AutonomousMissionSnapshot
+import com.example.engine.MissionPhase
 import com.example.engine.UltronMemoryEngine
 import com.example.engine.UltronOperatingMode
 import com.example.engine.UltronSecretSanitizer
@@ -399,6 +402,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _reasoningState = MutableStateFlow(UltronTaskSessionState())
     val reasoningState: StateFlow<UltronTaskSessionState> = _reasoningState.asStateFlow()
+
+    private val _activeMission = MutableStateFlow(AutonomousMissionSnapshot())
+    val activeMission: StateFlow<AutonomousMissionSnapshot> = _activeMission.asStateFlow()
+    private var activeMissionJob: Job? = null
 
     val actionAuditLog: StateFlow<List<AuditLogEntry>> = actionAuditLogStore.entries
 
@@ -881,6 +888,154 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         JarvisAssistantService.resumeAfterCommand(appContext)
     }
 
+    /**
+     * Global "ULTRON STOP" emergency kill-switch: immediately halts active AI reasoning,
+     * autonomous screen missions, voice capture, speech synthesis, media playback, and wake standby.
+     */
+    fun executeEmergencyStop(spokenFeedback: Boolean = false) {
+        taskController.cancel()
+        activeExecutionJob?.cancel()
+        activeExecutionJob = null
+        activeMissionJob?.cancel()
+        activeMissionJob = null
+        _isThinking.value = false
+        _streamingReply.value = ""
+        _pendingAction.value = null
+        voiceEngine.stopSpeaking()
+        voiceEngine.stopListening()
+        mediaManager.stopAudio()
+        mediaManager.stopVideo()
+        JarvisAssistantService.stop(appContext)
+        _reasoningState.value = _reasoningState.value.copy(
+            stage = ReasoningStage.CANCELLED,
+            isPaused = false,
+            isCancellable = false,
+            progressSummary = "EMERGENCY STOP activated — all active operations halted.",
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+        _activeMission.value = _activeMission.value.copy(
+            phase = MissionPhase.STOPPED,
+            isRunning = false,
+            summary = "Emergency Stop triggered (ULTRON STOP). All tasks, voice & media halted.",
+            updatedAtMs = System.currentTimeMillis()
+        )
+        actionAuditLogStore.record(ReasoningStage.CANCELLED, UltronAgentRole.MAIN, "EMERGENCY STOP executed", verified = true)
+        showBanner("ULTRON STOP: All active tasks, voice & media halted.")
+        if (spokenFeedback) {
+            speakIfAllowed("Emergency stop complete. All operations halted.")
+        }
+    }
+
+    fun dismissMissionCard() {
+        if (!_activeMission.value.isRunning) {
+            _activeMission.value = AutonomousMissionSnapshot()
+        }
+    }
+
+    fun organizeDownloadsMission(): Job = viewModelScope.launch {
+        val safLinked = !_safFolderUri.value.isNullOrBlank()
+        val result = UltronAutonomousMissionEngine.executeOrganizeDownloads(
+            vaultDir = fileEngine.vaultDir,
+            safRootLinked = safLinked,
+            taskLogDao = db.taskLogDao(),
+            onMissionUpdate = { _activeMission.value = it }
+        )
+        refreshVaultFiles()
+        showBanner(result.reportText)
+    }
+
+    fun runSpamAuditMission(): Job = viewModelScope.launch {
+        val result = UltronAutonomousMissionEngine.executeSpamAudit(
+            notificationDao = db.notificationLogDao(),
+            onMissionUpdate = { _activeMission.value = it }
+        )
+        showBanner("Spam audit: ${result.spamItems.size} spam, ${result.highRiskItems.size} high-risk.")
+    }
+
+    fun prepareVideoUploadMission(targetApp: String = "Instagram", videoQuery: String = ""): Job = viewModelScope.launch {
+        val safList = _safFolderUri.value?.let { listOf(Uri.parse(it)) } ?: emptyList()
+        val model = prefs.current().preferredModel
+        val result = UltronAutonomousMissionEngine.executePrepareVideoUpload(
+            context = appContext,
+            fileManager = fileEngine,
+            safGrantedTreeUris = safList,
+            targetAppName = targetApp,
+            videoQuery = videoQuery,
+            generateCaptionAndTags = { name, size, app ->
+                aiEngine.generateVideoUploadMetadata(name, size, app, preferredModel = model)
+            },
+            onMissionUpdate = { _activeMission.value = it }
+        )
+        showBanner(if (result.success) "Video upload ready for ${result.targetApp} — review before posting." else result.reportText)
+    }
+
+    fun draftWhatsAppReplyMission(hint: String = ""): Job = viewModelScope.launch {
+        val recent = withContext(Dispatchers.IO) { db.notificationLogDao().getRecentSnapshot() }
+        val msgNotif = recent.firstOrNull { n ->
+            n.packageName.contains("whatsapp", true) || n.appLabel.contains("whatsapp", true) || n.category == "MESSAGE"
+        }
+        val contextLine = if (msgNotif != null) {
+            "Latest message from ${msgNotif.sender} (${msgNotif.appLabel}): \"${msgNotif.message}\""
+        } else {
+            "No recent WhatsApp notification found in log. User context: $hint"
+        }
+        val model = prefs.current().preferredModel
+        val draft = runCatching {
+            aiEngine.generateQuickUtility(
+                preferredModel = model,
+                instruction = "Draft ONE polite, natural, short reply with no quotes and no extra explanation. Match the user's language (English, Bengali, or Hindi).",
+                prompt = "$contextLine\nExtra instruction: $hint"
+            )
+        }.getOrElse { "Thanks for your message! I'll get back to you shortly." }.trim()
+        runCatching {
+            val cm = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("ULTRON Reply Draft", draft))
+        }
+        val opened = appLauncher.launchByNaturalName("whatsapp").first
+        _activeMission.value = AutonomousMissionSnapshot(
+            missionId = "wa_${UUID.randomUUID().toString().take(8)}",
+            goal = "Prepare WhatsApp Reply Draft",
+            phase = MissionPhase.NEEDS_APPROVAL,
+            isRunning = false,
+            steps = listOf(
+                com.example.engine.AutonomousMissionStep(1, MissionPhase.ANALYSE, "Read latest message", msgNotif?.sender ?: "No stored alert", "SUCCESS"),
+                com.example.engine.AutonomousMissionStep(2, MissionPhase.PLAN, "Draft reply", draft.take(80), "SUCCESS"),
+                com.example.engine.AutonomousMissionStep(3, MissionPhase.EXECUTE, "Copy & open WhatsApp", if (opened) "Copied; stopped before sending" else "Copied to clipboard", if (opened) "SUCCESS" else "BLOCKED")
+            ),
+            summary = "Reply draft copied (NOT sent automatically): \"$draft\"",
+            preparedDraftText = draft,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        showBanner("Reply draft copied — review & send manually in WhatsApp.")
+    }
+
+    fun runAutonomousScreenMission(targetApp: String, goal: String) {
+        activeMissionJob?.cancel()
+        taskController.reset()
+        activeMissionJob = viewModelScope.launch {
+            val model = prefs.current().preferredModel
+            val report = UltronAutonomousMissionEngine.executeAutonomousUiMission(
+                goal = goal,
+                targetAppName = targetApp,
+                appLauncher = appLauncher,
+                taskController = taskController,
+                taskLogDao = db.taskLogDao(),
+                decideNextAction = { g, step, screenReport, hist ->
+                    aiEngine.chooseNextScreenAction(g, step, screenReport, hist, preferredModel = model)
+                },
+                onMissionUpdate = { _activeMission.value = it }
+            )
+            actionAuditLogStore.record(
+                if (report.overallSuccess) ReasoningStage.COMPLETED else ReasoningStage.FAILED,
+                UltronAgentRole.APP_CONTROL,
+                "Screen mission: ${report.finalSummary}",
+                verified = report.overallSuccess
+            )
+            showBanner(report.finalSummary)
+            speakIfAllowed(report.finalSummary)
+        }
+    }
+
     private fun registerPowerReceiver() {
         runCatching {
             val filter = IntentFilter().apply {
@@ -967,7 +1122,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         val text = rawInput.trim()
         if (text.isBlank()) return
 
-        // Always allow immediate voice cancellation even while an ongoing task is active
+        // Always allow immediate emergency stop / voice cancellation even while an ongoing task is active
+        if (UltronAutonomousMissionEngine.isEmergencyStopCommand(text)) {
+            executeEmergencyStop(spokenFeedback = false)
+            return
+        }
         val parsedPreCheck = AutonomousCommandParser.parse(text)
         if (parsedPreCheck is LocalNativeCommand.CancelActiveTask) {
             cancelOngoingTask(spokenFeedback = forceSpeak)
@@ -1446,6 +1605,39 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         allowContextualRepeat: Boolean = true
     ): Pair<String, String>? {
         handleDesktopOsVoiceCommand(rawText, addressTitle)?.let { return it }
+        val lower = rawText.lowercase()
+        // Direct fast-path autonomous missions
+        if (Regex("\\b(organi[sz]e|sort|clean up)\\b.*\\b(download|vault|files?)\\b").containsMatchIn(lower)) {
+            val safLinked = !_safFolderUri.value.isNullOrBlank()
+            val res = UltronAutonomousMissionEngine.executeOrganizeDownloads(
+                vaultDir = fileEngine.vaultDir,
+                safRootLinked = safLinked,
+                taskLogDao = db.taskLogDao(),
+                onMissionUpdate = { _activeMission.value = it }
+            )
+            refreshVaultFiles()
+            return res.reportText to "ORGANIZED (${res.movedCount})"
+        }
+        if (Regex("\\b(spam|scam|promo|junk)\\b.*\\b(message|notification|alert|inbox|sms)\\b|\\bfind all spam\\b").containsMatchIn(lower)) {
+            val res = UltronAutonomousMissionEngine.executeSpamAudit(
+                notificationDao = db.notificationLogDao(),
+                onMissionUpdate = { _activeMission.value = it }
+            )
+            return res.reportText to "SPAM AUDIT (${res.spamItems.size + res.highRiskItems.size})"
+        }
+        if (Regex("\\b(prepare|ready|upload)\\b.*\\bvideo\\b").containsMatchIn(lower)) {
+            val app = when {
+                "youtube" in lower -> "YouTube"
+                "facebook" in lower -> "Facebook"
+                else -> "Instagram"
+            }
+            prepareVideoUploadMission(targetApp = app, videoQuery = "")
+            return "Preparing your latest video for $app — generating title, caption, hashtags, and pausing before publish, $addressTitle." to "UPLOAD PREP ($app)"
+        }
+        if (Regex("\\bwhatsapp\\b.*\\b(reply|draft)\\b").containsMatchIn(lower)) {
+            draftWhatsAppReplyMission(hint = rawText)
+            return "Preparing a WhatsApp reply draft without sending automatically, $addressTitle." to "REPLY DRAFT"
+        }
         val parsed = AutonomousCommandParser.parse(rawText) ?: return null
         val replyAndBadge: Pair<String, String>? = when (parsed) {
             is LocalNativeCommand.SetFlashlight -> {
@@ -2215,6 +2407,36 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             "FIND_AND_DELETE_FILE" -> {
                 val res = requestFindAndDeleteFile(action.payload)
                 res
+            }
+            "PREPARE_VIDEO_UPLOAD" -> {
+                val parts = action.payload.split("::").map { it.trim() }
+                val app = parts.getOrNull(0).orEmpty().ifBlank { "Instagram" }
+                val query = parts.getOrNull(1).orEmpty()
+                prepareVideoUploadMission(targetApp = app, videoQuery = query)
+                "Preparing video upload for $app (review before posting)"
+            }
+            "ORGANIZE_DOWNLOADS" -> {
+                organizeDownloadsMission()
+                "Organizing Vault/Downloads into category folders"
+            }
+            "SPAM_AUDIT" -> {
+                runSpamAuditMission()
+                "Auditing stored notifications for spam and scams"
+            }
+            "WHATSAPP_REPLY_DRAFT" -> {
+                draftWhatsAppReplyMission(hint = action.payload)
+                "Drafting WhatsApp reply (will NOT send automatically)"
+            }
+            "AUTONOMOUS_SCREEN_TASK" -> {
+                val parts = action.payload.split("::").map { it.trim() }
+                val app = parts.getOrNull(0).orEmpty()
+                val goal = parts.getOrNull(1).orEmpty().ifBlank { action.payload }
+                runAutonomousScreenMission(targetApp = app, goal = goal)
+                "Started autonomous screen mission for ${app.ifBlank { "current app" }}"
+            }
+            "EMERGENCY_STOP" -> {
+                executeEmergencyStop(spokenFeedback = false)
+                "Emergency stop activated"
             }
             "CREATE_FOLDER" -> {
                 val folderName = action.payload.trim().ifBlank { "New Folder" }
