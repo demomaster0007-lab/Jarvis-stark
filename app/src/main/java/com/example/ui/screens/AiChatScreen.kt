@@ -104,6 +104,9 @@ fun AiChatScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val geminiStatus by viewModel.geminiHealthStatus.collectAsStateWithLifecycle()
     val aiError by viewModel.aiError.collectAsStateWithLifecycle()
+    val missingPermissions by viewModel.missingPermissions.collectAsStateWithLifecycle()
+    val pendingPermissionPrompt by viewModel.pendingPermissionPrompt.collectAsStateWithLifecycle()
+    val quickFallbackOptions by viewModel.quickFallbackOptions.collectAsStateWithLifecycle()
 
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -112,7 +115,20 @@ fun AiChatScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         viewModel.refreshTelemetry()
+        viewModel.refreshMissingPermissions()
         if (granted) viewModel.startVoiceInput()
+    }
+
+    val genericPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        viewModel.refreshTelemetry()
+        viewModel.refreshMissingPermissions()
+        viewModel.dismissPermissionPrompt()
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshMissingPermissions()
     }
 
     LaunchedEffect(messages.size, streamingReply) {
@@ -479,6 +495,90 @@ fun AiChatScreen(
                     }
                 }
             }
+        }
+
+        // Compact Missing permissions line
+        if (missingPermissions.isNotEmpty()) {
+            val missingSummary = missingPermissions.joinToString(", ") { it.label }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .clickable {
+                        val first = missingPermissions.firstOrNull() ?: return@clickable
+                        if (first.runtimePermission != null) {
+                            genericPermLauncher.launch(first.runtimePermission)
+                        } else if (first.settingsAction != null) {
+                            viewModel.appLauncher.openSystemSettings(first.settingsAction)
+                        }
+                    }
+                    .testTag("chat_missing_permissions_line"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Missing: $missingSummary",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = com.example.ui.theme.JarvisAmber,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // 4 tappable fallback options when command is unclear or offline
+        if (quickFallbackOptions.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(top = 4.dp)
+                    .testTag("chat_quick_fallback_options"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                quickFallbackOptions.take(4).forEachIndexed { idx, opt ->
+                    Surface(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clickable {
+                                viewModel.clearQuickFallbackOptions()
+                                viewModel.sendUserMessage(opt)
+                            }
+                            .testTag("chat_fallback_option_$idx"),
+                        shape = RoundedCornerShape(10.dp),
+                        color = JarvisCyan.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, JarvisCyan.copy(alpha = 0.6f))
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(opt, style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        pendingPermissionPrompt?.let { (perm, banglaReason) ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { viewModel.dismissPermissionPrompt() },
+                title = { Text("Permission Required") },
+                text = { Text(banglaReason) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { genericPermLauncher.launch(perm) }
+                    ) {
+                        Text("ALLOW")
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { viewModel.dismissPermissionPrompt() }
+                    ) {
+                        Text("CANCEL")
+                    }
+                }
+            )
         }
 
         Spacer(Modifier.height(6.dp))

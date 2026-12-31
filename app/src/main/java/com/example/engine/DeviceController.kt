@@ -98,6 +98,16 @@ class DeviceController(private val context: Context) : SensorEventListener {
                 chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             }
         }.getOrNull()
+        runCatching {
+            cameraManager?.registerTorchCallback(object : CameraManager.TorchCallback() {
+                override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                    if (cameraId == flashlightCameraId) {
+                        isTorchOn = enabled
+                        _telemetry.value = _telemetry.value.copy(flashlightOn = enabled)
+                    }
+                }
+            }, null)
+        }
         refresh()
     }
 
@@ -312,6 +322,20 @@ class DeviceController(private val context: Context) : SensorEventListener {
         }.getOrDefault(false)
     }
 
+    fun setFlashlightVerified(enabled: Boolean): Pair<Boolean, String> {
+        val id = flashlightCameraId ?: return false to "fail: no flashlight hardware"
+        return runCatching {
+            cameraManager?.setTorchMode(id, enabled)
+            isTorchOn = enabled
+            _telemetry.value = _telemetry.value.copy(flashlightOn = enabled)
+            val confirmed = _telemetry.value.flashlightOn == enabled
+            if (confirmed) true to (if (enabled) "Torch on" else "Torch off")
+            else false to "fail: torch state mismatch"
+        }.getOrElse { e ->
+            false to "fail: ${e.localizedMessage ?: "torch mode rejected"}"
+        }
+    }
+
     fun toggleFlashlight(): Boolean = setFlashlight(!isTorchOn)
 
     fun setStreamVolume(streamType: Int, value: Int) {
@@ -337,9 +361,10 @@ class DeviceController(private val context: Context) : SensorEventListener {
             }
         }
         am.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
+        val readBack = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         refresh()
-        val pctOut = ((next.toFloat() / max) * 100).roundToInt()
-        return "Media volume $pctOut%"
+        val pctOut = ((readBack.toFloat() / max) * 100).roundToInt()
+        return "Volume $pctOut% ($readBack/$max)"
     }
 
     fun setScreenBrightness(value: Int): Boolean {

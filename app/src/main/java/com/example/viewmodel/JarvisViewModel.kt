@@ -41,6 +41,7 @@ import com.example.core.isFirebaseReady
 import com.example.engine.AutonomousCommandParser
 import com.example.engine.LocalNativeCommand
 import com.example.engine.SpeechProsody
+import com.example.engine.UltronAssistantRoleHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -166,6 +167,8 @@ import com.example.engine.UltronMemoryEngine
 import com.example.engine.UltronOperatingMode
 import com.example.engine.UltronSecretSanitizer
 import com.example.engine.UltronSecureVault
+import com.example.engine.UltronPhoneControlEngine
+import com.example.engine.MissingPermissionEntry
 import kotlinx.coroutines.Job
 import java.util.UUID
 
@@ -174,6 +177,7 @@ private const val TAG = "JarvisViewModel"
 sealed interface PendingSensitiveAction {
     data class SendSms(val recipient: String, val body: String) : PendingSensitiveAction
     data class DialCall(val target: String) : PendingSensitiveAction
+    data class OpenWhatsAppDraft(val target: String, val message: String) : PendingSensitiveAction
     data class DraftEmail(val recipient: String, val subject: String, val body: String) : PendingSensitiveAction
     data class DeleteFile(val item: ManagedFileItem) : PendingSensitiveAction
 }
@@ -429,6 +433,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _pendingAction = MutableStateFlow<PendingSensitiveAction?>(null)
     val pendingAction: StateFlow<PendingSensitiveAction?> = _pendingAction.asStateFlow()
+
+    private val _pendingPermissionPrompt = MutableStateFlow<Pair<String, String>?>(null)
+    val pendingPermissionPrompt: StateFlow<Pair<String, String>?> = _pendingPermissionPrompt.asStateFlow()
+
+    private val _quickFallbackOptions = MutableStateFlow<List<String>>(emptyList())
+    val quickFallbackOptions: StateFlow<List<String>> = _quickFallbackOptions.asStateFlow()
+
+    private val _missingPermissions = MutableStateFlow<List<MissingPermissionEntry>>(emptyList())
+    val missingPermissions: StateFlow<List<MissingPermissionEntry>> = _missingPermissions.asStateFlow()
 
     private val _visionState = MutableStateFlow(VisionUiState())
     val visionState: StateFlow<VisionUiState> = _visionState.asStateFlow()
@@ -1364,10 +1377,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     "$badge: $effectiveText",
                     verified = ok
                 )
+                _quickFallbackOptions.value = emptyList()
+                val detectedTtsLang = UltronPhoneControlEngine.detectTtsLocaleTag(effectiveText)
                 if (forceSpeak || currentSettings.autoSpeakReplies) {
                     voiceEngine.speak(
                         text = reply,
-                        languageTag = currentSettings.voiceLanguage,
+                        languageTag = detectedTtsLang,
                         preferredVoiceName = currentSettings.selectedVoiceName,
                         speed = currentSettings.speechSpeed,
                         pitch = currentSettings.speechPitch,
@@ -1378,7 +1393,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             if (!isFirebaseReady(appContext)) {
-                val offlineMsg = "Firebase AI Logic is not initialized in this APK (google-services.json missing). Local voice & device controls remain active."
+                val offlineMsg = "fail: Firebase AI offline — pick one of the quick commands below or enable internet."
+                _quickFallbackOptions.value = UltronPhoneControlEngine.buildNearestMatchOptions(effectiveText)
                 _aiError.value = offlineMsg
                 _geminiHealthStatus.value = "Config Missing"
                 _reasoningState.value = _reasoningState.value.copy(
@@ -1641,17 +1657,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         val parsed = AutonomousCommandParser.parse(rawText) ?: return null
         val replyAndBadge: Pair<String, String>? = when (parsed) {
             is LocalNativeCommand.SetFlashlight -> {
-                val ok = deviceController.setFlashlight(parsed.turnOn)
-                if (ok) {
-                    val state = if (parsed.turnOn) "on" else "off"
-                    "Flashlight switched $state, $addressTitle." to "FLASHLIGHT ${state.uppercase()}"
-                } else {
-                    "Flashlight hardware is unavailable on this device, $addressTitle." to "TORCH UNAVAILABLE"
-                }
+                val (ok, msg) = deviceController.setFlashlightVerified(parsed.turnOn)
+                msg to if (ok) (if (parsed.turnOn) "TORCH ON" else "TORCH OFF") else "FAIL"
             }
             is LocalNativeCommand.AdjustVolume -> {
                 val status = deviceController.adjustMediaVolume(parsed.mode)
-                "Adjusted audio output, $addressTitle. $status." to status.uppercase()
+                status to if (status.contains("unavailable", true)) "FAIL" else status.uppercase()
             }
             is LocalNativeCommand.AdjustBrightness -> {
                 val (ok, msg) = deviceController.adjustScreenBrightness(parsed.mode)
@@ -1665,8 +1676,50 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             is LocalNativeCommand.SetTimer -> {
                 val ok = appLauncher.setSystemTimer(parsed.seconds, parsed.label)
                 if (ok) {
-                    "Timer set for ${parsed.seconds} seconds, $addressTitle." to "TIMER ${parsed.seconds}S"
-                } else null
+                    "Timer ${parsed.seconds}s set" to "TIMER ${parsed.seconds}S"
+                } else {
+                    UltronPhoneControlEngine.formatFailure("Clock app did not handle ACTION_SET_TIMER") to "FAIL"
+                }
+            }
+            is LocalNativeCommand.SetAlarm -> {
+                val res = UltronPhoneControlEngine.setAlarmAndReadBack(
+                    context = appContext,
+                    hour = parsed.hour,
+                    minute = parsed.minute,
+                    label = parsed.label,
+                    inputText = rawText
+                )
+                res.message to res.badge
+            }
+            is LocalNativeCommand.PlaceCall -> {
+                _pendingAction.value = PendingSensitiveAction.DialCall(parsed.target)
+                "APPROVAL required: tap PROCEED to call ${parsed.target}." to "APPROVAL NEEDED"
+            }
+            is LocalNativeCommand.SendSmsDraft -> {
+                _pendingAction.value = PendingSensitiveAction.SendSms(parsed.recipient, parsed.body)
+                "APPROVAL required: tap PROCEED to send SMS to ${parsed.recipient}." to "APPROVAL NEEDED"
+            }
+            is LocalNativeCommand.OpenWhatsAppDraft -> {
+                _pendingAction.value = PendingSensitiveAction.OpenWhatsAppDraft(parsed.target, parsed.message)
+                "APPROVAL required: tap PROCEED to open WhatsApp draft for ${parsed.target} (never auto-sent)." to "APPROVAL NEEDED"
+            }
+            is LocalNativeCommand.DraftEmail -> {
+                _pendingAction.value = PendingSensitiveAction.DraftEmail(parsed.recipient, parsed.subject, parsed.body)
+                "APPROVAL required: tap PROCEED to open email draft to ${parsed.recipient}." to "APPROVAL NEEDED"
+            }
+            is LocalNativeCommand.PlayLocalMedia -> {
+                val res = UltronPhoneControlEngine.playLocalMediaFileVerified(appContext, parsed.query, rawText)
+                if (res.missingPermission != null && res.banglaPermissionReason != null) {
+                    _pendingPermissionPrompt.value = res.missingPermission to res.banglaPermissionReason
+                }
+                res.message to res.badge
+            }
+            is LocalNativeCommand.OpenCamera -> {
+                val res = UltronPhoneControlEngine.openCameraVerified(appContext, parsed.capturePhoto)
+                if (res.missingPermission != null && res.banglaPermissionReason != null) {
+                    _pendingPermissionPrompt.value = res.missingPermission to res.banglaPermissionReason
+                }
+                res.message to res.badge
             }
             is LocalNativeCommand.OpenSettingsPanel -> {
                 if (parsed.action == Settings.ACTION_WIFI_SETTINGS) {
@@ -1769,7 +1822,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     "Navigated back, $addressTitle." to "BACK"
                 } else if (!UltronAccessibilityService.isConnected.value) {
                     appLauncher.openAccessibilitySettings()
-                    "System back navigation requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                    "System back navigation requires ${UltronPhoneControlEngine.EXACT_ACCESSIBILITY_PATH}. Opening settings now." to "ACCESSIBILITY NEEDED"
                 } else {
                     "Back action could not be completed on the current screen, $addressTitle." to "BACK FAILED"
                 }
@@ -1777,7 +1830,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             is LocalNativeCommand.GoHomeScreen -> {
                 if (!UltronAccessibilityService.isConnected.value) {
                     appLauncher.openAccessibilitySettings()
-                    "Returning to Android home requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                    "Returning to Android home requires ${UltronPhoneControlEngine.EXACT_ACCESSIBILITY_PATH}. Opening settings now." to "ACCESSIBILITY NEEDED"
                 } else if (UltronAccessibilityService.performHome()) {
                     "Returned to home screen, $addressTitle." to "HOME SCREEN"
                 } else {
@@ -1787,7 +1840,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             is LocalNativeCommand.OpenRecents -> {
                 if (!UltronAccessibilityService.isConnected.value) {
                     appLauncher.openAccessibilitySettings()
-                    "Opening recent apps requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                    "Opening recent apps requires ${UltronPhoneControlEngine.EXACT_ACCESSIBILITY_PATH}. Opening settings now." to "ACCESSIBILITY NEEDED"
                 } else if (UltronAccessibilityService.performRecents()) {
                     "Opened recent apps switcher, $addressTitle." to "RECENTS"
                 } else {
@@ -1797,7 +1850,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             is LocalNativeCommand.OpenNotificationsShade -> {
                 if (!UltronAccessibilityService.isConnected.value) {
                     appLauncher.openAccessibilitySettings()
-                    "Opening the notification panel requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                    "Opening the notification panel requires ${UltronPhoneControlEngine.EXACT_ACCESSIBILITY_PATH}. Opening settings now." to "ACCESSIBILITY NEEDED"
                 } else if (UltronAccessibilityService.performOpenNotifications()) {
                     "Opened the notification panel, $addressTitle." to "NOTIFICATIONS SHADE"
                 } else {
@@ -1807,7 +1860,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             is LocalNativeCommand.TakeScreenshot -> {
                 if (!UltronAccessibilityService.isConnected.value) {
                     appLauncher.openAccessibilitySettings()
-                    "Taking a screenshot by voice requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                    "Taking a screenshot by voice requires ${UltronPhoneControlEngine.EXACT_ACCESSIBILITY_PATH}. Opening settings now." to "ACCESSIBILITY NEEDED"
                 } else if (UltronAccessibilityService.performTakeScreenshot()) {
                     "Screenshot captured, $addressTitle." to "SCREENSHOT"
                 } else {
@@ -1817,7 +1870,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             is LocalNativeCommand.ScrollScreen -> {
                 if (!UltronAccessibilityService.isConnected.value) {
                     appLauncher.openAccessibilitySettings()
-                    "Scrolling the screen requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                    "Scrolling the screen requires ${UltronPhoneControlEngine.EXACT_ACCESSIBILITY_PATH}. Opening settings now." to "ACCESSIBILITY NEEDED"
                 } else if (UltronAccessibilityService.performScrollDirection(parsed.direction)) {
                     "Scrolled ${parsed.direction.lowercase()}, $addressTitle." to "SCROLL ${parsed.direction}"
                 } else {
@@ -1827,7 +1880,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             is LocalNativeCommand.TapUiElement -> {
                 if (!UltronAccessibilityService.isConnected.value) {
                     appLauncher.openAccessibilitySettings()
-                    "Tapping screen controls requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                    "Tapping screen controls requires ${UltronPhoneControlEngine.EXACT_ACCESSIBILITY_PATH}. Opening settings now." to "ACCESSIBILITY NEEDED"
                 } else if (UltronAccessibilityService.performClickText(parsed.label)) {
                     "Tapped ${parsed.label}, $addressTitle." to "TAPPED ${parsed.label.take(14).uppercase()}"
                 } else {
@@ -1837,7 +1890,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             is LocalNativeCommand.TypeUiText -> {
                 if (!UltronAccessibilityService.isConnected.value) {
                     appLauncher.openAccessibilitySettings()
-                    "Typing text on screen requires Ultron UI Automation. Opening Accessibility Settings, $addressTitle." to "ACCESSIBILITY NEEDED"
+                    "Typing text on screen requires ${UltronPhoneControlEngine.EXACT_ACCESSIBILITY_PATH}. Opening settings now." to "ACCESSIBILITY NEEDED"
                 } else if (UltronAccessibilityService.performTypeText(parsed.text)) {
                     "Entered text into the active input field, $addressTitle." to "TYPED TEXT"
                 } else {
@@ -2054,23 +2107,54 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             is LocalNativeCommand.OpenApp -> {
-                val matched = withContext(Dispatchers.IO) { appLauncher.findBestMatch(parsed.target) }
-                val isKnownSystemOrWeb = parsed.target.lowercase().let {
-                    "settings" in it || "wifi" in it || "wi-fi" in it || "bluetooth" in it ||
-                        "camera" in it || "alarm" in it || "youtube" in it || "whatsapp" in it ||
-                        "facebook" in it || "instagram" in it
+                val res = UltronPhoneControlEngine.openAppVerified(
+                    context = appContext,
+                    appLauncher = appLauncher,
+                    rawTarget = parsed.target,
+                    inputText = rawText
+                )
+                if (res.success) {
+                    val matched = withContext(Dispatchers.IO) { appLauncher.findBestMatch(parsed.target) }
+                    if (matched != null) recordAppUsage(matched.packageName, matched.label)
+                    _executionContext.value = _executionContext.value.copy(
+                        lastOpenedAppName = matched?.label ?: parsed.target,
+                        lastOpenedAppPackage = matched?.packageName.orEmpty()
+                    )
                 }
-                if (matched != null || isKnownSystemOrWeb) {
-                    val (ok, label) = appLauncher.launchByNaturalName(parsed.target)
-                    if (ok) {
-                        if (matched != null) recordAppUsage(matched.packageName, label)
-                        _executionContext.value = _executionContext.value.copy(
-                            lastOpenedAppName = label,
-                            lastOpenedAppPackage = matched?.packageName.orEmpty()
-                        )
-                        "Launching $label, $addressTitle." to "OPENED ${label.uppercase()}"
-                    } else null
-                } else null
+                res.message to res.badge
+            }
+            is LocalNativeCommand.AddCalendarEvent -> {
+                val ok = appLauncher.openCalendarEventDraft(
+                    title = parsed.title,
+                    startMillis = System.currentTimeMillis() + parsed.minutesFromNow * 60_000L
+                )
+                if (ok) "Calendar event draft opened: ${parsed.title} (in ${parsed.minutesFromNow} min), $addressTitle." to "CALENDAR DRAFT"
+                else "fail: No calendar app available to add '${parsed.title}'." to "FAIL"
+            }
+            is LocalNativeCommand.SetReminder -> {
+                db.noteDao().insert(
+                    NoteEntity(
+                        kind = "REMINDER",
+                        title = parsed.title,
+                        dueAtMillis = System.currentTimeMillis() + parsed.minutesFromNow * 60_000L
+                    )
+                )
+                JarvisReminderWorker.scheduleReminder(appContext, "Ultron Reminder", parsed.title, parsed.minutesFromNow)
+                "Reminder set: ${parsed.title} in ${parsed.minutesFromNow} min, $addressTitle." to "REMINDER SET"
+            }
+            is LocalNativeCommand.TranslateText -> {
+                val langName = when (parsed.targetLang.lowercase()) {
+                    "bn" -> "Bangla"
+                    "hi" -> "Hindi"
+                    else -> "English"
+                }
+                val ok = appLauncher.openTranslate(parsed.text, parsed.targetLang)
+                if (ok) "Opening translation to $langName for \"${parsed.text}\", $addressTitle." to "TRANSLATE"
+                else "fail: Could not open translator for \"${parsed.text}\"." to "FAIL"
+            }
+            is LocalNativeCommand.DeleteFileByName -> {
+                val status = requestFindAndDeleteFile(parsed.query)
+                "$status, $addressTitle." to "DELETE APPROVAL"
             }
         }
         if (replyAndBadge != null && parsed !is LocalNativeCommand.ContextualFollowUp) {
@@ -2537,16 +2621,73 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun confirmPendingAction() {
         val pending = _pendingAction.value ?: return
         _pendingAction.value = null
-        when (pending) {
-            is PendingSensitiveAction.DialCall -> appLauncher.openDialer(pending.target)
-            is PendingSensitiveAction.SendSms -> appLauncher.openSmsDraft(pending.recipient, pending.body)
-            is PendingSensitiveAction.DraftEmail -> appLauncher.openEmailDraft(pending.recipient, pending.subject, pending.body)
-            is PendingSensitiveAction.DeleteFile -> deleteManagedFile(pending.item)
+        viewModelScope.launch {
+            val resultMsg: Pair<String, String> = when (pending) {
+                is PendingSensitiveAction.DialCall -> {
+                    val res = UltronPhoneControlEngine.placeCallVerified(appContext, pending.target, pending.target)
+                    if (res.missingPermission != null && res.banglaPermissionReason != null) {
+                        _pendingPermissionPrompt.value = res.missingPermission to res.banglaPermissionReason
+                    }
+                    res.message to res.badge
+                }
+                is PendingSensitiveAction.SendSms -> {
+                    val res = UltronPhoneControlEngine.openSmsDraftVerified(appContext, pending.recipient, pending.body)
+                    res.message to res.badge
+                }
+                is PendingSensitiveAction.OpenWhatsAppDraft -> {
+                    val res = UltronPhoneControlEngine.openWhatsAppDraftVerified(appContext, pending.target, pending.message)
+                    res.message to res.badge
+                }
+                is PendingSensitiveAction.DraftEmail -> {
+                    val ok = appLauncher.openEmailDraft(pending.recipient, pending.subject, pending.body)
+                    if (ok) "Opened email draft to ${pending.recipient} (tap Send yourself)" to "EMAIL DRAFT"
+                    else UltronPhoneControlEngine.formatFailure("No email app handled mailto:") to "FAIL"
+                }
+                is PendingSensitiveAction.DeleteFile -> {
+                    deleteManagedFile(pending.item)
+                    "Deleted ${pending.item.name} (confirmed)" to "DELETED"
+                }
+            }
+            val convId = _activeConversationId.value
+            if (convId != null) {
+                db.messageDao().insert(
+                    MessageEntity(
+                        conversationId = convId,
+                        role = "model",
+                        content = resultMsg.first,
+                        actionBadge = resultMsg.second
+                    )
+                )
+            }
+            refreshMissingPermissions()
+            val s = prefs.current()
+            if (s.autoSpeakReplies) {
+                voiceEngine.speak(
+                    text = resultMsg.first,
+                    languageTag = UltronPhoneControlEngine.detectTtsLocaleTag(resultMsg.first),
+                    preferredVoiceName = s.selectedVoiceName,
+                    speed = s.speechSpeed,
+                    pitch = s.speechPitch,
+                    volume = s.voiceVolume
+                )
+            }
         }
     }
 
     fun dismissPendingAction() {
         _pendingAction.value = null
+    }
+
+    fun refreshMissingPermissions() {
+        _missingPermissions.value = UltronPhoneControlEngine.getMissingPermissions(appContext)
+    }
+
+    fun dismissPermissionPrompt() {
+        _pendingPermissionPrompt.value = null
+    }
+
+    fun clearQuickFallbackOptions() {
+        _quickFallbackOptions.value = emptyList()
     }
 
     // ---- Voice Engine ----
@@ -3097,12 +3238,32 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun setWakeServiceEnabled(enabled: Boolean) {
         viewModelScope.launch {
             prefs.update { it.copy(wakeWordEnabled = enabled) }
-            if (enabled && deviceController.telemetry.value.hasMicPermission) {
+            val hasMic = UltronAssistantRoleHelper.hasPermission(appContext, android.Manifest.permission.RECORD_AUDIO)
+            if (enabled && hasMic) {
                 JarvisAssistantService.start(appContext)
                 showBanner("Standby foreground service started.")
             } else {
                 JarvisAssistantService.stop(appContext)
                 if (enabled) showBanner("Grant Microphone permission first.")
+            }
+        }
+    }
+
+    fun setAlwaysOnWakeMode(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.update {
+                it.copy(
+                    wakeWordEnabled = enabled || it.wakeWordEnabled,
+                    wakePrivacyMuted = if (enabled) false else it.wakePrivacyMuted,
+                    wakeListeningMode = if (enabled) "ALWAYS" else "SCREEN_ON"
+                )
+            }
+            val hasMic = UltronAssistantRoleHelper.hasPermission(appContext, android.Manifest.permission.RECORD_AUDIO)
+            if (enabled && hasMic) {
+                JarvisAssistantService.start(appContext)
+                showBanner("Always-on 'Hey Ultron' active. Keep Battery Saver OFF.")
+            } else if (enabled) {
+                showBanner("Grant Microphone permission first.")
             }
         }
     }

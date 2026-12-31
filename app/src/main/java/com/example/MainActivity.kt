@@ -783,19 +783,21 @@ fun JarvisRootApp(
             title = {
                 Text(
                     when (action) {
-                        is PendingSensitiveAction.DialCall -> "Confirm Dialer Action"
-                        is PendingSensitiveAction.SendSms -> "Confirm SMS Draft"
-                        is PendingSensitiveAction.DraftEmail -> "Confirm Email Draft"
-                        is PendingSensitiveAction.DeleteFile -> "Confirm File Deletion"
+                        is PendingSensitiveAction.DialCall -> "APPROVAL: Call"
+                        is PendingSensitiveAction.SendSms -> "APPROVAL: SMS Draft"
+                        is PendingSensitiveAction.OpenWhatsAppDraft -> "APPROVAL: WhatsApp Draft"
+                        is PendingSensitiveAction.DraftEmail -> "APPROVAL: Email Draft"
+                        is PendingSensitiveAction.DeleteFile -> "APPROVAL: Delete File"
                     }
                 )
             },
             text = {
                 Text(
                     when (action) {
-                        is PendingSensitiveAction.DialCall -> "Open the Android dialer for ${action.target}?"
-                        is PendingSensitiveAction.SendSms -> "Open your messaging app with a draft to ${action.recipient}:\n\"${action.body}\""
-                        is PendingSensitiveAction.DraftEmail -> "Open your email client for ${action.recipient}\nSubject: ${action.subject}\n\n${action.body}"
+                        is PendingSensitiveAction.DialCall -> "Call ${action.target}? (Uses ACTION_CALL if permitted, otherwise ACTION_DIAL.)"
+                        is PendingSensitiveAction.SendSms -> "Open SMS draft for ${action.recipient} (never auto-sends)?\n\"${action.body}\""
+                        is PendingSensitiveAction.OpenWhatsAppDraft -> "Open wa.me draft for ${action.target} (never auto-sends)?\n\"${action.message}\""
+                        is PendingSensitiveAction.DraftEmail -> "Open email draft for ${action.recipient}\nSubject: ${action.subject}\n\n${action.body}"
                         is PendingSensitiveAction.DeleteFile -> "Permanently delete \"${action.item.name}\"?"
                     }
                 )

@@ -95,6 +95,8 @@ fun AssistantSetupWizardScreen(
     val tokens = LocalUltronThemeTokens.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val wakeRunning by viewModel.isWakeServiceRunning.collectAsStateWithLifecycle()
+    val hasBnInVoice by viewModel.voiceEngine.hasBnInVoice.collectAsStateWithLifecycle()
+    val hasHiInVoice by viewModel.voiceEngine.hasHiInVoice.collectAsStateWithLifecycle()
 
     var refreshTick by remember { mutableIntStateOf(0) }
     var currentStep by remember { mutableIntStateOf(0) }
@@ -102,6 +104,7 @@ fun AssistantSetupWizardScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.voiceEngine.refreshVoices()
                 refreshTick++
             }
         }
@@ -135,6 +138,18 @@ fun AssistantSetupWizardScreen(
 
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
+    ) {
+        refreshTick++
+    }
+
+    val genericPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        refreshTick++
+    }
+
+    val mediaPermsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
     ) {
         refreshTick++
     }
@@ -321,6 +336,126 @@ fun AssistantSetupWizardScreen(
                 }
             }
 
+            // TTS Voice Check Card (bn-IN / hi-IN)
+            val missingVoices = buildList {
+                if (!hasBnInVoice) add("bn-IN")
+                if (!hasHiInVoice) add("hi-IN")
+            }
+            HudGlassCard(modifier = Modifier.fillMaxWidth().testTag("wizard_tts_check_card")) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Voice Output (TTS) Check",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = if (missingVoices.isEmpty()) {
+                                "Bangla (bn-IN) & Hindi (hi-IN) voices ready."
+                            } else {
+                                "Missing voice data: ${missingVoices.joinToString(", ")}. Download in TTS Settings."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textMuted
+                        )
+                    }
+                    if (missingVoices.isEmpty()) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Bangla and Hindi TTS voices installed",
+                            tint = JarvisEmerald,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    } else {
+                        OutlinedButton(
+                            onClick = { UltronAssistantRoleHelper.openTtsSettings(context) },
+                            modifier = Modifier.height(48.dp).testTag("wizard_open_tts_settings_btn")
+                        ) {
+                            Text("OPEN TTS", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+
+            // Complete Permissions & Special Access Checklist (green tick when granted, re-checks on resume)
+            HudGlassCard(modifier = Modifier.fillMaxWidth().testTag("wizard_all_permissions_card")) {
+                Text(
+                    text = "FULL SETUP CHECKLIST (${readiness.fullReadyCount}/${readiness.fullTotalCount})",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
+                    color = tokens.primary
+                )
+                Text(
+                    text = if (readiness.missingLabels.isEmpty()) {
+                        "All permissions & special access granted."
+                    } else {
+                        "Missing: ${readiness.missingLabels.joinToString(", ")}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textMuted
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChecklistRow("Default Digital Assistant", "RoleManager / Digital Assistant app", readiness.isDefaultAssistant, "wizard_chk_assistant") {
+                        val roleIntent = UltronAssistantRoleHelper.createRoleRequestIntent(context)
+                        if (roleIntent != null) {
+                            runCatching { roleLauncher.launch(roleIntent) }.onFailure {
+                                UltronAssistantRoleHelper.openDefaultAssistantSettings(context)
+                            }
+                        } else {
+                            UltronAssistantRoleHelper.openDefaultAssistantSettings(context)
+                        }
+                    }
+                    ChecklistRow("Mic (RECORD_AUDIO)", "Voice commands & Hey Ultron", readiness.hasMicPermission, "wizard_chk_mic") {
+                        micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                    ChecklistRow("Phone (CALL_PHONE)", "Direct phone calls", readiness.hasPhonePermission, "wizard_chk_phone") {
+                        genericPermLauncher.launch(Manifest.permission.CALL_PHONE)
+                    }
+                    ChecklistRow("Contacts (READ_CONTACTS)", "Call & SMS by contact name", readiness.hasContactsPermission, "wizard_chk_contacts") {
+                        genericPermLauncher.launch(Manifest.permission.READ_CONTACTS)
+                    }
+                    ChecklistRow("SMS (SEND_SMS)", "SMS control with approval", readiness.hasSmsPermission, "wizard_chk_sms") {
+                        genericPermLauncher.launch(Manifest.permission.SEND_SMS)
+                    }
+                    ChecklistRow("Camera (CAMERA)", "Torch & take photo", readiness.hasCameraPermission, "wizard_chk_camera") {
+                        genericPermLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                    ChecklistRow("Media / Storage", "Find & play local videos/audio", readiness.hasMediaStoragePermission, "wizard_chk_media") {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            mediaPermsLauncher.launch(arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO))
+                        } else {
+                            mediaPermsLauncher.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE))
+                        }
+                    }
+                    ChecklistRow("Notifications", "Standby alert & reminders", readiness.hasPostNotifications, "wizard_chk_notif") {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            UltronAssistantRoleHelper.openAppDetailsSettings(context)
+                        }
+                    }
+                    ChecklistRow("Modify System Settings", "Change screen brightness", readiness.hasWriteSettings, "wizard_chk_write_settings") {
+                        UltronAssistantRoleHelper.openWriteSettings(context)
+                    }
+                    ChecklistRow("Notification Access", "Read incoming alerts", readiness.hasNotificationListener, "wizard_chk_notif_access") {
+                        UltronAssistantRoleHelper.openNotificationListenerSettings(context)
+                    }
+                    ChecklistRow("Accessibility (Ultron UI Automation)", "Open/verify apps & UI control", readiness.hasAccessibility, "wizard_chk_a11y") {
+                        UltronAssistantRoleHelper.openAccessibilitySettings(context)
+                    }
+                    ChecklistRow("Display Over Other Apps", "Floating arc-reactor orb", readiness.hasOverlayPermission, "wizard_chk_overlay") {
+                        UltronAssistantRoleHelper.openOverlaySettings(context)
+                    }
+                    ChecklistRow("Ignore Battery Optimization", "Keep Hey Ultron alive", readiness.isIgnoringBatteryOptimizations, "wizard_chk_battery") {
+                        UltronAssistantRoleHelper.openBatteryOptimizationSettings(context)
+                    }
+                }
+            }
+
             when (currentStep) {
                 0 -> {
                     HudGlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -429,10 +564,38 @@ fun AssistantSetupWizardScreen(
                                 colors = SwitchDefaults.colors(checkedTrackColor = tokens.primary)
                             )
                         }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Screen-Off Always-On Listening", style = MaterialTheme.typography.bodyMedium, color = tokens.textPrimary)
+                                Text(
+                                    "Keeps 'Hey Ultron' active across apps & screen-off using a wake lock.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.textMuted
+                                )
+                            }
+                            Switch(
+                                checked = settings.wakeListeningMode == "ALWAYS",
+                                onCheckedChange = { enable ->
+                                    if (enable && !readiness.hasMicPermission) {
+                                        micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    } else {
+                                        viewModel.setAlwaysOnWakeMode(enable)
+                                        refreshTick++
+                                    }
+                                },
+                                modifier = Modifier.testTag("wizard_always_wake_switch"),
+                                colors = SwitchDefaults.colors(checkedTrackColor = tokens.primary)
+                            )
+                        }
                         Spacer(Modifier.height(8.dp))
                         HonestWarningCard(
-                            title = "Android 15 Wake-Word Limit",
-                            body = "Screen-off hardware DSP always-on hotword detection is reserved by Android for preinstalled system apps. ULTRON uses the official assistant gesture plus optional foreground \"Hey ULTRON\" standby while active."
+                            title = "Battery Saver Note",
+                            body = "Battery saver must be OFF for screen-off 'Hey Ultron' listening."
                         )
                     }
                 }
@@ -735,6 +898,68 @@ private fun PermissionActionRow(
                     modifier = Modifier.height(48.dp).testTag(tag)
                 ) {
                     Text(actionLabel, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChecklistRow(
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    tag: String,
+    onFix: () -> Unit
+) {
+    val tokens = LocalUltronThemeTokens.current
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = tokens.surface.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, if (granted) JarvisEmerald.copy(alpha = 0.5f) else tokens.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = if (granted) "$title granted" else "$title missing",
+                    tint = if (granted) JarvisEmerald else tokens.textMuted.copy(alpha = 0.4f),
+                    modifier = Modifier.size(18.dp)
+                )
+                Column {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = tokens.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (!granted) {
+                OutlinedButton(
+                    onClick = onFix,
+                    modifier = Modifier.height(48.dp).testTag(tag)
+                ) {
+                    Text("ALLOW", style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

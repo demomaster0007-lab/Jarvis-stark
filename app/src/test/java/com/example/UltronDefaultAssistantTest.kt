@@ -78,7 +78,7 @@ class UltronDefaultAssistantTest {
 
         val snap = UltronAssistantRoleHelper.snapshot(context)
         assertEquals(3, snap.essentialTotalCount)
-        assertEquals(7, snap.fullTotalCount)
+        assertEquals(13, snap.fullTotalCount)
         assertTrue(snap.essentialReadyCount in 0..snap.essentialTotalCount)
         assertTrue(snap.fullReadyCount in 0..snap.fullTotalCount)
         assertTrue(snap.oemBrandLabel.isNotBlank())

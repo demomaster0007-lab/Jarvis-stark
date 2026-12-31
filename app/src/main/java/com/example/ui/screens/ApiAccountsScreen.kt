@@ -270,12 +270,35 @@ fun ApiAccountsScreen(
                     }
                 }
             }
-            if (aiProviderType != "GEMINI_FIREBASE") {
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clickable {
+                            aiProviderType = "GEMINI_FIREBASE"
+                            aiEndpoint = "https://api.groq.com/openai/v1/chat/completions"
+                            aiModel = "llama-3.3-70b-versatile"
+                        }
+                        .testTag("ai_provider_groq_backup"),
+                    shape = RoundedCornerShape(8.dp),
+                    color = JarvisGlass,
+                    border = BorderStroke(1.dp, JarvisBorderBright)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            "Preset: Gemini Main + Groq Backup (Free)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = JarvisCyan
+                        )
+                    }
+                }
+            if (aiProviderType != "GEMINI_FIREBASE" || aiEndpoint.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = aiEndpoint,
                     onValueChange = { aiEndpoint = it },
-                    label = { Text("Endpoint URL (e.g. http://127.0.0.1:11434 or https://api.openai.com)") },
+                    label = { Text("Backup / Endpoint URL (e.g. Groq or Ollama)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("external_ai_endpoint_input")
                 )
@@ -283,7 +306,7 @@ fun ApiAccountsScreen(
                 OutlinedTextField(
                     value = aiModel,
                     onValueChange = { aiModel = it },
-                    label = { Text("Model ID (e.g. gpt-4o-mini or llama3.1)") },
+                    label = { Text("Model ID (e.g. llama-3.3-70b-versatile)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("external_ai_model_input")
                 )

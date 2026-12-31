@@ -18,7 +18,13 @@ data class AssistantReadinessSnapshot(
     val isDefaultAssistant: Boolean = false,
     val isVoiceInteractionServiceBound: Boolean = false,
     val hasMicPermission: Boolean = false,
+    val hasPhonePermission: Boolean = false,
+    val hasContactsPermission: Boolean = false,
+    val hasSmsPermission: Boolean = false,
+    val hasCameraPermission: Boolean = false,
+    val hasMediaStoragePermission: Boolean = false,
     val hasPostNotifications: Boolean = false,
+    val hasWriteSettings: Boolean = false,
     val hasNotificationListener: Boolean = false,
     val hasAccessibility: Boolean = false,
     val hasOverlayPermission: Boolean = false,
@@ -41,14 +47,37 @@ data class AssistantReadinessSnapshot(
         get() = listOf(
             isDefaultAssistant,
             hasMicPermission,
+            hasPhonePermission,
+            hasContactsPermission,
+            hasSmsPermission,
+            hasCameraPermission,
+            hasMediaStoragePermission,
             hasPostNotifications,
+            hasWriteSettings,
             hasNotificationListener,
             hasOverlayPermission,
             hasAccessibility,
             isIgnoringBatteryOptimizations
         ).count { it }
 
-    val fullTotalCount: Int get() = 7
+    val fullTotalCount: Int get() = 13
+
+    val missingLabels: List<String>
+        get() = buildList {
+            if (!isDefaultAssistant) add("Default Assistant")
+            if (!hasMicPermission) add("Mic")
+            if (!hasPhonePermission) add("Phone")
+            if (!hasContactsPermission) add("Contacts")
+            if (!hasSmsPermission) add("SMS")
+            if (!hasCameraPermission) add("Camera")
+            if (!hasMediaStoragePermission) add("Media/Storage")
+            if (!hasPostNotifications) add("Notifications")
+            if (!hasWriteSettings) add("Modify System Settings")
+            if (!hasNotificationListener) add("Notification Access")
+            if (!hasAccessibility) add("Accessibility")
+            if (!hasOverlayPermission) add("Display Over Other Apps")
+            if (!isIgnoringBatteryOptimizations) add("Ignore Battery Optimization")
+        }
 }
 
 /**
@@ -120,17 +149,32 @@ object UltronAssistantRoleHelper {
         }.getOrDefault(false)
     }
 
+    fun hasPermission(context: Context, permission: String): Boolean =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    fun hasMediaStoragePermission(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            hasPermission(context, Manifest.permission.READ_MEDIA_VIDEO) ||
+                hasPermission(context, Manifest.permission.READ_MEDIA_AUDIO)
+        } else {
+            hasPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+
+    fun canWriteSettings(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            runCatching { Settings.System.canWrite(context) }.getOrDefault(false)
+
     fun snapshot(context: Context): AssistantReadinessSnapshot {
         val (brandLabel, isRestricted) = detectOemBrand()
-        val hasMic = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
+        val hasMic = hasPermission(context, Manifest.permission.RECORD_AUDIO)
+        val hasPhone = hasPermission(context, Manifest.permission.CALL_PHONE)
+        val hasContacts = hasPermission(context, Manifest.permission.READ_CONTACTS)
+        val hasSms = hasPermission(context, Manifest.permission.SEND_SMS)
+        val hasCamera = hasPermission(context, Manifest.permission.CAMERA)
+        val hasMedia = hasMediaStoragePermission(context)
         val hasPostNotif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
+            hasPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+        val hasWriteSettings = canWriteSettings(context)
         val hasOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
             runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
 
@@ -138,7 +182,13 @@ object UltronAssistantRoleHelper {
             isDefaultAssistant = isDefaultDigitalAssistant(context),
             isVoiceInteractionServiceBound = UltronVoiceInteractionService.isBound.value,
             hasMicPermission = hasMic,
+            hasPhonePermission = hasPhone,
+            hasContactsPermission = hasContacts,
+            hasSmsPermission = hasSms,
+            hasCameraPermission = hasCamera,
+            hasMediaStoragePermission = hasMedia,
             hasPostNotifications = hasPostNotif,
+            hasWriteSettings = hasWriteSettings,
             hasNotificationListener = isNotificationListenerEnabled(context),
             hasAccessibility = UltronAccessibilityService.isConnected.value,
             hasOverlayPermission = hasOverlay,
@@ -204,6 +254,25 @@ object UltronAssistantRoleHelper {
             listOf(
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+        )
+
+    fun openWriteSettings(context: Context): Boolean =
+        launchFirstResolvable(
+            context,
+            listOf(
+                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+        )
+
+    fun openTtsSettings(context: Context): Boolean =
+        launchFirstResolvable(
+            context,
+            listOf(
+                Intent("com.android.settings.TTS_SETTINGS"),
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
                 Intent(Settings.ACTION_SETTINGS)
             )
         )

@@ -123,11 +123,13 @@ object UltronInputManager {
     private val romanBengaliMarkers = setOf(
         "ami", "tumi", "ekta", "koro", "kothay", "banao", "chalao", "bondho",
         "gaan", "amar", "tomar", "ki", "kemon", "kobe", "shono", "kholo", "dekhaw",
-        "bangla", "eta", "hocche", "jeno", "hoy", "rokom", "chai", "bolo", "darun"
+        "bangla", "eta", "hocche", "jeno", "hoy", "rokom", "chai", "bolo", "darun",
+        "jalo", "jwalo", "korna", "bajabe", "tolo", "pathao", "muche"
     )
     private val hinglishMarkers = setOf(
         "mera", "meri", "tum", "kya", "kaise", "karo", "batao", "bajao", "chalo",
-        "band", "kholo", "dikhao", "gaana", "nahi", "hain", "mein", "aur", "acha"
+        "band", "kholo", "dikhao", "gaana", "nahi", "hain", "mein", "aur", "acha",
+        "lagao", "barhao", "badhao", "raha", "hoon", "chala", "bhejo", "kar"
     )
 
     fun process(raw: String, source: InputSource): BrainInput {

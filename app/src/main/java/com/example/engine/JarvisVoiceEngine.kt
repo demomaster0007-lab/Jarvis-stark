@@ -158,6 +158,12 @@ class JarvisVoiceEngine(private val context: Context) {
     private val _availableVoices = MutableStateFlow<List<VoiceUiOption>>(emptyList())
     val availableVoices: StateFlow<List<VoiceUiOption>> = _availableVoices.asStateFlow()
 
+    private val _hasBnInVoice = MutableStateFlow(false)
+    val hasBnInVoice: StateFlow<Boolean> = _hasBnInVoice.asStateFlow()
+
+    private val _hasHiInVoice = MutableStateFlow(false)
+    val hasHiInVoice: StateFlow<Boolean> = _hasHiInVoice.asStateFlow()
+
     private val pending = AtomicInteger(0)
     var lastSpokenText: String = ""
     private var emaRms = 0f
@@ -301,13 +307,41 @@ class JarvisVoiceEngine(private val context: Context) {
         return score
     }
 
+    fun refreshVoices() {
+        if (ttsReady) loadVoices()
+    }
+
+    fun hasVoiceForLocale(localeTag: String): Boolean {
+        val norm = localeTag.lowercase().replace('_', '-')
+        val lang = norm.substringBefore('-')
+        val engine = tts ?: return _availableVoices.value.any {
+            it.localeTag.lowercase().replace('_', '-').startsWith(lang)
+        }
+        val voices = runCatching { engine.voices?.toList().orEmpty() }.getOrDefault(emptyList())
+        return voices.any { v ->
+            val vTag = v.locale.toLanguageTag().lowercase().replace('_', '-')
+            val installed = v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+            installed && (vTag == norm || vTag.startsWith("$lang-in") || v.locale.language.equals(lang, ignoreCase = true))
+        }
+    }
+
     private fun loadVoices() {
         val engine = tts ?: return
         val voices = runCatching { engine.voices?.toList().orEmpty() }.getOrDefault(emptyList())
-        val supported = voices.filter { v ->
+        val installed = voices.filter { v ->
+            v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+        }
+        _hasBnInVoice.value = installed.any { v ->
+            val tag = v.locale.toLanguageTag().lowercase().replace('_', '-')
+            tag == "bn-in" || v.locale.language.equals("bn", ignoreCase = true)
+        }
+        _hasHiInVoice.value = installed.any { v ->
+            val tag = v.locale.toLanguageTag().lowercase().replace('_', '-')
+            tag == "hi-in" || v.locale.language.equals("hi", ignoreCase = true)
+        }
+        val supported = installed.filter { v ->
             val lang = v.locale.language.lowercase()
-            (lang == "en" || lang == "bn" || lang == "hi") &&
-                v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+            lang == "en" || lang == "bn" || lang == "hi"
         }.sortedWith(
             compareByDescending<Voice> { scoreVoiceNaturalness(it) }
                 .thenBy { it.locale.toLanguageTag() }

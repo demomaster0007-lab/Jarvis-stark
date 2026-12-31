@@ -102,6 +102,19 @@ sealed interface LocalNativeCommand {
     data class SocialPostInteraction(val action: String, val appHint: String = "") : LocalNativeCommand // LIKE | UNLIKE
     data class OpenNavigationDirections(val destination: String) : LocalNativeCommand
     data class LongPressUiElement(val label: String) : LocalNativeCommand
+
+    // Verified Full Phone-Control Commands
+    data class SetAlarm(val hour: Int, val minute: Int, val label: String = "Ultron Alarm") : LocalNativeCommand
+    data class PlaceCall(val target: String) : LocalNativeCommand
+    data class SendSmsDraft(val recipient: String, val body: String) : LocalNativeCommand
+    data class OpenWhatsAppDraft(val target: String, val message: String) : LocalNativeCommand
+    data class DraftEmail(val recipient: String, val subject: String, val body: String) : LocalNativeCommand
+    data class PlayLocalMedia(val query: String) : LocalNativeCommand
+    data class OpenCamera(val capturePhoto: Boolean = false) : LocalNativeCommand
+    data class AddCalendarEvent(val title: String, val minutesFromNow: Long = 60L) : LocalNativeCommand
+    data class SetReminder(val title: String, val minutesFromNow: Long = 30L) : LocalNativeCommand
+    data class TranslateText(val text: String, val targetLang: String) : LocalNativeCommand
+    data class DeleteFileByName(val query: String) : LocalNativeCommand
 }
 
 object AutonomousCommandParser {
@@ -110,19 +123,19 @@ object AutonomousCommandParser {
         RegexOption.IGNORE_CASE
     )
     private val TORCH_ON_REGEX = Regex(
-        "^(?:please\\s+)?(?:turn\\s+on|enable|switch\\s+on|start)\\s+(?:the\\s+)?(?:flashlight|torch)|^(?:flashlight|torch)\\s+(?:on|kholo|jwalo|on koro|on karo|jalao)$",
+        "^(?:please\\s+)?(?:turn\\s+on|enable|switch\\s+on|start)\\s+(?:the\\s+)?(?:flashlight|torch)|^(?:flashlight|torch)\\s+(?:on|kholo|jwalo|jalo|jalao|jolo|on koro|on karo|জ্বালাও|जलाओ)$",
         RegexOption.IGNORE_CASE
     )
     private val TORCH_OFF_REGEX = Regex(
-        "^(?:please\\s+)?(?:turn\\s+off|disable|switch\\s+off|stop)\\s+(?:the\\s+)?(?:flashlight|torch)|^(?:flashlight|torch)\\s+(?:off|bondho|bandho|off koro|band karo|bujhao)$",
+        "^(?:please\\s+)?(?:turn\\s+off|disable|switch\\s+off|stop)\\s+(?:the\\s+)?(?:flashlight|torch)|^(?:flashlight|torch)\\s+(?:off|bondho|bandho|off koro|band karo|bujhao|নেভাও|बुझाओ)$",
         RegexOption.IGNORE_CASE
     )
     private val VOLUME_UP_REGEX = Regex(
-        "^(?:turn\\s+up|increase|raise)\\s+(?:the\\s+)?volume$|^volume\\s+up$|^awaz\\s+badhao$|^volume\\s+barao$",
+        "^(?:turn\\s+up|increase|raise)\\s+(?:the\\s+)?volume$|^volume\\s+(?:up|barao|barhao|badhao|বড়াও|বাড়াও|बढ़ाओ)$|^awaz\\s+(?:badhao|barao|barhao)$",
         RegexOption.IGNORE_CASE
     )
     private val VOLUME_DOWN_REGEX = Regex(
-        "^(?:turn\\s+down|decrease|lower)\\s+(?:the\\s+)?volume$|^volume\\s+down$|^awaz\\s+kam\\s+karo$|^volume\\s+komao$",
+        "^(?:turn\\s+down|decrease|lower)\\s+(?:the\\s+)?volume$|^volume\\s+(?:down|komao|kam\\s+karo|কমাও|कम\\s+करो)$|^awaz\\s+(?:kam\\s+karo|komao)$",
         RegexOption.IGNORE_CASE
     )
     private val VOLUME_MUTE_REGEX = Regex(
@@ -187,6 +200,50 @@ object AutonomousCommandParser {
     )
     private val UNIVERSAL_SEARCH_REGEX = Regex(
         "^(?:please\\s+)?(?:ultron[,\\s]+)?(?:search(?:\\s+the\\s+internet)?\\s+(?:for\\s+)?|find(?:\\s+information\\s+about)?\\s+|look\\s+up\\s+)(.+)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val ALARM_REGEX = Regex(
+        "(?:alarm\\s+(?:lagao|set|koro|karo|for|at)?|set\\s+(?:an\\s+)?alarm\\s+(?:for|at)?)\\s*(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?(?:\\s+(?:for|named|label)\\s+(.+))?|^(\\d{1,2}):(\\d{2})\\s*(am|pm)?\\s*(?:alarm|অ্যালার্ম|अलार्म)",
+        RegexOption.IGNORE_CASE
+    )
+    private val CALL_REGEX = Regex(
+        "^(?:please\\s+)?(?:call|dial|phone)\\s+(.+?)$|^(.+?)\\s+(?:ko|ke)\\s+(?:call|phone)\\s+(?:karo|koro|lagao)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val SMS_REGEX = Regex(
+        "^(?:please\\s+)?(?:send\\s+)?sms\\s+(?:to\\s+)?([+0-9A-Za-z ]{2,24}?)(?:\\s*[:\\-,]\\s*|\\s+saying\\s+|\\s+message\\s+|\\s+body\\s+)(.+)$|^(?:please\\s+)?(?:send\\s+)?sms\\s+(?:to\\s+)?([+0-9]{3,16}|[A-Za-z]{2,20})\\s+(.+)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val WHATSAPP_DRAFT_REGEX = Regex(
+        "^(?:please\\s+)?whatsapp\\s+(?:to\\s+)?([+0-9A-Za-z ]{2,24}?)(?:\\s*[:\\-,]\\s*|\\s+saying\\s+|\\s+msg\\s+|\\s+message\\s+)(.+)$|^(?:please\\s+)?whatsapp\\s+(?:to\\s+)?([+0-9]{3,16}|[A-Za-z]{2,20})\\s+(.+)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val EMAIL_DRAFT_REGEX = Regex(
+        "^(?:please\\s+)?(?:email|mail)\\s+(\\S+@\\S+)(?:\\s+subject\\s+([^\\n]+?))?(?:\\s+body\\s+(.+))?$",
+        RegexOption.IGNORE_CASE
+    )
+    private val VOLUME_PCT_REGEX = Regex(
+        "^(?:set\\s+)?volume\\s+(?:to\\s+|at\\s+)?(\\d{1,3}%?|max|full|mute)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val PLAY_LOCAL_MEDIA_REGEX = Regex(
+        "^(?:please\\s+)?(?:play|chalao|chala|bajao)\\s+(?:movie|file|pdf|mkv|mp4)?\\s*(.+?)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val CALENDAR_EVENT_REGEX = Regex(
+        "^(?:please\\s+)?(?:add\\s+(?:a\\s+)?calendar\\s+event|create\\s+(?:a\\s+)?calendar\\s+event|schedule\\s+(?:a\\s+)?(?:meeting|event)|calendar\\s+event)\\s*(?:for|:|-)?\\s*(.+?)(?:\\s+in\\s+(\\d+)\\s*(min|mins|minute|minutes|hr|hour|hours))?$",
+        RegexOption.IGNORE_CASE
+    )
+    private val REMINDER_REGEX = Regex(
+        "^(?:please\\s+)?(?:remind\\s+me\\s+(?:to\\s+)?|set\\s+(?:a\\s+)?reminder\\s+(?:to\\s+|for\\s+)?|reminder\\s*[:\\-]?\\s*)(.+?)(?:\\s+in\\s+(\\d+)\\s*(min|mins|minute|minutes|hr|hour|hours))?$",
+        RegexOption.IGNORE_CASE
+    )
+    private val TRANSLATE_REGEX = Regex(
+        "^(?:please\\s+)?translate\\s+(.+?)\\s+(?:to|into|in)\\s+(bangla|bengali|hindi|english|bn|hi|en)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val DELETE_FILE_NAME_REGEX = Regex(
+        "^(?:please\\s+)?(?:delete|remove)\\s+(?:the\\s+)?(?:file|video|photo|pdf|document)\\s+(.+)$|^(.+?)\\s+(?:file\\s+)?(?:delete\\s+koro|delete\\s+karo|muche\\s+felo|hatao)$",
         RegexOption.IGNORE_CASE
     )
 
@@ -306,6 +363,10 @@ object AutonomousCommandParser {
             "task history" in lower || "recent tasks" in lower || "last task" in lower || "pichle task" in lower ->
                 return LocalNativeCommand.ReadTaskHistory
 
+            // Generic play requests MUST route to MEDIA_PLAY_PAUSE (never share/upload)
+            UltronPhoneControlEngine.isPlayOnlyRequest(text) ->
+                return LocalNativeCommand.MediaControl("PLAY_PAUSE")
+
             // Hardware & Media controls
             TORCH_ON_REGEX.matches(text) -> return LocalNativeCommand.SetFlashlight(true)
             TORCH_OFF_REGEX.matches(text) -> return LocalNativeCommand.SetFlashlight(false)
@@ -314,10 +375,16 @@ object AutonomousCommandParser {
             VOLUME_MUTE_REGEX.matches(text) -> return LocalNativeCommand.AdjustVolume("MUTE")
             BRIGHTNESS_UP_REGEX.matches(text) -> return LocalNativeCommand.AdjustBrightness("UP")
             BRIGHTNESS_DOWN_REGEX.matches(text) -> return LocalNativeCommand.AdjustBrightness("DOWN")
-            lower in setOf("wifi settings", "open wifi", "open wi-fi", "wifi kholo") ->
+            lower in setOf("wifi settings", "open wifi", "open wi-fi", "wifi kholo", "wi-fi kholo", "wifi khulo") ->
                 return LocalNativeCommand.OpenSettingsPanel(Settings.ACTION_WIFI_SETTINGS, "Wi-Fi Settings")
-            lower in setOf("bluetooth settings", "open bluetooth", "bluetooth kholo") ->
+            lower in setOf("bluetooth settings", "open bluetooth", "bluetooth kholo", "bluetooth khulo") ->
                 return LocalNativeCommand.OpenSettingsPanel(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth Settings")
+            lower in setOf("location settings", "open location", "location kholo", "gps settings", "gps kholo") ->
+                return LocalNativeCommand.OpenSettingsPanel(Settings.ACTION_LOCATION_SOURCE_SETTINGS, "Location Settings")
+            lower in setOf("data roaming", "roaming settings", "open roaming", "data roaming kholo", "roaming kholo", "mobile data settings") ->
+                return LocalNativeCommand.OpenSettingsPanel(Settings.ACTION_DATA_ROAMING_SETTINGS, "Data Roaming Settings")
+            lower in setOf("take a photo", "take photo", "capture photo", "photo tolo", "ছবি তোলো", "फोटो लो") ->
+                return LocalNativeCommand.OpenCamera(capturePhoto = true)
             // AI Music, Video Theater, Universal Search, Browser & Window Controls
             "save this song" in lower || "save song" in lower || "save generated song" in lower ->
                 return LocalNativeCommand.SaveCurrentSong
@@ -459,9 +526,55 @@ object AutonomousCommandParser {
                 return LocalNativeCommand.OpenFileCategory("PDF")
         }
 
+        VOLUME_PCT_REGEX.find(text)?.let { match ->
+            val arg = match.groupValues[1].trim()
+            if (arg.isNotBlank()) return LocalNativeCommand.AdjustVolume(arg)
+        }
+
         BRIGHTNESS_PCT_REGEX.find(text)?.let { match ->
             val arg = match.groupValues[1].trim()
             if (arg.isNotBlank()) return LocalNativeCommand.AdjustBrightness(arg)
+        }
+
+        ALARM_REGEX.find(text)?.let { match ->
+            val rawH = match.groupValues[1].ifBlank { match.groupValues[5] }.toIntOrNull() ?: return@let
+            val rawM = match.groupValues[2].ifBlank { match.groupValues[6] }.toIntOrNull() ?: 0
+            val ampm = match.groupValues[3].ifBlank { match.groupValues[7] }.lowercase()
+            val adjustedH = when {
+                ampm == "pm" && rawH in 1..11 -> rawH + 12
+                ampm == "am" && rawH == 12 -> 0
+                else -> rawH
+            }.coerceIn(0, 23)
+            val label = match.groupValues[4].trim().ifBlank { "Ultron Alarm" }
+            return LocalNativeCommand.SetAlarm(adjustedH, rawM.coerceIn(0, 59), label)
+        }
+
+        SMS_REGEX.find(text)?.let { match ->
+            val to = match.groupValues[1].ifBlank { match.groupValues[3] }.trim()
+            val body = match.groupValues[2].ifBlank { match.groupValues[4] }.trim()
+            if (to.isNotBlank() && body.isNotBlank()) return LocalNativeCommand.SendSmsDraft(to, body)
+        }
+
+        WHATSAPP_DRAFT_REGEX.find(text)?.let { match ->
+            val to = match.groupValues[1].ifBlank { match.groupValues[3] }.trim()
+            val body = match.groupValues[2].ifBlank { match.groupValues[4] }.trim()
+            if (to.isNotBlank() && body.isNotBlank()) return LocalNativeCommand.OpenWhatsAppDraft(to, body)
+        }
+
+        EMAIL_DRAFT_REGEX.find(text)?.let { match ->
+            val to = match.groupValues[1].trim()
+            val subject = match.groupValues[2].trim().ifBlank { "Message from Ultron" }
+            val body = match.groupValues[3].trim()
+            if (to.isNotBlank()) return LocalNativeCommand.DraftEmail(to, subject, body)
+        }
+
+        CALL_REGEX.find(text)?.let { match ->
+            val target = match.groupValues[1].ifBlank { match.groupValues[2] }.trim()
+            if (target.isNotBlank() && !target.equals("check contacts", ignoreCase = true)) {
+                return LocalNativeCommand.PlaceCall(target)
+            } else if (target.isNotBlank()) {
+                return LocalNativeCommand.PlaceCall(target)
+            }
         }
 
         TIMER_REGEX.find(text)?.let { match ->
@@ -474,6 +587,48 @@ object AutonomousCommandParser {
             }
             val label = match.groupValues.getOrNull(3)?.trim().orEmpty().ifBlank { "Ultron Timer" }
             return LocalNativeCommand.SetTimer(seconds, label)
+        }
+
+        CALENDAR_EVENT_REGEX.find(text)?.let { match ->
+            val title = match.groupValues[1].trim()
+            val num = match.groupValues[2].toLongOrNull()
+            val unit = match.groupValues[3].lowercase()
+            val mins = when {
+                num == null -> 60L
+                unit.startsWith("hr") || unit.startsWith("hour") -> (num * 60L).coerceAtLeast(1L)
+                else -> num.coerceAtLeast(1L)
+            }
+            if (title.isNotBlank()) return LocalNativeCommand.AddCalendarEvent(title, mins)
+        }
+
+        REMINDER_REGEX.find(text)?.let { match ->
+            val title = match.groupValues[1].trim()
+            val num = match.groupValues[2].toLongOrNull()
+            val unit = match.groupValues[3].lowercase()
+            val mins = when {
+                num == null -> 30L
+                unit.startsWith("hr") || unit.startsWith("hour") -> (num * 60L).coerceAtLeast(1L)
+                else -> num.coerceAtLeast(1L)
+            }
+            if (title.isNotBlank()) return LocalNativeCommand.SetReminder(title, mins)
+        }
+
+        TRANSLATE_REGEX.find(text)?.let { match ->
+            val content = match.groupValues[1].trim()
+            val rawLang = match.groupValues[2].lowercase()
+            val langCode = when {
+                rawLang.startsWith("b") -> "bn"
+                rawLang.startsWith("h") -> "hi"
+                else -> "en"
+            }
+            if (content.isNotBlank()) return LocalNativeCommand.TranslateText(content, langCode)
+        }
+
+        DELETE_FILE_NAME_REGEX.find(text)?.let { match ->
+            val q = match.groupValues[1].ifBlank { match.groupValues[2] }.trim()
+            if (q.isNotBlank() && q !in setOf("this", "that", "selected", "current")) {
+                return LocalNativeCommand.DeleteFileByName(q)
+            }
         }
 
         // Internal ULTRON screen navigation check before generic OpenApp
@@ -560,6 +715,22 @@ object AutonomousCommandParser {
                     query = text,
                     forcedIntent = UniversalSearchEngine.classifyIntent(text)
                 )
+            }
+        }
+
+        // Play specific movie / file name via MediaStore -> /storage/emulated/0 -> ACTION_VIEW
+        PLAY_LOCAL_MEDIA_REGEX.find(text)?.let { match ->
+            val q = match.groupValues[1].trim()
+            if (q.isNotBlank() &&
+                !q.equals("music", true) &&
+                !q.equals("this video", true) &&
+                !q.equals("the first result", true) &&
+                !q.equals("the second result", true) &&
+                !q.equals("the third result", true) &&
+                "share" !in lower &&
+                "upload" !in lower
+            ) {
+                return LocalNativeCommand.PlayLocalMedia(q)
             }
         }
         return null
@@ -937,6 +1108,13 @@ class AppLauncherManager(private val context: Context) {
     fun openMapsNavigation(destination: String): Boolean {
         val encoded = URLEncoder.encode(destination.trim(), "UTF-8")
         return runCatching {
+            val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (geoIntent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(geoIntent)
+                return@runCatching true
+            }
             val gmmIntent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$encoded")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -949,6 +1127,12 @@ class AppLauncherManager(private val context: Context) {
         }.getOrElse {
             openUrl("https://www.google.com/maps/dir/?api=1&destination=$encoded")
         }
+    }
+
+    fun openTranslate(text: String, targetLangCode: String): Boolean {
+        val encoded = URLEncoder.encode(text.trim(), "UTF-8")
+        val lang = targetLangCode.lowercase().ifBlank { "bn" }
+        return openUrl("https://translate.google.com/?sl=auto&tl=$lang&text=$encoded&op=translate")
     }
 
     fun openOfficialAccountSettings(): Boolean {
