@@ -80,7 +80,23 @@ data class JarvisSettings(
     val externalAiModel: String = "",
     val voiceStreamInterruptible: Boolean = true,
     val cloudMemorySyncEnabled: Boolean = false,
-    val lastOAuthRedirectAt: Long = 0L
+    val lastOAuthRedirectAt: Long = 0L,
+    // Desktop Operating Environment Preferences
+    val bootIntoDesktop: Boolean = false,
+    val taskbarPosition: String = "BOTTOM", // "BOTTOM" | "TOP" | "LEFT" | "RIGHT"
+    val taskbarAutoHide: Boolean = false,
+    val taskbarSizeMode: String = "STANDARD", // "COMPACT" | "STANDARD" | "LARGE"
+    val taskbarLightMode: Boolean = false,
+    val taskbarPinnedCsv: String = "FILE_EXPLORER,WEB_BROWSER,AI_MUSIC_STUDIO,UNIVERSAL_SEARCH,SYSTEM_INFO",
+    val desktopIconSize: String = "MEDIUM", // "SMALL" | "MEDIUM" | "LARGE"
+    val desktopGridAutoAlign: Boolean = true,
+    val startMenuLayout: String = "WINDOWS_11", // "WINDOWS_11" | "COMPACT_LIST" | "ULTRON_HUD"
+    val startMenuPinnedAppsCsv: String = "",
+    val iconPackStyle: String = "ULTRON_HOLO", // "ULTRON_HOLO" | "WINDOWS_FLUENT" | "MINIMAL_LINE" | "METALLIC_MONO"
+    val desktopFontId: String = "ULTRON_SCIFI", // "ULTRON_SCIFI" | "FLUENT_INTER" | "GEOMETRIC_JAKARTA" | "MONO_DEV"
+    val keyboardShortcutsJson: String = "",
+    val externalDisplayConfigJson: String = "",
+    val safRootsJson: String = ""
 )
 
 class JarvisPreferences(private val context: Context) {
@@ -149,6 +165,21 @@ class JarvisPreferences(private val context: Context) {
         val VOICE_STREAM_INTERRUPTIBLE = booleanPreferencesKey("voice_stream_interruptible")
         val CLOUD_MEMORY_SYNC = booleanPreferencesKey("cloud_memory_sync")
         val LAST_OAUTH_REDIRECT = longPreferencesKey("last_oauth_redirect")
+        val BOOT_INTO_DESKTOP = booleanPreferencesKey("boot_into_desktop")
+        val TASKBAR_POSITION = stringPreferencesKey("taskbar_position")
+        val TASKBAR_AUTO_HIDE = booleanPreferencesKey("taskbar_auto_hide")
+        val TASKBAR_SIZE_MODE = stringPreferencesKey("taskbar_size_mode")
+        val TASKBAR_LIGHT_MODE = booleanPreferencesKey("taskbar_light_mode")
+        val TASKBAR_PINNED_CSV = stringPreferencesKey("taskbar_pinned_csv")
+        val DESKTOP_ICON_SIZE = stringPreferencesKey("desktop_icon_size")
+        val DESKTOP_GRID_AUTO_ALIGN = booleanPreferencesKey("desktop_grid_auto_align")
+        val START_MENU_LAYOUT = stringPreferencesKey("start_menu_layout")
+        val START_MENU_PINNED_APPS_CSV = stringPreferencesKey("start_menu_pinned_apps_csv")
+        val ICON_PACK_STYLE = stringPreferencesKey("icon_pack_style")
+        val DESKTOP_FONT_ID = stringPreferencesKey("desktop_font_id")
+        val KEYBOARD_SHORTCUTS_JSON = stringPreferencesKey("keyboard_shortcuts_json")
+        val EXTERNAL_DISPLAY_CONFIG_JSON = stringPreferencesKey("external_display_config_json")
+        val SAF_ROOTS_JSON = stringPreferencesKey("saf_roots_json")
     }
 
     private fun decode(p: Preferences): JarvisSettings = JarvisSettings(
@@ -215,7 +246,22 @@ class JarvisPreferences(private val context: Context) {
         externalAiModel = p[Keys.EXTERNAL_AI_MODEL] ?: "",
         voiceStreamInterruptible = p[Keys.VOICE_STREAM_INTERRUPTIBLE] ?: true,
         cloudMemorySyncEnabled = p[Keys.CLOUD_MEMORY_SYNC] ?: false,
-        lastOAuthRedirectAt = p[Keys.LAST_OAUTH_REDIRECT] ?: 0L
+        lastOAuthRedirectAt = p[Keys.LAST_OAUTH_REDIRECT] ?: 0L,
+        bootIntoDesktop = p[Keys.BOOT_INTO_DESKTOP] ?: false,
+        taskbarPosition = p[Keys.TASKBAR_POSITION] ?: "BOTTOM",
+        taskbarAutoHide = p[Keys.TASKBAR_AUTO_HIDE] ?: false,
+        taskbarSizeMode = p[Keys.TASKBAR_SIZE_MODE] ?: "STANDARD",
+        taskbarLightMode = p[Keys.TASKBAR_LIGHT_MODE] ?: false,
+        taskbarPinnedCsv = p[Keys.TASKBAR_PINNED_CSV] ?: "FILE_EXPLORER,WEB_BROWSER,AI_MUSIC_STUDIO,UNIVERSAL_SEARCH,SYSTEM_INFO",
+        desktopIconSize = p[Keys.DESKTOP_ICON_SIZE] ?: "MEDIUM",
+        desktopGridAutoAlign = p[Keys.DESKTOP_GRID_AUTO_ALIGN] ?: true,
+        startMenuLayout = p[Keys.START_MENU_LAYOUT] ?: "WINDOWS_11",
+        startMenuPinnedAppsCsv = p[Keys.START_MENU_PINNED_APPS_CSV] ?: "",
+        iconPackStyle = p[Keys.ICON_PACK_STYLE] ?: "ULTRON_HOLO",
+        desktopFontId = p[Keys.DESKTOP_FONT_ID] ?: "ULTRON_SCIFI",
+        keyboardShortcutsJson = p[Keys.KEYBOARD_SHORTCUTS_JSON] ?: "",
+        externalDisplayConfigJson = p[Keys.EXTERNAL_DISPLAY_CONFIG_JSON] ?: "",
+        safRootsJson = p[Keys.SAF_ROOTS_JSON] ?: ""
     )
 
     val settingsFlow: Flow<JarvisSettings> = context.jarvisDataStore.data.map(::decode)
@@ -289,6 +335,21 @@ class JarvisPreferences(private val context: Context) {
             p[Keys.VOICE_STREAM_INTERRUPTIBLE] = next.voiceStreamInterruptible
             p[Keys.CLOUD_MEMORY_SYNC] = next.cloudMemorySyncEnabled
             p[Keys.LAST_OAUTH_REDIRECT] = next.lastOAuthRedirectAt
+            p[Keys.BOOT_INTO_DESKTOP] = next.bootIntoDesktop
+            p[Keys.TASKBAR_POSITION] = next.taskbarPosition
+            p[Keys.TASKBAR_AUTO_HIDE] = next.taskbarAutoHide
+            p[Keys.TASKBAR_SIZE_MODE] = next.taskbarSizeMode
+            p[Keys.TASKBAR_LIGHT_MODE] = next.taskbarLightMode
+            p[Keys.TASKBAR_PINNED_CSV] = next.taskbarPinnedCsv
+            p[Keys.DESKTOP_ICON_SIZE] = next.desktopIconSize
+            p[Keys.DESKTOP_GRID_AUTO_ALIGN] = next.desktopGridAutoAlign
+            p[Keys.START_MENU_LAYOUT] = next.startMenuLayout
+            p[Keys.START_MENU_PINNED_APPS_CSV] = next.startMenuPinnedAppsCsv
+            p[Keys.ICON_PACK_STYLE] = next.iconPackStyle
+            p[Keys.DESKTOP_FONT_ID] = next.desktopFontId
+            p[Keys.KEYBOARD_SHORTCUTS_JSON] = next.keyboardShortcutsJson
+            p[Keys.EXTERNAL_DISPLAY_CONFIG_JSON] = next.externalDisplayConfigJson
+            p[Keys.SAF_ROOTS_JSON] = next.safRootsJson
         }
     }
 

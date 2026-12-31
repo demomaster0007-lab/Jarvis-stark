@@ -58,10 +58,22 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.example.data.local.VirtualDesktopEntity
+import com.example.data.local.DesktopItemEntity
+import com.example.data.local.DesktopWidgetEntity
+import com.example.engine.UltronDesktopEngine
+import com.example.engine.DesktopWidgetType
+import com.example.engine.DesktopShortcutAction
+import com.example.engine.ShortcutBinding
+import com.example.engine.ExternalDisplayInfo
+import com.example.engine.DesktopClipboardBuffer
+import com.example.engine.SafRootEntry
+import com.example.engine.StorageVolumeInfo
 
 import com.example.data.local.BrowserBookmarkEntity
 import com.example.data.local.BrowserHistoryEntity
@@ -283,6 +295,41 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     val researchEntries: StateFlow<List<ResearchEntryEntity>> = db.researchEntryDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val virtualDesktops: StateFlow<List<VirtualDesktopEntity>> = db.virtualDesktopDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val desktopItems: StateFlow<List<DesktopItemEntity>> = db.desktopItemDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val desktopWidgets: StateFlow<List<DesktopWidgetEntity>> = db.desktopWidgetDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _activeDesktopId = MutableStateFlow(1L)
+    val activeDesktopId: StateFlow<Long> = _activeDesktopId.asStateFlow()
+
+    private val _desktopClipboard = MutableStateFlow<DesktopClipboardBuffer?>(null)
+    val desktopClipboard: StateFlow<DesktopClipboardBuffer?> = _desktopClipboard.asStateFlow()
+
+    val shortcutBindings: StateFlow<List<ShortcutBinding>> = settings
+        .map { UltronDesktopEngine.loadShortcutBindings(it.keyboardShortcutsJson) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UltronDesktopEngine.loadShortcutBindings(""))
+
+    private val _connectedDisplays = MutableStateFlow<List<ExternalDisplayInfo>>(emptyList())
+    val connectedDisplays: StateFlow<List<ExternalDisplayInfo>> = _connectedDisplays.asStateFlow()
+
+    private val _storageVolumes = MutableStateFlow<List<StorageVolumeInfo>>(emptyList())
+    val storageVolumes: StateFlow<List<StorageVolumeInfo>> = _storageVolumes.asStateFlow()
+
+    val safRoots: StateFlow<List<SafRootEntry>> = settings
+        .map { FileManagerEngine.deserializeSafRoots(it.safRootsJson) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _extendedDisplayEnabled = MutableStateFlow(false)
+    val extendedDisplayEnabled: StateFlow<Boolean> = _extendedDisplayEnabled.asStateFlow()
+
+    private val _extendedDisplayTargetId = MutableStateFlow<Int?>(null)
+    val extendedDisplayTargetId: StateFlow<Int?> = _extendedDisplayTargetId.asStateFlow()
 
     val equalizerState: StateFlow<EqualizerState> = mediaManager.equalizerState
     val audioSessionId: StateFlow<Int> = mediaManager.audioSessionId
@@ -582,6 +629,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         refreshVaultFiles()
         refreshDevFiles()
         scanDeviceAndVaultMedia()
+        refreshStorageVolumes()
+        refreshExternalDisplays()
         initDatabaseAndSession()
         observeNotificationAlerts()
         observeWakeEventsAndBargeIn()
@@ -591,6 +640,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun initDatabaseAndSession() {
         viewModelScope.launch {
+            UltronDesktopEngine.ensureSeeded(db)
+            val firstDesktop = db.virtualDesktopDao().getAllSnapshot().firstOrNull()
+            if (firstDesktop != null) {
+                _activeDesktopId.value = firstDesktop.id
+            }
             val existing = db.conversationDao().observeAll()
             // Ensure initial automation rule templates exist (only once)
             if (db.automationDao().count() == 0) {
@@ -2150,18 +2204,47 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             }
             "FILE_SEARCH", "FILE_CATEGORY" -> {
                 navigateUltronScreen("file_manager")
-                val matches = FileManagerEngine.sortAndFilterFiles(
-                    _vaultFiles.value + _safFiles.value,
-                    action.payload,
-                    FileSortMode.DATE_DESC
-                )
-                "Files matched: ${matches.size}"
+                val matches = findAllMatchingManagedFiles(action.payload)
+                matches.firstOrNull()?.let { _selectedManagedFile.value = it }
+                if (matches.isNotEmpty()) {
+                    "Files matched: ${matches.size} (${matches.first().name})"
+                } else {
+                    "No matching file found for '${action.payload}' — link external folder via SAF if needed"
+                }
+            }
+            "FIND_AND_DELETE_FILE" -> {
+                val res = requestFindAndDeleteFile(action.payload)
+                res
+            }
+            "CREATE_FOLDER" -> {
+                val folderName = action.payload.trim().ifBlank { "New Folder" }
+                val created = createVaultFolderInDir(folderName, fileEngine.vaultDir)
+                if (created.isSuccess) "Created folder '$folderName'" else "Folder creation failed: ${created.exceptionOrNull()?.localizedMessage}"
+            }
+            "RENAME_FILE" -> {
+                val parts = action.payload.split("::").map { it.trim() }
+                if (parts.size >= 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                    val match = findAllMatchingManagedFiles(parts[0]).firstOrNull()
+                    if (match != null) {
+                        renameManagedFileAnywhere(match, parts[1])
+                        "Renaming ${match.name} to ${parts[1]}"
+                    } else "File '${parts[0]}' not found"
+                } else "Rename format invalid"
             }
             "DELETE_SELECTED_FILE" -> {
-                val target = _selectedManagedFile.value ?: (_vaultFiles.value + _safFiles.value).firstOrNull()
+                val requested = action.payload.trim()
+                val useSpecific = requested.isNotBlank() && !requested.equals("CONFIRM", ignoreCase = true)
+                val target = if (useSpecific) {
+                    findAllMatchingManagedFiles(requested).firstOrNull()
+                } else {
+                    _selectedManagedFile.value ?: (_vaultFiles.value + _safFiles.value).firstOrNull()
+                }
                 if (target != null) {
+                    _selectedManagedFile.value = target
                     _pendingAction.value = PendingSensitiveAction.DeleteFile(target)
-                    "Delete confirmation"
+                    "Confirmation requested to delete ${target.name}"
+                } else if (useSpecific) {
+                    "No file matched '$requested'"
                 } else "No file selected"
             }
             "DUPLICATES_SCAN" -> {
@@ -3381,7 +3464,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             lifecycleState = nextLifecycle,
             xPx = defaultX,
             yPx = defaultY,
-            zOrder = topFloatingZ
+            zOrder = topFloatingZ,
+            desktopId = _activeDesktopId.value
         )
         _floatingWindows.value = curMap
     }
@@ -3922,6 +4006,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         _floatingWindows.value = emptyMap()
     }
 
+    fun minimizeAllFloatingWindows() {
+        toggleMinimizeAllDesktopWindows()
+    }
+
     private fun resolveWindowFromVoice(text: String): UltronFloatingWindowType? {
         val lower = text.lowercase()
         return when {
@@ -3935,6 +4023,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             "clipboard" in lower -> UltronFloatingWindowType.CLIPBOARD_MANAGER
             "system info" in lower || "specs" in lower -> UltronFloatingWindowType.SYSTEM_INFO
             "image viewer" in lower || "gallery" in lower -> UltronFloatingWindowType.IMAGE_VIEWER
+            "file" in lower || "explorer" in lower -> UltronFloatingWindowType.FILE_EXPLORER
+            "control center" in lower || "quick settings" in lower -> UltronFloatingWindowType.DESKTOP_CONTROL_CENTER
+            "notification" in lower -> UltronFloatingWindowType.NOTIFICATIONS_CENTER
+            "shortcut" in lower -> UltronFloatingWindowType.SHORTCUTS_GUIDE
+            "display" in lower || "external display" in lower || "cast" in lower -> UltronFloatingWindowType.EXTERNAL_DISPLAY
             else -> null
         }
     }
@@ -3942,6 +4035,82 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private fun handleDesktopOsVoiceCommand(rawText: String, addressTitle: String): Pair<String, String>? {
         val q = rawText.trim().lowercase()
         if (q.isBlank()) return null
+
+        // ULTRON Prime Cinematic Movie Mode (Crimson Reactor, 3D Avatar, Deep Resonant Voice)
+        if (Regex("\\b(ultron\\s+prime|prime\\s+mode|cinema\\s+mode|movie\\s+ultron|altron\\s+mode)\\b").containsMatchIn(q)) {
+            activateUltronPrimeCinematicMode()
+            return "ULTRON Prime protocol engaged, $addressTitle. Crimson optical core, deep vocal modulation, and full cinematic HUD are online." to "PRIME MODE"
+        }
+
+        // Minimize all windows / Show desktop
+        if (q == "show desktop" || q == "minimize all" || q == "minimize all windows" || q == "clear desktop") {
+            toggleMinimizeAllDesktopWindows()
+            return "Toggled Show Desktop for open floating windows, $addressTitle." to "SHOW DESKTOP"
+        }
+
+        // Open specific windows
+        if (Regex("\\b(open|launch|show)\\s+(file\\s+explorer|files|file\\s+manager)\\b").containsMatchIn(q) || q == "open file explorer" || q == "open files") {
+            openFloatingWindow(UltronFloatingWindowType.FILE_EXPLORER)
+            return "Opened Dual-Pane File Explorer, $addressTitle." to "FILE EXPLORER"
+        }
+        if (Regex("\\b(open|show)\\s+(control\\s+center|desktop\\s+controls|quick\\s+settings)\\b").containsMatchIn(q) || q == "open control center") {
+            openFloatingWindow(UltronFloatingWindowType.DESKTOP_CONTROL_CENTER)
+            return "Opened Desktop Control Center, $addressTitle." to "CONTROL CENTER"
+        }
+        if (Regex("\\b(open|show)\\s+(notifications|notification\\s+center)\\b").containsMatchIn(q) || q == "open notifications") {
+            openFloatingWindow(UltronFloatingWindowType.NOTIFICATIONS_CENTER)
+            return "Opened Notifications Center, $addressTitle." to "NOTIFICATIONS"
+        }
+        if (Regex("\\b(open|show)\\s+(shortcuts|keyboard\\s+shortcuts|shortcuts\\s+guide)\\b").containsMatchIn(q) || q == "open shortcuts") {
+            openFloatingWindow(UltronFloatingWindowType.SHORTCUTS_GUIDE)
+            return "Opened Keyboard Shortcuts Guide, $addressTitle." to "SHORTCUTS"
+        }
+        if (Regex("\\b(open|show)\\s+(external\\s+display|extended\\s+display|display\\s+settings)\\b").containsMatchIn(q) || q == "open external display") {
+            openFloatingWindow(UltronFloatingWindowType.EXTERNAL_DISPLAY)
+            return "Opened External Display Manager, $addressTitle." to "DISPLAY"
+        }
+
+        // Virtual Desktop switching
+        val wsMatch = Regex("\\b(switch\\s+to|go\\s+to)\\s+desktop\\s+([1-4])\\b").find(q)
+        if (wsMatch != null) {
+            val num = wsMatch.groupValues[2].toIntOrNull() ?: 1
+            val targetId = virtualDesktops.value.getOrNull(num - 1)?.id ?: num.toLong()
+            switchVirtualDesktop(targetId)
+            return "Switched to Virtual Desktop $num, $addressTitle." to "DESKTOP $num"
+        }
+
+        // Auto align icons
+        if (Regex("\\b(auto\\s+align|align\\s+icons|align\\s+grid)\\b").containsMatchIn(q)) {
+            autoAlignActiveDesktopIcons()
+            return "Auto-aligned desktop grid icons, $addressTitle." to "ALIGNED"
+        }
+
+        // Create folder (English & Banglish)
+        val folderMatch = Regex("\\b(?:create|new|make)\\s+(?:desktop\\s+)?folder\\s+(?:named\\s+)?(.+)").find(q)
+            ?: Regex("^(.+?)\\s+folder\\s+(?:banao|baniye\\s+dao|create\\s+koro)$").find(q)
+        if (folderMatch != null) {
+            val fName = folderMatch.groupValues[1].trim().take(40).ifBlank { "New Folder" }
+            createVaultFolderInDir(fName, fileEngine.vaultDir)
+            return "Created folder '$fName' in ULTRON Vault, $addressTitle." to "FOLDER CREATED"
+        }
+        if (Regex("\\b(create|new)\\s+(desktop\\s+)?folder\\b").containsMatchIn(q)) {
+            createDesktopFolder("New Folder", _activeDesktopId.value)
+            return "Created new desktop folder, $addressTitle." to "NEW FOLDER"
+        }
+
+        // Natural find & delete file (English & Banglish)
+        val findDelEn = Regex("\\b(?:find\\s+and\\s+delete|search\\s+and\\s+delete|delete\\s+file|remove\\s+file)\\s+(.+)$").find(q)
+        val findDelBn = Regex("(.+?)\\s+(?:file\\s+)?(?:ta\\s+)?(?:khuje\\s+)?(?:delete|remove|mucch|muche)\\s*(?:kore\\s+dao|koro|dao)?$").find(q)
+            ?.takeIf { "delete" in q || "remove" in q || "mucch" in q || "muche" in q }
+        val deleteQuery = (findDelEn?.groupValues?.get(1) ?: findDelBn?.groupValues?.get(1))
+            ?.replace(Regex("\\b(file|ta|ti|amar|my|the|please|khuje|find|search|folder|kore|dao|koro)\\b"), " ")
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+            ?.takeIf { it.length >= 2 }
+        if (deleteQuery != null && (findDelEn != null || "khuje" in q || "file" in q)) {
+            val status = requestFindAndDeleteFile(deleteQuery)
+            return "$status, $addressTitle." to "DELETE CHECK"
+        }
 
         val topVisible = _floatingWindows.value.values
             .filter { it.isOpen && !it.isMinimized }
@@ -4698,6 +4867,607 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun runDevApiProbe(method: String, url: String, jsonBody: String = "") =
         expansion.runDevApiProbe(method, url, jsonBody)
+
+    // ---- Virtual Desktops & Desktop OS Workspace ----
+
+    fun switchVirtualDesktop(desktopId: Long) {
+        val desktops = virtualDesktops.value
+        val target = desktops.firstOrNull { it.id == desktopId } ?: return
+        _activeDesktopId.value = desktopId
+        val idx = desktops.indexOfFirst { it.id == desktopId }
+        if (idx in 0..3) {
+            expansion.setActiveWorkspaceIndex(idx)
+        }
+        showBanner("Desktop switched to ${target.name}")
+    }
+
+    fun createVirtualDesktop(name: String, wallpaperPreset: String = "COCKPIT_HUD") {
+        val clean = name.trim().take(30).ifBlank { "Desktop ${virtualDesktops.value.size + 1}" }
+        viewModelScope.launch(Dispatchers.IO) {
+            val count = db.virtualDesktopDao().count()
+            val newId = db.virtualDesktopDao().insert(
+                VirtualDesktopEntity(
+                    name = clean,
+                    sortOrder = count,
+                    wallpaperPreset = wallpaperPreset
+                )
+            )
+            withContext(Dispatchers.Main) {
+                switchVirtualDesktop(newId)
+            }
+        }
+    }
+
+    fun renameVirtualDesktop(desktopId: Long, newName: String) {
+        val clean = newName.trim().take(30)
+        if (clean.isBlank()) return
+        val current = virtualDesktops.value.firstOrNull { it.id == desktopId } ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            db.virtualDesktopDao().update(current.copy(name = clean))
+            showBanner("Renamed desktop to $clean")
+        }
+    }
+
+    fun deleteVirtualDesktop(desktopId: Long) {
+        val desktops = virtualDesktops.value
+        if (desktops.size <= 1) {
+            showBanner("Cannot delete the only remaining desktop.")
+            return
+        }
+        val target = desktops.firstOrNull { it.id == desktopId } ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val fallback = desktops.firstOrNull { it.id != desktopId } ?: return@launch
+            if (_activeDesktopId.value == desktopId) {
+                withContext(Dispatchers.Main) {
+                    switchVirtualDesktop(fallback.id)
+                }
+            }
+            db.desktopItemDao().deleteForDesktop(desktopId)
+            db.desktopWidgetDao().deleteForDesktop(desktopId)
+            db.virtualDesktopDao().delete(target)
+            showBanner("Deleted desktop ${target.name}")
+        }
+    }
+
+    fun setDesktopWallpaper(desktopId: Long, wallpaperPreset: String, customUri: String = "") {
+        val current = virtualDesktops.value.firstOrNull { it.id == desktopId } ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            db.virtualDesktopDao().update(
+                current.copy(
+                    wallpaperPreset = wallpaperPreset,
+                    customWallpaperUri = customUri
+                )
+            )
+            showBanner("Wallpaper updated for ${current.name}")
+        }
+    }
+
+    fun moveWindowToDesktop(type: UltronFloatingWindowType, targetDesktopId: Long) {
+        val curMap = _floatingWindows.value.toMutableMap()
+        val win = curMap[type] ?: return
+        curMap[type] = win.copy(desktopId = targetDesktopId)
+        _floatingWindows.value = curMap
+        val targetName = virtualDesktops.value.firstOrNull { it.id == targetDesktopId }?.name ?: "Desktop #$targetDesktopId"
+        showBanner("Moved ${type.title} to $targetName")
+    }
+
+    fun toggleMinimizeAllDesktopWindows() {
+        val openWindows = _floatingWindows.value.values.filter { it.isOpen }
+        val anyVisible = openWindows.any { !it.isMinimized }
+        if (anyVisible) {
+            openWindows.filter { !it.isMinimized }.forEach { win ->
+                minimizeFloatingWindow(win.type)
+            }
+            showBanner("Show Desktop: All windows minimized.")
+        } else {
+            openWindows.forEach { win ->
+                focusFloatingWindow(win.type)
+            }
+            showBanner("Restored open windows.")
+        }
+    }
+
+    // ---- Desktop Items, Folders & Widgets ----
+
+    fun addDesktopShortcut(
+        kind: String,
+        title: String,
+        targetRef: String,
+        col: Int? = null,
+        row: Int? = null,
+        folderId: Long? = null,
+        iconTintHex: Long = 0xFF00E5FFL
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val currentDesktopId = _activeDesktopId.value
+            val existing = db.desktopItemDao().getForDesktop(currentDesktopId)
+            val (freeCol, freeRow) = if (col != null && row != null) {
+                col to row
+            } else {
+                UltronDesktopEngine.findNextFreeGridCell(existing)
+            }
+            db.desktopItemDao().insert(
+                DesktopItemEntity(
+                    desktopId = currentDesktopId,
+                    kind = kind,
+                    title = title,
+                    targetRef = targetRef,
+                    folderId = folderId,
+                    gridCol = freeCol,
+                    gridRow = freeRow,
+                    iconTintHex = iconTintHex
+                )
+            )
+            showBanner("Added '$title' to desktop.")
+        }
+    }
+
+    fun createDesktopFolder(title: String, desktopId: Long? = null) {
+        val dId = desktopId ?: _activeDesktopId.value
+        val clean = title.trim().ifBlank { "New Folder" }
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = db.desktopItemDao().getForDesktop(dId)
+            val (freeCol, freeRow) = UltronDesktopEngine.findNextFreeGridCell(existing)
+            db.desktopItemDao().insert(
+                DesktopItemEntity(
+                    desktopId = dId,
+                    kind = "FOLDER",
+                    title = clean,
+                    targetRef = "folder_${UUID.randomUUID().toString().take(8)}",
+                    gridCol = freeCol,
+                    gridRow = freeRow,
+                    iconTintHex = 0xFFFFB74DL
+                )
+            )
+            showBanner("Created folder '$clean'")
+        }
+    }
+
+    fun moveDesktopItemGrid(itemId: Long, newCol: Int, newRow: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val all = db.desktopItemDao().getForDesktop(_activeDesktopId.value)
+            val item = all.firstOrNull { it.id == itemId } ?: return@launch
+            db.desktopItemDao().update(item.copy(gridCol = newCol, gridRow = newRow))
+        }
+    }
+
+    fun moveDesktopItemToFolder(itemId: Long, folderId: Long?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val all = db.desktopItemDao().getForDesktop(_activeDesktopId.value)
+            val item = all.firstOrNull { it.id == itemId } ?: return@launch
+            db.desktopItemDao().update(item.copy(folderId = folderId))
+            showBanner(if (folderId != null) "Moved into folder." else "Moved out of folder.")
+        }
+    }
+
+    fun moveDesktopItemToDesktop(itemId: Long, targetDesktopId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val all = db.desktopItemDao().getForDesktop(_activeDesktopId.value)
+            val item = all.firstOrNull { it.id == itemId } ?: return@launch
+            val destExisting = db.desktopItemDao().getForDesktop(targetDesktopId)
+            val (freeCol, freeRow) = UltronDesktopEngine.findNextFreeGridCell(destExisting)
+            db.desktopItemDao().update(
+                item.copy(
+                    desktopId = targetDesktopId,
+                    folderId = null,
+                    gridCol = freeCol,
+                    gridRow = freeRow
+                )
+            )
+            showBanner("Moved '${item.title}' to target desktop.")
+        }
+    }
+
+    fun renameDesktopItem(itemId: Long, newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val all = db.desktopItemDao().getForDesktop(_activeDesktopId.value)
+            val item = all.firstOrNull { it.id == itemId } ?: return@launch
+            db.desktopItemDao().update(item.copy(title = clean))
+            showBanner("Renamed to $clean")
+        }
+    }
+
+    fun deleteDesktopItem(item: DesktopItemEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (item.kind == "FOLDER") {
+                db.desktopItemDao().deleteChildrenOfFolder(item.id)
+            }
+            db.desktopItemDao().delete(item)
+            showBanner("Removed '${item.title}' from desktop.")
+        }
+    }
+
+    fun copyDesktopItem(item: DesktopItemEntity) {
+        _desktopClipboard.value = DesktopClipboardBuffer(
+            itemId = item.id,
+            isCut = false,
+            copiedTitle = item.title,
+            copiedKind = item.kind,
+            copiedTargetRef = item.targetRef
+        )
+        showBanner("Copied '${item.title}' to desktop clipboard.")
+    }
+
+    fun cutDesktopItem(item: DesktopItemEntity) {
+        _desktopClipboard.value = DesktopClipboardBuffer(
+            itemId = item.id,
+            isCut = true,
+            copiedTitle = item.title,
+            copiedKind = item.kind,
+            copiedTargetRef = item.targetRef
+        )
+        showBanner("Cut '${item.title}'. Paste on any desktop.")
+    }
+
+    fun pasteDesktopClipboardToActiveDesktop() {
+        val clip = _desktopClipboard.value ?: run {
+            showBanner("Desktop clipboard is empty.")
+            return
+        }
+        val currentDId = _activeDesktopId.value
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = db.desktopItemDao().getForDesktop(currentDId)
+            val (col, row) = UltronDesktopEngine.findNextFreeGridCell(existing)
+            if (clip.isCut && clip.itemId != null) {
+                val all = db.desktopItemDao().observeAll().firstOrNull().orEmpty()
+                val original = all.firstOrNull { it.id == clip.itemId }
+                if (original != null) {
+                    db.desktopItemDao().update(
+                        original.copy(
+                            desktopId = currentDId,
+                            folderId = null,
+                            gridCol = col,
+                            gridRow = row
+                        )
+                    )
+                    _desktopClipboard.value = null
+                    showBanner("Moved '${clip.copiedTitle}' to active desktop.")
+                    return@launch
+                }
+            }
+            db.desktopItemDao().insert(
+                DesktopItemEntity(
+                    desktopId = currentDId,
+                    kind = clip.copiedKind,
+                    title = if (clip.isCut) clip.copiedTitle else "${clip.copiedTitle} Copy",
+                    targetRef = clip.copiedTargetRef,
+                    gridCol = col,
+                    gridRow = row
+                )
+            )
+            if (clip.isCut) _desktopClipboard.value = null
+            showBanner("Pasted '${clip.copiedTitle}' on desktop.")
+        }
+    }
+
+    fun autoAlignActiveDesktopIcons() {
+        val currentDId = _activeDesktopId.value
+        viewModelScope.launch(Dispatchers.IO) {
+            val items = db.desktopItemDao().getForDesktop(currentDId)
+            val aligned = UltronDesktopEngine.autoAlignItems(items)
+            aligned.forEach { db.desktopItemDao().update(it) }
+            showBanner("Auto-aligned ${aligned.size} desktop icons.")
+        }
+    }
+
+    fun addDesktopWidget(type: DesktopWidgetType) {
+        val currentDId = _activeDesktopId.value
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = db.desktopWidgetDao().getForDesktop(currentDId)
+            val nextRow = existing.maxOfOrNull { it.gridRow + it.rowSpan } ?: 0
+            db.desktopWidgetDao().insert(
+                DesktopWidgetEntity(
+                    desktopId = currentDId,
+                    widgetType = type.id,
+                    title = type.title,
+                    gridCol = 4,
+                    gridRow = nextRow,
+                    colSpan = type.defaultColSpan,
+                    rowSpan = type.defaultRowSpan
+                )
+            )
+            showBanner("Added ${type.title} widget.")
+        }
+    }
+
+    fun removeDesktopWidget(widget: DesktopWidgetEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.desktopWidgetDao().delete(widget)
+            showBanner("Removed ${widget.title} widget.")
+        }
+    }
+
+    fun toggleDesktopWidgetSize(widget: DesktopWidgetEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val nextCol = if (widget.colSpan == 1) 2 else 1
+            db.desktopWidgetDao().update(widget.copy(colSpan = nextCol))
+        }
+    }
+
+    // ---- External Display Management ----
+
+    fun refreshExternalDisplays() {
+        _connectedDisplays.value = UltronDesktopEngine.inspectConnectedDisplays(appContext)
+    }
+
+    fun launchAppOnExternalDisplay(packageName: String, displayId: Int) {
+        val res = UltronDesktopEngine.launchPackageOnDisplay(appContext, packageName, displayId)
+        showBanner(res.second)
+    }
+
+    fun setExtendedPresentation(enabled: Boolean, displayId: Int?) {
+        _extendedDisplayEnabled.value = enabled
+        _extendedDisplayTargetId.value = displayId
+        showBanner(if (enabled) "Extended presentation display #$displayId activated" else "Extended display disabled")
+    }
+
+    // ---- Dual-Pane File Explorer & SAF Storage Subsystem ----
+
+    fun openFileExplorerWindow() {
+        openFloatingWindow(UltronFloatingWindowType.FILE_EXPLORER)
+    }
+
+    fun refreshStorageVolumes() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _storageVolumes.value = fileEngine.inspectStorageVolumes()
+        }
+    }
+
+    fun addSafRoot(treeUri: Uri, label: String) {
+        val cleanLabel = label.trim().ifBlank { "Folder" }
+        runCatching {
+            appContext.contentResolver.takePersistableUriPermission(
+                treeUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        }
+        val currentRoots = safRoots.value.filterNot { it.uriString == treeUri.toString() }
+        val updated = currentRoots + SafRootEntry(uriString = treeUri.toString(), label = cleanLabel)
+        updateSettings { it.copy(safRootsJson = FileManagerEngine.serializeSafRoots(updated)) }
+        showBanner("Linked SAF folder: $cleanLabel")
+    }
+
+    fun removeSafRoot(uriString: String) {
+        val updated = safRoots.value.filterNot { it.uriString == uriString }
+        updateSettings { it.copy(safRootsJson = FileManagerEngine.serializeSafRoots(updated)) }
+        showBanner("Removed linked folder.")
+    }
+
+    fun createVaultFolderInDir(name: String, parentDir: File): Result<ManagedFileItem> {
+        val res = fileEngine.createVaultFolder(name, parentDir)
+        res.onSuccess {
+            refreshVaultFiles()
+            showBanner("Folder created: ${it.name}")
+        }.onFailure {
+            showBanner(it.localizedMessage ?: "Failed to create folder.")
+        }
+        return res
+    }
+
+    fun createSafFolderInTree(treeUri: Uri, parentDocId: String?, name: String) {
+        viewModelScope.launch {
+            fileEngine.createSafFolder(treeUri, parentDocId, name).onSuccess {
+                showBanner("Created SAF folder: ${it.name}")
+            }.onFailure {
+                showBanner(it.localizedMessage ?: "Failed to create folder.")
+            }
+        }
+    }
+
+    fun copyFileToDest(
+        item: ManagedFileItem,
+        destVaultDir: File?,
+        destSafTreeUri: Uri?,
+        destSafParentDocId: String?
+    ) {
+        viewModelScope.launch {
+            _fileBusy.value = true
+            fileEngine.copyItemToDestination(item, destVaultDir, destSafTreeUri, destSafParentDocId).onSuccess { copied ->
+                db.fileHistoryDao().insert(
+                    FileHistoryEntity(
+                        uriOrPath = copied.uriString,
+                        displayName = copied.name,
+                        mimeType = copied.mimeType,
+                        sizeBytes = copied.sizeBytes,
+                        action = "COPIED"
+                    )
+                )
+                refreshVaultFiles()
+                showBanner("Copied ${item.name} to destination.")
+            }.onFailure {
+                showBanner(it.localizedMessage ?: "Copy failed.")
+            }
+            _fileBusy.value = false
+        }
+    }
+
+    fun moveFileToDest(
+        item: ManagedFileItem,
+        destVaultDir: File?,
+        destSafTreeUri: Uri?,
+        destSafParentDocId: String?
+    ) {
+        viewModelScope.launch {
+            _fileBusy.value = true
+            fileEngine.moveItemToDestination(item, destVaultDir, destSafTreeUri, destSafParentDocId).onSuccess { moved ->
+                db.fileHistoryDao().insert(
+                    FileHistoryEntity(
+                        uriOrPath = moved.uriString,
+                        displayName = moved.name,
+                        mimeType = moved.mimeType,
+                        sizeBytes = moved.sizeBytes,
+                        action = "MOVED"
+                    )
+                )
+                refreshVaultFiles()
+                showBanner("Moved ${item.name} to destination.")
+            }.onFailure {
+                showBanner(it.localizedMessage ?: "Move failed.")
+            }
+            _fileBusy.value = false
+        }
+    }
+
+    fun renameManagedFileAnywhere(item: ManagedFileItem, newName: String) {
+        viewModelScope.launch {
+            fileEngine.renameManagedFile(item, newName).onSuccess { renamed ->
+                db.fileHistoryDao().insert(
+                    FileHistoryEntity(
+                        uriOrPath = renamed.uriString,
+                        displayName = renamed.name,
+                        mimeType = renamed.mimeType,
+                        sizeBytes = renamed.sizeBytes,
+                        action = "RENAMED"
+                    )
+                )
+                refreshVaultFiles()
+                showBanner("Renamed to ${renamed.name}")
+            }.onFailure {
+                showBanner(it.localizedMessage ?: "Rename failed.")
+            }
+        }
+    }
+
+    fun createZipFromSelection(items: List<ManagedFileItem>, archiveName: String, targetDir: File) {
+        viewModelScope.launch {
+            _fileBusy.value = true
+            fileEngine.createZipArchive(items, archiveName, targetDir).onSuccess { zipItem ->
+                db.fileHistoryDao().insert(
+                    FileHistoryEntity(
+                        uriOrPath = zipItem.uriString,
+                        displayName = zipItem.name,
+                        mimeType = zipItem.mimeType,
+                        sizeBytes = zipItem.sizeBytes,
+                        action = "ZIP_CREATED"
+                    )
+                )
+                refreshVaultFiles()
+                showBanner("Created ZIP archive: ${zipItem.name}")
+            }.onFailure {
+                showBanner(it.localizedMessage ?: "Archive creation failed.")
+            }
+            _fileBusy.value = false
+        }
+    }
+
+    fun extractZipToVault(zipItem: ManagedFileItem, destFolderName: String, parentDir: File) {
+        viewModelScope.launch {
+            _fileBusy.value = true
+            fileEngine.extractZipArchive(zipItem, destFolderName, parentDir).onSuccess { extracted ->
+                db.fileHistoryDao().insert(
+                    FileHistoryEntity(
+                        uriOrPath = zipItem.uriString,
+                        displayName = zipItem.name,
+                        mimeType = zipItem.mimeType,
+                        sizeBytes = zipItem.sizeBytes,
+                        action = "ZIP_EXTRACTED",
+                        summary = "Extracted ${extracted.size} file(s)"
+                    )
+                )
+                refreshVaultFiles()
+                showBanner("Extracted ${extracted.size} item(s) from ${zipItem.name}")
+            }.onFailure {
+                showBanner(it.localizedMessage ?: "ZIP extraction failed.")
+            }
+            _fileBusy.value = false
+        }
+    }
+
+    fun requestDeleteFileConfirmation(item: ManagedFileItem) {
+        _pendingAction.value = PendingSensitiveAction.DeleteFile(item)
+    }
+
+    /**
+     * Recursively scans ULTRON Vault + linked SAF documents for a natural-language
+     * filename/keyword match (exact -> contains -> stem match).
+     */
+    private fun findAllMatchingManagedFiles(rawQuery: String): List<ManagedFileItem> {
+        val q = rawQuery.trim().lowercase()
+        if (q.isBlank()) return emptyList()
+
+        val vaultCandidates = runCatching {
+            fileEngine.vaultDir.walkTopDown()
+                .filter { it.isFile }
+                .map { f ->
+                    ManagedFileItem(
+                        id = "vault:${f.relativeTo(fileEngine.vaultDir).path}",
+                        name = f.name,
+                        mimeType = "application/octet-stream",
+                        sizeBytes = f.length(),
+                        lastModified = f.lastModified(),
+                        uriString = Uri.fromFile(f).toString(),
+                        isInVault = true,
+                        isDirectory = false,
+                        parentId = f.parentFile?.absolutePath.orEmpty()
+                    )
+                }
+                .toList()
+        }.getOrDefault(emptyList())
+
+        val combined = (vaultCandidates + _safFiles.value).distinctBy { it.uriString }
+        val exact = combined.filter { it.name.equals(q, ignoreCase = true) }
+        if (exact.isNotEmpty()) return exact
+
+        val contains = combined.filter {
+            it.name.lowercase().contains(q) || it.category.lowercase() == q
+        }
+        if (contains.isNotEmpty()) return contains.sortedByDescending { it.lastModified }
+
+        val tokens = q.split(Regex("\\s+")).filter { it.length >= 2 }
+        return if (tokens.isNotEmpty()) {
+            combined.filter { item ->
+                val lower = item.name.lowercase()
+                tokens.all { tok -> tok in lower }
+            }.sortedByDescending { it.lastModified }
+        } else {
+            emptyList()
+        }
+    }
+
+    private fun requestFindAndDeleteFile(rawQuery: String): String {
+        val matches = findAllMatchingManagedFiles(rawQuery)
+        val target = matches.firstOrNull()
+        return if (target != null) {
+            _selectedManagedFile.value = target
+            _pendingAction.value = PendingSensitiveAction.DeleteFile(target)
+            navigateUltronScreen("file_manager")
+            "Found '${target.name}' (${FileManagerEngine.formatBytes(target.sizeBytes)}) and opened delete confirmation"
+        } else {
+            navigateUltronScreen("file_manager")
+            "Could not find any file matching '$rawQuery'. Link external folders via SAF in File Explorer if it is outside ULTRON Vault"
+        }
+    }
+
+    /**
+     * Engages the flagship cinematic ULTRON Prime aesthetic & vocal profile:
+     * Crimson Reactor theme, 3D metallic avatar with crimson optical lenses,
+     * deep resonant speech modulation, and full cinematic HUD motion.
+     */
+    fun activateUltronPrimeCinematicMode() {
+        applyTheme(UltronThemeLibrary.CRIMSON_REACTOR, showToast = false)
+        updateSettings {
+            it.copy(
+                avatarStyle = "AVATAR_ULTRON_3D",
+                avatarEyeColor = "CRIMSON",
+                speechPitch = 0.78f,
+                speechSpeed = 0.94f,
+                animationIntensity = "CINEMATIC",
+                visualEffects = "FULL",
+                cinematicStartup = true,
+                themeSyncAvatar = true,
+                themeSyncReactor = true
+            )
+        }
+        actionAuditLogStore.record(
+            stage = ReasoningStage.COMPLETED,
+            agent = UltronAgentRole.MAIN,
+            summary = "Engaged ULTRON Prime Cinematic Mode (Crimson Reactor, deep vocal cadence, full optical core).",
+            verified = true
+        )
+        showBanner("ULTRON Prime Cinematic Mode engaged.")
+    }
 
     fun stopAllBackgroundServices() {
         JarvisAssistantService.stop(appContext)

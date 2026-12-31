@@ -477,7 +477,7 @@ class UltronPlatformRobolectricTest {
 
         val updateInfo = com.example.engine.UltronUpdateInspector.getInfo(context)
         assertTrue(updateInfo.versionName.isNotBlank())
-        assertTrue(updateInfo.roomSchemaVersion == 5)
+        assertTrue(updateInfo.roomSchemaVersion == 6)
         assertTrue(updateInfo.updatePolicyNote.contains("prohibits silent"))
     }
 
@@ -681,7 +681,7 @@ class UltronPlatformRobolectricTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ultron_theme_studio_card").assertIsDisplayed()
-        composeRule.onNodeWithText("ULTRON THEME STUDIO (20 THEMES)").assertIsDisplayed()
+        composeRule.onNodeWithText("ULTRON THEME STUDIO (24 THEMES)").assertIsDisplayed()
         composeRule.onNodeWithText("LIGHT OS").assertIsDisplayed()
     }
 }

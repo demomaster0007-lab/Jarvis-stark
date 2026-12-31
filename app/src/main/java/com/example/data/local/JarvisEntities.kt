@@ -261,3 +261,44 @@ data class ResearchEntryEntity(
     val citations: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "virtual_desktops")
+data class VirtualDesktopEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val sortOrder: Int = 0,
+    val wallpaperPreset: String = "CYBER_GRID",
+    val customWallpaperUri: String = "",
+    val gridCols: Int = 6,
+    val gridRows: Int = 4,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "desktop_items")
+data class DesktopItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val desktopId: Long,
+    val kind: String, // "APP" | "FOLDER" | "FILE_SHORTCUT" | "WINDOW_SHORTCUT" | "WEB_SHORTCUT" | "SYSTEM"
+    val title: String,
+    val targetRef: String = "", // packageName, fileUri, UltronFloatingWindowType.name, or URL
+    val folderId: Long? = null, // null = top-level desktop icon; non-null = inside folder item id
+    val gridCol: Int = 0,
+    val gridRow: Int = 0,
+    val iconTintHex: Long = 0xFF00E5FFL,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "desktop_widgets")
+data class DesktopWidgetEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val desktopId: Long,
+    val widgetType: String, // "CLOCK" | "CALENDAR" | "WEATHER" | "BATTERY" | "STORAGE" | "TELEMETRY" | "QUICK_AI" | "ARC_REACTOR"
+    val title: String,
+    val gridCol: Int = 0,
+    val gridRow: Int = 0,
+    val colSpan: Int = 2,
+    val rowSpan: Int = 1,
+    val opacity: Float = 0.92f,
+    val isVisible: Boolean = true
+)
+

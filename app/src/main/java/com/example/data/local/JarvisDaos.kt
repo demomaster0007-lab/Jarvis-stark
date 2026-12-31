@@ -412,3 +412,70 @@ interface OAuthConnectionDao {
     @Query("DELETE FROM oauth_connections WHERE providerId = :providerId")
     suspend fun deleteByProvider(providerId: String)
 }
+
+@Dao
+interface VirtualDesktopDao {
+    @Query("SELECT * FROM virtual_desktops ORDER BY sortOrder ASC, id ASC")
+    fun observeAll(): Flow<List<VirtualDesktopEntity>>
+
+    @Query("SELECT * FROM virtual_desktops ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllSnapshot(): List<VirtualDesktopEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(desktop: VirtualDesktopEntity): Long
+
+    @Update
+    suspend fun update(desktop: VirtualDesktopEntity)
+
+    @Delete
+    suspend fun delete(desktop: VirtualDesktopEntity)
+
+    @Query("SELECT COUNT(*) FROM virtual_desktops")
+    suspend fun count(): Int
+}
+
+@Dao
+interface DesktopItemDao {
+    @Query("SELECT * FROM desktop_items ORDER BY gridRow ASC, gridCol ASC, id ASC")
+    fun observeAll(): Flow<List<DesktopItemEntity>>
+
+    @Query("SELECT * FROM desktop_items WHERE desktopId = :desktopId ORDER BY gridRow ASC, gridCol ASC, id ASC")
+    suspend fun getForDesktop(desktopId: Long): List<DesktopItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: DesktopItemEntity): Long
+
+    @Update
+    suspend fun update(item: DesktopItemEntity)
+
+    @Delete
+    suspend fun delete(item: DesktopItemEntity)
+
+    @Query("DELETE FROM desktop_items WHERE desktopId = :desktopId")
+    suspend fun deleteForDesktop(desktopId: Long)
+
+    @Query("DELETE FROM desktop_items WHERE folderId = :folderId")
+    suspend fun deleteChildrenOfFolder(folderId: Long)
+}
+
+@Dao
+interface DesktopWidgetDao {
+    @Query("SELECT * FROM desktop_widgets ORDER BY gridRow ASC, gridCol ASC, id ASC")
+    fun observeAll(): Flow<List<DesktopWidgetEntity>>
+
+    @Query("SELECT * FROM desktop_widgets WHERE desktopId = :desktopId ORDER BY gridRow ASC, gridCol ASC, id ASC")
+    suspend fun getForDesktop(desktopId: Long): List<DesktopWidgetEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(widget: DesktopWidgetEntity): Long
+
+    @Update
+    suspend fun update(widget: DesktopWidgetEntity)
+
+    @Delete
+    suspend fun delete(widget: DesktopWidgetEntity)
+
+    @Query("DELETE FROM desktop_widgets WHERE desktopId = :desktopId")
+    suspend fun deleteForDesktop(desktopId: Long)
+}
+

@@ -405,6 +405,86 @@ fun SettingsScreen(
                                 colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisEmerald)
                             )
                         }
+                        Spacer(Modifier.height(8.dp))
+                        Text("DESKTOP ENVIRONMENT PERSONALIZATION", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Boot Directly into Desktop OS", style = MaterialTheme.typography.bodyMedium, color = JarvisTextPrimary)
+                                Text("Launch Windows-style desktop on app startup", style = MaterialTheme.typography.bodySmall, color = JarvisTextMuted)
+                            }
+                            Switch(
+                                checked = settings.bootIntoDesktop,
+                                onCheckedChange = { v -> viewModel.updateSettings { it.copy(bootIntoDesktop = v) } },
+                                colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisCyan)
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text("TASKBAR DOCK POSITION", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("BOTTOM", "TOP", "LEFT", "RIGHT").forEach { pos ->
+                                val active = settings.taskbarPosition.equals(pos, ignoreCase = true)
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clickable { viewModel.updateSettings { it.copy(taskbarPosition = pos) } },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
+                                    border = BorderStroke(1.dp, if (active) JarvisCyan else JarvisBorderSubtle)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(pos, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text("DESKTOP ICON SIZE", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("SMALL", "MEDIUM", "LARGE").forEach { sz ->
+                                val active = settings.desktopIconSize.equals(sz, ignoreCase = true)
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clickable { viewModel.updateSettings { it.copy(desktopIconSize = sz) } },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (active) JarvisEmerald.copy(alpha = 0.22f) else JarvisGlass,
+                                    border = BorderStroke(1.dp, if (active) JarvisEmerald else JarvisBorderSubtle)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(sz, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text("DESKTOP FONT PRESET", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "ULTRON_SCIFI" to "ULTRON Sci-Fi",
+                                "FLUENT_INTER" to "Fluent Inter",
+                                "GEOMETRIC_JAKARTA" to "Jakarta",
+                                "MONO_DEV" to "JetBrains Mono"
+                            ).forEach { (fontKey, fontLabel) ->
+                                val active = settings.desktopFontId == fontKey
+                                Surface(
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clickable { viewModel.updateSettings { it.copy(desktopFontId = fontKey) } },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
+                                    border = BorderStroke(1.dp, if (active) JarvisCyan else JarvisBorderSubtle)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                                        Text(fontLabel, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                                    }
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("FULL", "BALANCED", "MINIMAL").forEach { mode ->

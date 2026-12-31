@@ -24,20 +24,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -147,6 +152,11 @@ fun UltronFloatingDesktopOverlay(
                             UltronFloatingWindowType.CLIPBOARD_MANAGER -> ClipboardManagerWindowBody(viewModel)
                             UltronFloatingWindowType.SYSTEM_INFO -> SystemInfoWindowBody(viewModel)
                             UltronFloatingWindowType.IMAGE_VIEWER -> ImageViewerWindowBody()
+                            UltronFloatingWindowType.FILE_EXPLORER -> DualPaneExplorerWindowBody(viewModel)
+                            UltronFloatingWindowType.DESKTOP_CONTROL_CENTER -> DesktopControlCenterWindowBody(viewModel)
+                            UltronFloatingWindowType.NOTIFICATIONS_CENTER -> NotificationsCenterWindowBody(viewModel)
+                            UltronFloatingWindowType.SHORTCUTS_GUIDE -> ShortcutsGuideWindowBody(viewModel)
+                            UltronFloatingWindowType.EXTERNAL_DISPLAY -> ExternalDisplayWindowBody(viewModel)
                         }
                     }
                 }
@@ -361,6 +371,11 @@ private fun accentForWindowType(type: UltronFloatingWindowType): Color = when (t
     UltronFloatingWindowType.CLIPBOARD_MANAGER -> JarvisAmber
     UltronFloatingWindowType.SYSTEM_INFO -> JarvisCyan
     UltronFloatingWindowType.IMAGE_VIEWER -> JarvisElectricBlue
+    UltronFloatingWindowType.FILE_EXPLORER -> JarvisCyan
+    UltronFloatingWindowType.DESKTOP_CONTROL_CENTER -> JarvisAmber
+    UltronFloatingWindowType.NOTIFICATIONS_CENTER -> UltronCrimson
+    UltronFloatingWindowType.SHORTCUTS_GUIDE -> JarvisEmerald
+    UltronFloatingWindowType.EXTERNAL_DISPLAY -> JarvisElectricBlue
 }
 
 private fun iconForWindowType(type: UltronFloatingWindowType) = when (type) {
@@ -374,4 +389,9 @@ private fun iconForWindowType(type: UltronFloatingWindowType) = when (type) {
     UltronFloatingWindowType.CLIPBOARD_MANAGER -> Icons.Default.ContentPaste
     UltronFloatingWindowType.SYSTEM_INFO -> Icons.Default.Memory
     UltronFloatingWindowType.IMAGE_VIEWER -> Icons.Default.Image
+    UltronFloatingWindowType.FILE_EXPLORER -> Icons.Default.FolderOpen
+    UltronFloatingWindowType.DESKTOP_CONTROL_CENTER -> Icons.Default.Tune
+    UltronFloatingWindowType.NOTIFICATIONS_CENTER -> Icons.Default.Notifications
+    UltronFloatingWindowType.SHORTCUTS_GUIDE -> Icons.Default.Keyboard
+    UltronFloatingWindowType.EXTERNAL_DISPLAY -> Icons.Default.Cast
 }

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LocationOn
@@ -290,6 +291,7 @@ fun MainCoreScreen(
                 primaryAccent = primaryAccent,
                 onOpenSearch = { viewModel.openFloatingWindow(com.example.engine.UltronFloatingWindowType.UNIVERSAL_SEARCH) },
                 onOpenDeck = { onNavigate("deck") },
+                onOpenDesktop = { onNavigate("desktop_workspace") },
                 onNewChat = { viewModel.startNewConversation() }
             )
 
@@ -692,6 +694,7 @@ private fun ReferenceTopHeaderBar(
     primaryAccent: Color,
     onOpenSearch: () -> Unit,
     onOpenDeck: () -> Unit,
+    onOpenDesktop: () -> Unit,
     onNewChat: () -> Unit
 ) {
     Row(
@@ -801,6 +804,12 @@ private fun ReferenceTopHeaderBar(
                 modifier = Modifier.testTag("home_deck_button")
             ) {
                 Icon(Icons.Default.Dashboard, contentDescription = "Open Command Deck", tint = JarvisIce, modifier = Modifier.size(18.dp))
+            }
+            IconButton(
+                onClick = onOpenDesktop,
+                modifier = Modifier.testTag("home_desktop_workspace_button")
+            ) {
+                Icon(Icons.Default.DesktopWindows, contentDescription = "Open Desktop OS", tint = JarvisCyan, modifier = Modifier.size(18.dp))
             }
             IconButton(
                 onClick = onNewChat,

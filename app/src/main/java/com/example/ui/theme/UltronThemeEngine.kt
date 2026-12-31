@@ -11,7 +11,20 @@ enum class ThemeCategory(val label: String) {
     FUTURISTIC("Futuristic"),
     PROFESSIONAL("Professional"),
     ENERGY("Energy"),
+    WINDOWS("Windows OS"),
     CUSTOM("Custom")
+}
+
+enum class DesktopIconPackStyle(val id: String, val label: String) {
+    ULTRON_HOLO("ULTRON_HOLO", "ULTRON Holo"),
+    WINDOWS_FLUENT("WINDOWS_FLUENT", "Windows Fluent"),
+    MINIMAL_LINE("MINIMAL_LINE", "Minimal Line"),
+    METALLIC_MONO("METALLIC_MONO", "Metallic Mono");
+
+    companion object {
+        fun fromId(raw: String): DesktopIconPackStyle =
+            entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: ULTRON_HOLO
+    }
 }
 
 enum class ThemeMaterial(val label: String) {
@@ -253,15 +266,23 @@ data class UltronThemeSpec(
             }.getOrDefault(emptyList())
         }
 
-        /** Ensures legible contrast for foreground labels against any custom surface color. */
-        fun ensureReadableOn(foreground: Color, background: Color): Color {
+        /** Computes the WCAG luminance contrast ratio between foreground and background (1.0 .. 21.0). */
+        fun contrastRatio(foreground: Color, background: Color): Float {
             val bgLum = background.luminance()
             val fgLum = foreground.luminance()
             val lighter = maxOf(bgLum, fgLum)
             val darker = minOf(bgLum, fgLum)
-            val ratio = (lighter + 0.05f) / (darker + 0.05f)
+            return (lighter + 0.05f) / (darker + 0.05f)
+        }
+
+        /** Formats an ARGB Long hex color into a crisp #RRGGBB string. */
+        fun formatHex(argb: Long): String = "#%06X".format(argb and 0x00FFFFFFL)
+
+        /** Ensures legible contrast for foreground labels against any custom surface color. */
+        fun ensureReadableOn(foreground: Color, background: Color): Color {
+            val ratio = contrastRatio(foreground, background)
             if (ratio >= 3.2f) return foreground
-            return if (bgLum > 0.45f) Color(0xFF0E1722) else Color(0xFFF3F8FF)
+            return if (background.luminance() > 0.45f) Color(0xFF0E1722) else Color(0xFFF3F8FF)
         }
     }
 }
@@ -829,6 +850,125 @@ object UltronThemeLibrary {
         glowIntensity = 0.90f
     )
 
+    // ---- D. WINDOWS DESKTOP OS THEMES (4) ----
+
+    val WINDOWS_11_DARK = UltronThemeSpec(
+        id = "WINDOWS_11_DARK",
+        name = "Windows 11 Mica Dark",
+        subtitle = "Fluent Mica acrylic surfaces, rounded corners & cobalt bloom",
+        category = ThemeCategory.WINDOWS,
+        primaryHex = 0xFF60CDFF,
+        secondaryHex = 0xFF0078D4,
+        accentHex = 0xFF99EBFF,
+        backgroundHex = 0xFF111827,
+        secondaryBgHex = 0xFF182234,
+        surfaceHex = 0xFF1F242D,
+        surfaceElevatedHex = 0xFF2B313D,
+        textPrimaryHex = 0xFFFFFFFF,
+        textSecondaryHex = 0xFFD0D7DE,
+        textMutedHex = 0xFF8B949E,
+        borderHex = 0x4560CDFF,
+        glowHex = 0xFF0078D4,
+        reactorCoreHex = 0xFF60CDFF,
+        reactorRingHex = 0xFF0078D4,
+        material = ThemeMaterial.FROSTED_GLASS,
+        animationStyle = ThemeAnimationStyle.EXECUTIVE_CALM,
+        wallpaperPreset = WallpaperPreset.QUANTUM_NEBULA,
+        cornerRadiusDp = 12f,
+        borderThicknessDp = 1.0f,
+        glowIntensity = 0.42f,
+        windowTransparency = 0.94f,
+        taskbarOpacity = 0.92f
+    )
+
+    val WINDOWS_11_LIGHT = UltronThemeSpec(
+        id = "WINDOWS_11_LIGHT",
+        name = "Windows 11 Fluent Light",
+        subtitle = "Crisp Mica day glass, clean slate typography & Fluent blue",
+        category = ThemeCategory.WINDOWS,
+        isLightTheme = true,
+        primaryHex = 0xFF0067C0,
+        secondaryHex = 0xFF2B88D8,
+        accentHex = 0xFF0099BC,
+        backgroundHex = 0xFFF3F6FB,
+        secondaryBgHex = 0xFFE6EDF7,
+        surfaceHex = 0xFFFFFFFF,
+        surfaceElevatedHex = 0xFFF7F9FC,
+        textPrimaryHex = 0xFF1B1F23,
+        textSecondaryHex = 0xFF424A53,
+        textMutedHex = 0xFF6E7781,
+        borderHex = 0x3D0067C0,
+        glowHex = 0xFF0078D4,
+        reactorCoreHex = 0xFF0067C0,
+        reactorRingHex = 0xFF60CDFF,
+        material = ThemeMaterial.FROSTED_GLASS,
+        animationStyle = ThemeAnimationStyle.EXECUTIVE_CALM,
+        wallpaperPreset = WallpaperPreset.PROCEDURAL_ARCTIC,
+        wallpaperOverlayAlpha = 0.14f,
+        cornerRadiusDp = 12f,
+        surfaceOpacity = 0.96f,
+        windowTransparency = 0.97f,
+        taskbarOpacity = 0.94f,
+        glowIntensity = 0.30f
+    )
+
+    val WINDOWS_10_FLUENT = UltronThemeSpec(
+        id = "WINDOWS_10_FLUENT",
+        name = "Windows 10 Acrylic Pro",
+        subtitle = "Sharp architectural tiles, dark slate acrylic & precision blue",
+        category = ThemeCategory.WINDOWS,
+        primaryHex = 0xFF0078D7,
+        secondaryHex = 0xFF00B7C3,
+        accentHex = 0xFF4CC2FF,
+        backgroundHex = 0xFF0C1118,
+        secondaryBgHex = 0xFF141C27,
+        surfaceHex = 0xFF191F28,
+        surfaceElevatedHex = 0xFF242B36,
+        textPrimaryHex = 0xFFF7F9FB,
+        textSecondaryHex = 0xFFC5CDD6,
+        textMutedHex = 0xFF7D8894,
+        borderHex = 0x5A0078D7,
+        glowHex = 0xFF0078D7,
+        reactorCoreHex = 0xFF4CC2FF,
+        reactorRingHex = 0xFF0078D7,
+        material = ThemeMaterial.MATTE_BLACK,
+        animationStyle = ThemeAnimationStyle.PRECISION,
+        wallpaperPreset = WallpaperPreset.OBSIDIAN_METAL,
+        cornerRadiusDp = 6f,
+        borderThicknessDp = 1.0f,
+        glowIntensity = 0.38f
+    )
+
+    val WINDOWS_7_AERO = UltronThemeSpec(
+        id = "WINDOWS_7_AERO",
+        name = "Windows 7 Aero Glass",
+        subtitle = "Translucent crystal glass borders, sky glow & metallic chrome",
+        category = ThemeCategory.WINDOWS,
+        primaryHex = 0xFF38BDF8,
+        secondaryHex = 0xFF7DD3FC,
+        accentHex = 0xFFE0F2FE,
+        backgroundHex = 0xFF091B2C,
+        secondaryBgHex = 0xFF10314D,
+        surfaceHex = 0xFF132F4A,
+        surfaceElevatedHex = 0xFF1B4166,
+        textPrimaryHex = 0xFFF8FCFF,
+        textSecondaryHex = 0xFFCCE6FA,
+        textMutedHex = 0xFF83ABC7,
+        borderHex = 0x8CE0F2FE,
+        glowHex = 0xFF38BDF8,
+        reactorCoreHex = 0xFFE0F2FE,
+        reactorRingHex = 0xFF38BDF8,
+        material = ThemeMaterial.HOLOGRAPHIC_GLASS,
+        animationStyle = ThemeAnimationStyle.HOLOGRAPHIC,
+        wallpaperPreset = WallpaperPreset.QUANTUM_NEBULA,
+        cornerRadiusDp = 14f,
+        borderThicknessDp = 1.5f,
+        surfaceOpacity = 0.78f,
+        windowTransparency = 0.84f,
+        taskbarOpacity = 0.82f,
+        glowIntensity = 0.80f
+    )
+
     val ALL_BUILT_IN: List<UltronThemeSpec> = listOf(
         // Futuristic (8)
         ULTRON_SIGNATURE,
@@ -852,7 +992,12 @@ object UltronThemeLibrary {
         PLASMA_BLUE,
         CRIMSON_REACTOR,
         EMERALD_QUANTUM,
-        VIOLET_SINGULARITY
+        VIOLET_SINGULARITY,
+        // Windows OS (4)
+        WINDOWS_11_DARK,
+        WINDOWS_11_LIGHT,
+        WINDOWS_10_FLUENT,
+        WINDOWS_7_AERO
     )
 
     /** Backward-compatible lookup mapping legacy hudTheme strings onto full UltronThemeSpecs. */

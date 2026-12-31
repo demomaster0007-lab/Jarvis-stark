@@ -522,9 +522,9 @@ class UltronEngineUnitTest {
     }
 
     @Test
-    fun `all ten floating window types define sane minimum dimensions`() {
+    fun `all fifteen floating window types define sane minimum dimensions`() {
         val types = com.example.engine.UltronFloatingWindowType.entries
-        assertEquals(10, types.size)
+        assertEquals(15, types.size)
         types.forEach { t ->
             assertTrue("${t.name} minWidthDp invalid", t.minWidthDp in 180..400)
             assertTrue("${t.name} minHeightDp invalid", t.minHeightDp in 150..360)
@@ -874,13 +874,14 @@ class UltronEngineUnitTest {
     }
 
     @Test
-    fun `theme engine provides 20 distinct built in themes, legacy aliases, and contrast helper`() {
+    fun `theme engine provides 24 distinct built in themes, legacy aliases, and contrast helper`() {
         val all = com.example.ui.theme.UltronThemeLibrary.ALL_BUILT_IN
-        assertEquals(20, all.size)
-        assertEquals(20, all.map { it.id }.toSet().size)
+        assertEquals(24, all.size)
+        assertEquals(24, all.map { it.id }.toSet().size)
         assertEquals(8, all.count { it.category == com.example.ui.theme.ThemeCategory.FUTURISTIC })
         assertEquals(7, all.count { it.category == com.example.ui.theme.ThemeCategory.PROFESSIONAL })
         assertEquals(5, all.count { it.category == com.example.ui.theme.ThemeCategory.ENERGY })
+        assertEquals(4, all.count { it.category == com.example.ui.theme.ThemeCategory.WINDOWS })
         assertTrue(all.any { it.id == "ARCTIC_WHITE" && it.isLightTheme })
         assertTrue(all.all { it.name.isNotBlank() && it.subtitle.isNotBlank() })
 

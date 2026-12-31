@@ -224,6 +224,7 @@ fun FileManagerScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(
+                    "DUAL PANE",
                     "FILES (${allFiles.size})",
                     "DUPES (${duplicates.size})",
                     "STATS",
@@ -235,7 +236,7 @@ fun FileManagerScreen(
                             .height(48.dp)
                             .clickable {
                                 tabIndex = idx
-                                if (idx == 1) viewModel.scanForDuplicates()
+                                if (idx == 2) viewModel.scanForDuplicates()
                             },
                         shape = RoundedCornerShape(10.dp),
                         color = if (tabIndex == idx) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
@@ -252,6 +253,12 @@ fun FileManagerScreen(
 
             when (tabIndex) {
                 0 -> {
+                    com.example.ui.components.UltronDualPaneExplorer(
+                        viewModel = viewModel,
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    )
+                }
+                1 -> {
                     if (wideLandscape) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -384,7 +391,7 @@ fun FileManagerScreen(
                         }
                     }
                 }
-                1 -> {
+                2 -> {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.End
@@ -443,7 +450,7 @@ fun FileManagerScreen(
                         }
                     }
                 }
-                2 -> {
+                3 -> {
                     val totalBytes = allFiles.sumOf { it.sizeBytes }
                     Column(
                         modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(4.dp),

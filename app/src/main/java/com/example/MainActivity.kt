@@ -238,11 +238,16 @@ class MainActivity : ComponentActivity() {
             }
 
             CompositionLocalProvider(LocalUltronMotionConfig provides motionConfig) {
-                JarvisTheme(hudTheme = settings.hudTheme, themeSpec = activeThemeSpec) {
+                JarvisTheme(
+                    hudTheme = settings.hudTheme,
+                    themeSpec = activeThemeSpec,
+                    desktopFontId = settings.desktopFontId
+                ) {
                     JarvisRootApp(
                         viewModel = vm,
                         performanceEngine = perfEngine,
                         autoArmWake = autoArmWake,
+                        activeThemeSpec = activeThemeSpec,
                         onRequestPip = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 runCatching {
@@ -288,47 +293,81 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val vm = vmRef
         if (vm != null && event.action == KeyEvent.ACTION_DOWN) {
-            when {
-                event.isCtrlPressed && (event.keyCode == KeyEvent.KEYCODE_F || event.keyCode == KeyEvent.KEYCODE_SPACE) -> {
-                    vm.openFloatingWindow(UltronFloatingWindowType.UNIVERSAL_SEARCH)
-                    return true
-                }
-                event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_K -> {
-                    vm.setCommandPaletteVisible(!vm.commandPaletteVisible.value)
-                    return true
-                }
-                event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_M -> {
-                    vm.openFloatingWindow(UltronFloatingWindowType.MEDIA_PLAYER)
-                    return true
-                }
-                event.isCtrlPressed && event.keyCode in listOf(
-                    KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_4
-                ) -> {
-                    val idx = event.keyCode - KeyEvent.KEYCODE_1
-                    vm.setActiveWorkspaceIndex(idx)
-                    vm.showBanner("Switched to Desktop Workspace ${idx + 1}")
-                    return true
-                }
-                event.isAltPressed && event.keyCode == KeyEvent.KEYCODE_TAB -> {
-                    val openList = vm.floatingWindows.value.values.filter { it.isOpen }.sortedBy { it.zOrder }
-                    if (openList.size >= 2) {
-                        val next = openList.first()
-                        vm.focusFloatingWindow(next.type)
+            val matched = com.example.engine.UltronDesktopEngine.matchKeyEvent(event, vm.shortcutBindings.value)
+            if (matched != null) {
+                val desktops = vm.virtualDesktops.value
+                when (matched) {
+                    com.example.engine.DesktopShortcutAction.OPEN_UNIVERSAL_SEARCH -> {
+                        vm.openFloatingWindow(UltronFloatingWindowType.UNIVERSAL_SEARCH)
                         return true
                     }
-                }
-                event.keyCode == KeyEvent.KEYCODE_ESCAPE -> {
-                    if (vm.commandPaletteVisible.value) {
-                        vm.setCommandPaletteVisible(false)
+                    com.example.engine.DesktopShortcutAction.OPEN_COMMAND_PALETTE -> {
+                        vm.setCommandPaletteVisible(!vm.commandPaletteVisible.value)
                         return true
                     }
-                    val topVisible = vm.floatingWindows.value.values
-                        .filter { it.isOpen && !it.isMinimized }
-                        .maxByOrNull { it.zOrder }
-                    if (topVisible != null) {
-                        vm.minimizeFloatingWindow(topVisible.type)
+                    com.example.engine.DesktopShortcutAction.OPEN_MEDIA_PLAYER -> {
+                        vm.openFloatingWindow(UltronFloatingWindowType.MEDIA_PLAYER)
                         return true
                     }
+                    com.example.engine.DesktopShortcutAction.OPEN_FILE_EXPLORER -> {
+                        vm.openFloatingWindow(UltronFloatingWindowType.FILE_EXPLORER)
+                        return true
+                    }
+                    com.example.engine.DesktopShortcutAction.SHOW_SHORTCUT_GUIDE -> {
+                        vm.openFloatingWindow(UltronFloatingWindowType.SHORTCUTS_GUIDE)
+                        return true
+                    }
+                    com.example.engine.DesktopShortcutAction.SHOW_DESKTOP_MINIMIZE_ALL -> {
+                        vm.toggleMinimizeAllDesktopWindows()
+                        return true
+                    }
+                    com.example.engine.DesktopShortcutAction.DESKTOP_1,
+                    com.example.engine.DesktopShortcutAction.DESKTOP_2,
+                    com.example.engine.DesktopShortcutAction.DESKTOP_3,
+                    com.example.engine.DesktopShortcutAction.DESKTOP_4 -> {
+                        val idx = matched.ordinal - com.example.engine.DesktopShortcutAction.DESKTOP_1.ordinal
+                        val targetId = desktops.getOrNull(idx)?.id ?: (idx + 1).toLong()
+                        vm.switchVirtualDesktop(targetId)
+                        vm.setActiveWorkspaceIndex(idx)
+                        return true
+                    }
+                    com.example.engine.DesktopShortcutAction.DESKTOP_NEXT -> {
+                        if (desktops.isNotEmpty()) {
+                            val curIdx = desktops.indexOfFirst { it.id == vm.activeDesktopId.value }.coerceAtLeast(0)
+                            val next = desktops[(curIdx + 1) % desktops.size]
+                            vm.switchVirtualDesktop(next.id)
+                            return true
+                        }
+                    }
+                    com.example.engine.DesktopShortcutAction.DESKTOP_PREV -> {
+                        if (desktops.isNotEmpty()) {
+                            val curIdx = desktops.indexOfFirst { it.id == vm.activeDesktopId.value }.coerceAtLeast(0)
+                            val prev = desktops[(curIdx - 1 + desktops.size) % desktops.size]
+                            vm.switchVirtualDesktop(prev.id)
+                            return true
+                        }
+                    }
+                    com.example.engine.DesktopShortcutAction.SWITCH_NEXT_WINDOW -> {
+                        val openList = vm.floatingWindows.value.values.filter { it.isOpen }.sortedBy { it.zOrder }
+                        if (openList.size >= 2) {
+                            vm.focusFloatingWindow(openList.first().type)
+                            return true
+                        }
+                    }
+                    com.example.engine.DesktopShortcutAction.MINIMIZE_ACTIVE_WINDOW -> {
+                        if (vm.commandPaletteVisible.value) {
+                            vm.setCommandPaletteVisible(false)
+                            return true
+                        }
+                        val topVisible = vm.floatingWindows.value.values
+                            .filter { it.isOpen && !it.isMinimized }
+                            .maxByOrNull { it.zOrder }
+                        if (topVisible != null) {
+                            vm.minimizeFloatingWindow(topVisible.type)
+                            return true
+                        }
+                    }
+                    else -> Unit
                 }
             }
         }
@@ -395,6 +434,7 @@ fun JarvisRootApp(
     viewModel: JarvisViewModel,
     performanceEngine: UltronPerformanceEngine? = null,
     autoArmWake: Boolean = false,
+    activeThemeSpec: UltronThemeSpec = UltronThemeLibrary.ULTRON_SIGNATURE,
     onRequestPip: () -> Unit = {}
 ) {
     val navController = rememberNavController()
@@ -417,6 +457,14 @@ fun JarvisRootApp(
     LaunchedEffect(autoArmWake) {
         if (autoArmWake) {
             viewModel.autoArmStandbyIfEligible()
+        }
+    }
+
+    var bootNavApplied by remember { mutableStateOf(false) }
+    LaunchedEffect(settings.bootIntoDesktop) {
+        if (!bootNavApplied && settings.bootIntoDesktop) {
+            bootNavApplied = true
+            navController.navigate("desktop_workspace") { launchSingleTop = true }
         }
     }
 
@@ -605,7 +653,11 @@ fun JarvisRootApp(
                                 TaskManagerScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
                             }
                             composable("desktop_workspace") {
-                                DesktopWorkspaceScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                                DesktopWorkspaceScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() },
+                                    onNavigate = ::handleRouteOrFloatingWindow
+                                )
                             }
                             composable("developer_studio") {
                                 DeveloperStudioScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
@@ -642,6 +694,29 @@ fun JarvisRootApp(
                             viewModel = viewModel,
                             onRequestPip = onRequestPip,
                             onOpenFilesRoute = { navigatePrimary("file_manager") }
+                        )
+
+                        // Extended External Display Presentation Host
+                        val extEnabled by viewModel.extendedDisplayEnabled.collectAsStateWithLifecycle()
+                        val extTargetId by viewModel.extendedDisplayTargetId.collectAsStateWithLifecycle()
+                        val extDesktops by viewModel.virtualDesktops.collectAsStateWithLifecycle()
+                        val extActiveDesktopId by viewModel.activeDesktopId.collectAsStateWithLifecycle()
+                        val extTelemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+                        val extWeather by viewModel.weatherReport.collectAsStateWithLifecycle()
+                        val extOpenWindows by viewModel.floatingWindows.collectAsStateWithLifecycle()
+                        val extReactor = remember(settings.arcReactorConfigJson) {
+                            com.example.engine.ArcReactorConfig.deserialize(settings.arcReactorConfigJson)
+                        }
+                        com.example.ui.components.UltronExternalDisplayHost(
+                            enabled = extEnabled,
+                            targetDisplayId = extTargetId,
+                            themeSpec = activeThemeSpec,
+                            desktopFontId = settings.desktopFontId,
+                            activeDesktopName = extDesktops.firstOrNull { it.id == extActiveDesktopId }?.name ?: "Main Command",
+                            telemetry = extTelemetry,
+                            weatherReport = extWeather,
+                            reactorConfig = extReactor,
+                            openWindowCount = extOpenWindows.values.count { it.isOpen && !it.isMinimized }
                         )
 
                         // Floating holographic status banner

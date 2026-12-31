@@ -32,9 +32,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ClipboardSnippetEntity::class,
         AutomationLogEntity::class,
         ResearchEntryEntity::class,
-        OAuthConnectionEntity::class
+        OAuthConnectionEntity::class,
+        VirtualDesktopEntity::class,
+        DesktopItemEntity::class,
+        DesktopWidgetEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -59,6 +62,9 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun automationLogDao(): AutomationLogDao
     abstract fun researchEntryDao(): ResearchEntryDao
     abstract fun oAuthConnectionDao(): OAuthConnectionDao
+    abstract fun virtualDesktopDao(): VirtualDesktopDao
+    abstract fun desktopItemDao(): DesktopItemDao
+    abstract fun desktopWidgetDao(): DesktopWidgetDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -288,6 +294,57 @@ abstract class JarvisDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS virtual_desktops (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        sortOrder INTEGER NOT NULL,
+                        wallpaperPreset TEXT NOT NULL,
+                        customWallpaperUri TEXT NOT NULL,
+                        gridCols INTEGER NOT NULL,
+                        gridRows INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS desktop_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        desktopId INTEGER NOT NULL,
+                        kind TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        targetRef TEXT NOT NULL,
+                        folderId INTEGER,
+                        gridCol INTEGER NOT NULL,
+                        gridRow INTEGER NOT NULL,
+                        iconTintHex INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS desktop_widgets (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        desktopId INTEGER NOT NULL,
+                        widgetType TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        gridCol INTEGER NOT NULL,
+                        gridRow INTEGER NOT NULL,
+                        colSpan INTEGER NOT NULL,
+                        rowSpan INTEGER NOT NULL,
+                        opacity REAL NOT NULL,
+                        isVisible INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: JarvisDatabase? = null
 
@@ -298,7 +355,7 @@ abstract class JarvisDatabase : RoomDatabase() {
                     JarvisDatabase::class.java,
                     "jarvis_core.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()
                     .also { instance = it }

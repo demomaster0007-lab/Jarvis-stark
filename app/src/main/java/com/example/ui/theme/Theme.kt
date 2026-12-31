@@ -123,7 +123,11 @@ private fun buildColorScheme(
     }
 }
 
-private fun buildScaledTypography(scale: Float, weightLevel: Int): Typography {
+private fun buildScaledTypography(
+    scale: Float,
+    weightLevel: Int,
+    fontId: String = "ULTRON_SCIFI"
+): Typography {
     val s = scale.coerceIn(0.85f, 1.20f)
     val bodyWeight = when (weightLevel) {
         0 -> FontWeight.Light
@@ -135,7 +139,7 @@ private fun buildScaledTypography(scale: Float, weightLevel: Int): Typography {
         2 -> FontWeight.Bold
         else -> FontWeight.SemiBold
     }
-    val base = JarvisTypography
+    val base = typographyForPreset(DesktopFontPreset.fromId(fontId))
     return base.copy(
         displayLarge = base.displayLarge.copy(fontSize = (base.displayLarge.fontSize.value * s).sp, fontWeight = headingWeight),
         displayMedium = base.displayMedium.copy(fontSize = (base.displayMedium.fontSize.value * s).sp, fontWeight = headingWeight),
@@ -157,6 +161,7 @@ private fun buildScaledTypography(scale: Float, weightLevel: Int): Typography {
 fun JarvisTheme(
     hudTheme: String = "CYAN",
     themeSpec: UltronThemeSpec? = null,
+    desktopFontId: String = "ULTRON_SCIFI",
     content: @Composable () -> Unit
 ) {
     val activeSpec = remember(hudTheme, themeSpec) {
@@ -229,8 +234,8 @@ fun JarvisTheme(
             extraLarge = RoundedCornerShape((r * 1.6f).dp)
         )
     }
-    val typography = remember(activeSpec.fontScale, activeSpec.fontWeightLevel) {
-        buildScaledTypography(activeSpec.fontScale, activeSpec.fontWeightLevel)
+    val typography = remember(activeSpec.fontScale, activeSpec.fontWeightLevel, desktopFontId) {
+        buildScaledTypography(activeSpec.fontScale, activeSpec.fontWeightLevel, desktopFontId)
     }
 
     CompositionLocalProvider(

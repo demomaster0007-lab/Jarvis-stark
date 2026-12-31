@@ -40,7 +40,12 @@ enum class UltronFloatingWindowType(
     TEXT_EDITOR("Text & Code Editor", 390, 280),
     CLIPBOARD_MANAGER("Clipboard Manager", 330, 250),
     SYSTEM_INFO("System Information", 360, 275),
-    IMAGE_VIEWER("Image Viewer", 360, 275)
+    IMAGE_VIEWER("Image Viewer", 360, 275),
+    FILE_EXPLORER("ULTRON Dual Explorer", 520, 330, minWidthDp = 320, minHeightDp = 220),
+    DESKTOP_CONTROL_CENTER("Control Center & Quick Settings", 390, 310),
+    NOTIFICATIONS_CENTER("Notification Center", 360, 300),
+    SHORTCUTS_GUIDE("Keyboard Shortcuts & Mouse", 400, 300),
+    EXTERNAL_DISPLAY("External Display Manager", 400, 300)
 }
 
 data class UltronFloatingWindowState(
@@ -48,6 +53,7 @@ data class UltronFloatingWindowState(
     val windowId: String = "${type.name}_${UUID.randomUUID().toString().take(8)}",
     val appId: String = type.name,
     val title: String = type.title,
+    val desktopId: Long = 1L,
     val isOpen: Boolean = false,
     val isMinimized: Boolean = false,
     val isMaximized: Boolean = false,
