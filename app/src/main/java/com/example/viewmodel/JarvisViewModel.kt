@@ -25,6 +25,7 @@ import com.example.engine.AppLauncherManager
 import com.example.engine.CurrencyConversionResult
 import com.example.engine.DeviceController
 import com.example.engine.DeviceTelemetry
+import com.example.engine.GeminiTtsEngine
 import com.example.engine.InstalledAppInfo
 import com.example.engine.JarvisAiEngine
 import com.example.engine.JarvisReminderWorker
@@ -1653,7 +1654,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                         if (firstMs == 0L) firstMs = System.currentTimeMillis() - started
                         val safe = partial.substringBefore("[[")
                         val end = SpeechProsody.findSentenceBoundary(safe, spoken)
-                        if (end > spoken && !speechMuted && (forceSpeak || currentSettings.autoSpeakReplies)) {
+                        if (!currentSettings.useGeminiTts && end > spoken && !speechMuted && (forceSpeak || currentSettings.autoSpeakReplies)) {
                             voiceEngine.speak(
                                 text = safe.substring(spoken, end),
                                 languageTag = currentSettings.voiceLanguage,
@@ -1661,7 +1662,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                                 speed = currentSettings.speechSpeed,
                                 pitch = currentSettings.speechPitch,
                                 volume = currentSettings.voiceVolume,
-                                queue = spoken > 0
+                                queue = spoken > 0,
+                                geminiVoiceName = currentSettings.geminiVoiceName,
+                                useGeminiTts = false
                             )
                             spoken = end
                         }
@@ -1736,22 +1739,30 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     val onSpeechComplete = {
                         if (currentSettings.continuousListening && deviceController.telemetry.value.hasMicPermission) {
                             viewModelScope.launch {
-                                delay(350L)
-                                startVoiceInput()
+                                val waitMs = maxOf(
+                                    JarvisVoiceEngine.POST_TTS_LISTEN_COOLDOWN_MS,
+                                    voiceEngine.remainingPostTtsCooldownMs()
+                                )
+                                delay(waitMs)
+                                if (!voiceEngine.isSpeaking.value && !_isThinking.value) {
+                                    startVoiceInput()
+                                }
                             }
                         }
                     }
-                    val tailText = if (spoken < savedMsg.length) savedMsg.substring(spoken) else ""
+                    val tailText = if (!currentSettings.useGeminiTts && spoken < savedMsg.length) savedMsg.substring(spoken) else savedMsg
                     if (SpeechProsody.normalizeForSpeech(tailText).isNotBlank()) {
                         voiceEngine.speak(
-                            queue = spoken > 0,
+                            queue = !currentSettings.useGeminiTts && spoken > 0,
                             text = tailText,
                             languageTag = currentSettings.voiceLanguage,
                             preferredVoiceName = currentSettings.selectedVoiceName,
                             speed = currentSettings.speechSpeed,
                             pitch = currentSettings.speechPitch,
                             volume = currentSettings.voiceVolume,
-                            onFinished = onSpeechComplete
+                            onFinished = onSpeechComplete,
+                            geminiVoiceName = currentSettings.geminiVoiceName,
+                            useGeminiTts = currentSettings.useGeminiTts
                         )
                     } else {
                         voiceEngine.setOnSpeechDoneListener(onSpeechComplete)
@@ -3559,7 +3570,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun repeatLastSpoken() {
         viewModelScope.launch {
             val s = prefs.current()
-            voiceEngine.repeatLast(s.voiceLanguage, s.selectedVoiceName, s.speechSpeed, s.speechPitch, s.voiceVolume)
+            voiceEngine.repeatLast(
+                s.voiceLanguage,
+                s.selectedVoiceName,
+                s.speechSpeed,
+                s.speechPitch,
+                s.voiceVolume,
+                geminiVoiceName = s.geminiVoiceName,
+                useGeminiTts = s.useGeminiTts
+            )
         }
     }
 
@@ -3567,8 +3586,44 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val s = prefs.current()
             if (s.autoSpeakReplies) {
-                voiceEngine.speak(text, s.voiceLanguage, s.selectedVoiceName, s.speechSpeed, s.speechPitch, s.voiceVolume)
+                voiceEngine.speak(
+                    text,
+                    s.voiceLanguage,
+                    s.selectedVoiceName,
+                    s.speechSpeed,
+                    s.speechPitch,
+                    s.voiceVolume,
+                    geminiVoiceName = s.geminiVoiceName,
+                    useGeminiTts = s.useGeminiTts
+                )
             }
+        }
+    }
+
+    fun previewGeminiVoice(voiceName: String, speed: Float) {
+        viewModelScope.launch {
+            val s = prefs.current()
+            voiceEngine.previewGeminiVoice(
+                voiceName = voiceName,
+                speed = speed.coerceIn(0.5f, 2.0f),
+                languageTag = s.voiceLanguage,
+                volume = s.voiceVolume
+            )
+        }
+    }
+
+    fun confirmGeminiVoice(voiceName: String, speed: Float) {
+        val safeVoice = GeminiTtsEngine.resolveValidVoiceName(voiceName)
+        val safeSpeed = speed.coerceIn(0.5f, 2.0f)
+        viewModelScope.launch {
+            prefs.update { it.copy(geminiVoiceName = safeVoice, speechSpeed = safeSpeed, useGeminiTts = true) }
+            val s = prefs.current()
+            voiceEngine.previewGeminiVoice(
+                voiceName = safeVoice,
+                speed = safeSpeed,
+                languageTag = s.voiceLanguage,
+                volume = s.voiceVolume
+            )
         }
     }
 
@@ -3581,7 +3636,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 preferredVoiceName = s.selectedVoiceName,
                 speed = s.speechSpeed,
                 pitch = s.speechPitch,
-                volume = s.voiceVolume
+                volume = s.voiceVolume,
+                geminiVoiceName = s.geminiVoiceName,
+                useGeminiTts = s.useGeminiTts
             )
         }
     }

@@ -145,6 +145,7 @@ import com.example.ui.screens.PermissionsCenterScreen
 import com.example.ui.screens.PrivacySecuritySettingsScreen
 import com.example.ui.screens.ShortcutsSettingsScreen
 import com.example.ui.screens.StorageSettingsScreen
+import com.example.ui.screens.ChooseVoiceScreen
 import com.example.ui.screens.ThemeStudioScreen
 import com.example.ui.screens.VoiceInteractionScreen
 import com.example.ui.screens.VoiceSpeechSettingsScreen
@@ -175,16 +176,17 @@ import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private var vmRef: JarvisViewModel? = null
+    private var currentOrientationMode: String = "PORTRAIT"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        applyOrientationMode(currentOrientationMode)
 
         // STEP 1: Configure Firebase App Check with launch intent before UI/ViewModels/Firebase calls
         configureAppCheck(this, intent)
 
         enableEdgeToEdge()
-        applyImmersiveLandscapeMode()
+        applyImmersiveMode(currentOrientationMode)
         requestHighestSupportedRefreshRate()
 
         val autoArmWake = intent?.getBooleanExtra(UltronBootReceiver.EXTRA_AUTO_ARM_WAKE, false) == true
@@ -255,6 +257,15 @@ class MainActivity : ComponentActivity() {
             val initialIntent = intent
             LaunchedEffect(vm) {
                 vm.handleIncomingIntent(initialIntent)
+                val targetRoute = initialIntent?.getStringExtra(com.example.widget.UltronHomeWidgetProvider.EXTRA_LAUNCH_ROUTE)
+                if (!targetRoute.isNullOrBlank() && targetRoute != "core") {
+                    vm.navigateUltronScreen(targetRoute)
+                }
+            }
+            LaunchedEffect(settings.orientationMode) {
+                currentOrientationMode = settings.orientationMode
+                applyOrientationMode(settings.orientationMode)
+                applyImmersiveMode(settings.orientationMode)
             }
 
             CompositionLocalProvider(LocalUltronMotionConfig provides motionConfig) {
@@ -302,17 +313,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
-        applyImmersiveLandscapeMode()
+        applyOrientationMode(currentOrientationMode)
+        applyImmersiveMode(currentOrientationMode)
         vmRef?.refreshTelemetry()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            applyImmersiveLandscapeMode()
+            applyImmersiveMode(currentOrientationMode)
         }
     }
 
@@ -400,12 +409,27 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun applyImmersiveLandscapeMode() {
+    private fun applyOrientationMode(mode: String) {
+        val target = when (mode.uppercase()) {
+            "LANDSCAPE" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            "AUTO" -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        if (requestedOrientation != target) {
+            requestedOrientation = target
+        }
+    }
+
+    private fun applyImmersiveMode(mode: String) {
         runCatching {
             val controller = WindowCompat.getInsetsController(window, window.decorView)
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.systemBars())
+            if (mode.equals("LANDSCAPE", ignoreCase = true)) {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
         }
     }
 
@@ -623,7 +647,17 @@ fun JarvisRootApp(
                                 )
                             }
                             composable("voice") {
-                                VoiceInteractionScreen(viewModel = viewModel)
+                                VoiceInteractionScreen(
+                                    viewModel = viewModel,
+                                    onClose = { navController.popBackStack() },
+                                    onOpenChooseVoice = { navController.navigate("choose_voice") { launchSingleTop = true } }
+                                )
+                            }
+                            composable("choose_voice") {
+                                ChooseVoiceScreen(
+                                    viewModel = viewModel,
+                                    onDone = { navController.popBackStack() }
+                                )
                             }
                             composable("vision") {
                                 VisionScreen(viewModel = viewModel)
@@ -694,7 +728,11 @@ fun JarvisRootApp(
                                 )
                             }
                             composable("settings_voice") {
-                                VoiceSpeechSettingsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                                VoiceSpeechSettingsScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenChooseVoice = { navController.navigate("choose_voice") { launchSingleTop = true } }
+                                )
                             }
                             composable("settings_ai_models") {
                                 AiModelsSettingsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
@@ -796,13 +834,6 @@ fun JarvisRootApp(
                             }
                         }
 
-                        // Persistent Multi-Window Floating Media, Video, Search & Browser Overlay
-                        UltronFloatingDesktopOverlay(
-                            viewModel = viewModel,
-                            onRequestPip = onRequestPip,
-                            onOpenFilesRoute = { navigatePrimary("file_manager") }
-                        )
-
                         // Extended External Display Presentation Host
                         val extEnabled by viewModel.extendedDisplayEnabled.collectAsStateWithLifecycle()
                         val extTargetId by viewModel.extendedDisplayTargetId.collectAsStateWithLifecycle()
@@ -869,6 +900,13 @@ fun JarvisRootApp(
                     }
                 }
             }
+
+            // Full-screen Floating Desktop Overlay (outside NavigationRail & Scaffold padding so windows drag to all screen edges)
+            UltronFloatingDesktopOverlay(
+                viewModel = viewModel,
+                onRequestPip = onRequestPip,
+                onOpenFilesRoute = { navigatePrimary("file_manager") }
+            )
         }
     }
 

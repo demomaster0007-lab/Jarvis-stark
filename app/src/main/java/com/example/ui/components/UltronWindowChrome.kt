@@ -277,24 +277,32 @@ fun UltronDesktopWindowFrame(
         label = "win_enter_alpha"
     )
 
-    Surface(
+    val handlePadDp = if (windowState.snapZone == WindowSnapZone.MAX) 0.dp else 12.dp
+    val handlePadPx = with(density) { handlePadDp.toPx() }
+
+    Box(
         modifier = Modifier
             .zIndex(effectiveZ)
-            .offset { IntOffset(liveX.roundToInt(), liveY.roundToInt()) }
-            .width(liveWdp.dp)
-            .height(liveHdp.dp)
+            .offset { IntOffset((liveX - handlePadPx).roundToInt(), (liveY - handlePadPx).roundToInt()) }
+            .width(liveWdp.dp + handlePadDp * 2)
+            .height(liveHdp.dp + handlePadDp * 2)
             .graphicsLayer {
                 scaleX = enterScale
                 scaleY = enterScale
                 alpha = enterAlpha
             }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onFocus
-            )
-            .testTag("floating_win_${windowState.type.name}"),
-        shape = RoundedCornerShape(themeTokens.cornerRadius),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(handlePadDp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onFocus
+                )
+                .testTag("floating_win_${windowState.type.name}"),
+            shape = RoundedCornerShape(themeTokens.cornerRadius),
         color = themeTokens.surface.copy(alpha = alphaBg),
         border = BorderStroke(
             width = if (windowState.alwaysOnTop || windowState.isFocused) (themeTokens.borderThickness.value + 0.6f).dp else themeTokens.borderThickness,
@@ -555,159 +563,159 @@ fun UltronDesktopWindowFrame(
                     content = content
                 )
             }
-
-            // ALL 8 RESIZE HIT ZONES (4 edges + 4 corners) active when not maximized
-            if (windowState.snapZone != WindowSnapZone.MAX) {
-                val edgeThick = 14.dp
-                val cornerSize = 24.dp
-                val topCornerSize = 10.dp
-
-                // Left Edge
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .width(edgeThick)
-                        .fillMaxHeight()
-                        .padding(vertical = cornerSize)
-                        .semantics { contentDescription = "Resize left edge" }
-                        .pointerInput(windowState.windowId) {
-                            detectDragGestures(
-                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
-                                onDragEnd = { isGesturing = false; commitLiveBounds() },
-                                onDragCancel = { isGesturing = false; commitLiveBounds() },
-                                onDrag = { c, d -> c.consume(); applyLiveResize(d.x, 0f, 0f, 0f) }
-                            )
-                        }
-                        .testTag("win_resize_left_${windowState.type.name}")
-                )
-                // Right Edge
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .width(edgeThick)
-                        .fillMaxHeight()
-                        .padding(vertical = cornerSize)
-                        .semantics { contentDescription = "Resize right edge" }
-                        .pointerInput(windowState.windowId) {
-                            detectDragGestures(
-                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
-                                onDragEnd = { isGesturing = false; commitLiveBounds() },
-                                onDragCancel = { isGesturing = false; commitLiveBounds() },
-                                onDrag = { c, d -> c.consume(); applyLiveResize(0f, 0f, d.x, 0f) }
-                            )
-                        }
-                        .testTag("win_resize_right_${windowState.type.name}")
-                )
-                // Bottom Edge
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(edgeThick)
-                        .padding(horizontal = cornerSize)
-                        .semantics { contentDescription = "Resize bottom edge" }
-                        .pointerInput(windowState.windowId) {
-                            detectDragGestures(
-                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
-                                onDragEnd = { isGesturing = false; commitLiveBounds() },
-                                onDragCancel = { isGesturing = false; commitLiveBounds() },
-                                onDrag = { c, d -> c.consume(); applyLiveResize(0f, 0f, 0f, d.y) }
-                            )
-                        }
-                        .testTag("win_resize_bottom_${windowState.type.name}")
-                )
-                // Top Edge
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .padding(horizontal = cornerSize)
-                        .semantics { contentDescription = "Resize top edge" }
-                        .pointerInput(windowState.windowId) {
-                            detectDragGestures(
-                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
-                                onDragEnd = { isGesturing = false; commitLiveBounds() },
-                                onDragCancel = { isGesturing = false; commitLiveBounds() },
-                                onDrag = { c, d -> c.consume(); applyLiveResize(0f, d.y, 0f, 0f) }
-                            )
-                        }
-                        .testTag("win_resize_top_${windowState.type.name}")
-                )
-
-                // Top-Left Corner (compact so titlebar stays unobstructed)
-                ResizeCornerGrip(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .size(topCornerSize)
-                        .semantics { contentDescription = "Resize top-left corner" }
-                        .pointerInput(windowState.windowId) {
-                            detectDragGestures(
-                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
-                                onDragEnd = { isGesturing = false; commitLiveBounds() },
-                                onDragCancel = { isGesturing = false; commitLiveBounds() },
-                                onDrag = { c, d -> c.consume(); applyLiveResize(d.x, d.y, 0f, 0f) }
-                            )
-                        }
-                        .testTag("win_resize_tl_${windowState.type.name}"),
-                    accentColor = accentColor,
-                    alignment = Alignment.TopStart
-                )
-                // Top-Right Corner (compact so Close button at 24.dp, 24.dp is NEVER blocked)
-                ResizeCornerGrip(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(topCornerSize)
-                        .semantics { contentDescription = "Resize top-right corner" }
-                        .pointerInput(windowState.windowId) {
-                            detectDragGestures(
-                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
-                                onDragEnd = { isGesturing = false; commitLiveBounds() },
-                                onDragCancel = { isGesturing = false; commitLiveBounds() },
-                                onDrag = { c, d -> c.consume(); applyLiveResize(0f, d.y, d.x, 0f) }
-                            )
-                        }
-                        .testTag("win_resize_tr_${windowState.type.name}"),
-                    accentColor = accentColor,
-                    alignment = Alignment.TopEnd
-                )
-                // Bottom-Left Corner
-                ResizeCornerGrip(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .size(cornerSize)
-                        .semantics { contentDescription = "Resize bottom-left corner" }
-                        .pointerInput(windowState.windowId) {
-                            detectDragGestures(
-                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
-                                onDragEnd = { isGesturing = false; commitLiveBounds() },
-                                onDragCancel = { isGesturing = false; commitLiveBounds() },
-                                onDrag = { c, d -> c.consume(); applyLiveResize(d.x, 0f, 0f, d.y) }
-                            )
-                        }
-                        .testTag("win_resize_bl_${windowState.type.name}"),
-                    accentColor = accentColor,
-                    alignment = Alignment.BottomStart
-                )
-                // Bottom-Right Corner
-                ResizeCornerGrip(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(cornerSize)
-                        .semantics { contentDescription = "Resize bottom-right corner" }
-                        .pointerInput(windowState.windowId) {
-                            detectDragGestures(
-                                onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
-                                onDragEnd = { isGesturing = false; commitLiveBounds() },
-                                onDragCancel = { isGesturing = false; commitLiveBounds() },
-                                onDrag = { c, d -> c.consume(); applyLiveResize(0f, 0f, d.x, d.y) }
-                            )
-                        }
-                        .testTag("win_resize_br_${windowState.type.name}"),
-                    accentColor = accentColor,
-                    alignment = Alignment.BottomEnd
-                )
             }
+        }
+
+        // ALL 8 RESIZE HIT ZONES (4 edges + 4 corners) placed OUTSIDE the window content so WebView never swallows touches
+        if (windowState.snapZone != WindowSnapZone.MAX) {
+            val edgeThick = 20.dp
+            val cornerSize = 26.dp
+
+            // Left Edge
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(edgeThick)
+                    .fillMaxHeight()
+                    .padding(vertical = cornerSize)
+                    .semantics { contentDescription = "Resize left edge" }
+                    .pointerInput(windowState.windowId) {
+                        detectDragGestures(
+                            onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                            onDragEnd = { isGesturing = false; commitLiveBounds() },
+                            onDragCancel = { isGesturing = false; commitLiveBounds() },
+                            onDrag = { c, d -> c.consume(); applyLiveResize(d.x, 0f, 0f, 0f) }
+                        )
+                    }
+                    .testTag("win_resize_left_${windowState.type.name}")
+            )
+            // Right Edge
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(edgeThick)
+                    .fillMaxHeight()
+                    .padding(vertical = cornerSize)
+                    .semantics { contentDescription = "Resize right edge" }
+                    .pointerInput(windowState.windowId) {
+                        detectDragGestures(
+                            onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                            onDragEnd = { isGesturing = false; commitLiveBounds() },
+                            onDragCancel = { isGesturing = false; commitLiveBounds() },
+                            onDrag = { c, d -> c.consume(); applyLiveResize(0f, 0f, d.x, 0f) }
+                        )
+                    }
+                    .testTag("win_resize_right_${windowState.type.name}")
+            )
+            // Bottom Edge
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(edgeThick)
+                    .padding(horizontal = cornerSize)
+                    .semantics { contentDescription = "Resize bottom edge" }
+                    .pointerInput(windowState.windowId) {
+                        detectDragGestures(
+                            onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                            onDragEnd = { isGesturing = false; commitLiveBounds() },
+                            onDragCancel = { isGesturing = false; commitLiveBounds() },
+                            onDrag = { c, d -> c.consume(); applyLiveResize(0f, 0f, 0f, d.y) }
+                        )
+                    }
+                    .testTag("win_resize_bottom_${windowState.type.name}")
+            )
+            // Top Edge (positioned in outer padding strip so titlebar remains fully draggable)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(edgeThick)
+                    .padding(horizontal = cornerSize)
+                    .semantics { contentDescription = "Resize top edge" }
+                    .pointerInput(windowState.windowId) {
+                        detectDragGestures(
+                            onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                            onDragEnd = { isGesturing = false; commitLiveBounds() },
+                            onDragCancel = { isGesturing = false; commitLiveBounds() },
+                            onDrag = { c, d -> c.consume(); applyLiveResize(0f, d.y, 0f, 0f) }
+                        )
+                    }
+                    .testTag("win_resize_top_${windowState.type.name}")
+            )
+
+            // Top-Left Corner
+            ResizeCornerGrip(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .size(cornerSize)
+                    .semantics { contentDescription = "Resize top-left corner" }
+                    .pointerInput(windowState.windowId) {
+                        detectDragGestures(
+                            onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                            onDragEnd = { isGesturing = false; commitLiveBounds() },
+                            onDragCancel = { isGesturing = false; commitLiveBounds() },
+                            onDrag = { c, d -> c.consume(); applyLiveResize(d.x, d.y, 0f, 0f) }
+                        )
+                    }
+                    .testTag("win_resize_tl_${windowState.type.name}"),
+                accentColor = resolvedAccent,
+                alignment = Alignment.TopStart
+            )
+            // Top-Right Corner
+            ResizeCornerGrip(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(cornerSize)
+                    .semantics { contentDescription = "Resize top-right corner" }
+                    .pointerInput(windowState.windowId) {
+                        detectDragGestures(
+                            onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                            onDragEnd = { isGesturing = false; commitLiveBounds() },
+                            onDragCancel = { isGesturing = false; commitLiveBounds() },
+                            onDrag = { c, d -> c.consume(); applyLiveResize(0f, d.y, d.x, 0f) }
+                        )
+                    }
+                    .testTag("win_resize_tr_${windowState.type.name}"),
+                accentColor = resolvedAccent,
+                alignment = Alignment.TopEnd
+            )
+            // Bottom-Left Corner
+            ResizeCornerGrip(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .size(cornerSize)
+                    .semantics { contentDescription = "Resize bottom-left corner" }
+                    .pointerInput(windowState.windowId) {
+                        detectDragGestures(
+                            onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                            onDragEnd = { isGesturing = false; commitLiveBounds() },
+                            onDragCancel = { isGesturing = false; commitLiveBounds() },
+                            onDrag = { c, d -> c.consume(); applyLiveResize(d.x, 0f, 0f, d.y) }
+                        )
+                    }
+                    .testTag("win_resize_bl_${windowState.type.name}"),
+                accentColor = resolvedAccent,
+                alignment = Alignment.BottomStart
+            )
+            // Bottom-Right Corner
+            ResizeCornerGrip(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(cornerSize)
+                    .semantics { contentDescription = "Resize bottom-right corner" }
+                    .pointerInput(windowState.windowId) {
+                        detectDragGestures(
+                            onDragStart = { isGesturing = true; latestOnFocus(); if (latestSnapped) latestOnSnap("NONE") },
+                            onDragEnd = { isGesturing = false; commitLiveBounds() },
+                            onDragCancel = { isGesturing = false; commitLiveBounds() },
+                            onDrag = { c, d -> c.consume(); applyLiveResize(0f, 0f, d.x, d.y) }
+                        )
+                    }
+                    .testTag("win_resize_br_${windowState.type.name}"),
+                accentColor = resolvedAccent,
+                alignment = Alignment.BottomEnd
+            )
         }
     }
 }

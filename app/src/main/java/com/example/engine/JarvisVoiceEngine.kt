@@ -120,6 +120,11 @@ class JarvisVoiceEngine(private val context: Context) {
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private val geminiTts = GeminiTtsEngine()
+
+    @Volatile private var lastTtsEndedAtMs: Long = 0L
+    @Volatile private var lastGeminiVoiceName: String = "Zephyr"
+    @Volatile private var lastUseGeminiTts: Boolean = true
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
@@ -241,6 +246,7 @@ class JarvisVoiceEngine(private val context: Context) {
                             if (remaining == 0) {
                                 stopLipSync()
                                 bargeInMonitor.stopMonitoring()
+                                lastTtsEndedAtMs = System.currentTimeMillis()
                                 _isSpeaking.value = false
                                 _rmsLevel.value = 0f
                                 val cb = onSpeechDoneCallback
@@ -254,6 +260,7 @@ class JarvisVoiceEngine(private val context: Context) {
                             if (interrupted) {
                                 stopLipSync()
                                 bargeInMonitor.stopMonitoring()
+                                lastTtsEndedAtMs = System.currentTimeMillis()
                                 pending.set(0)
                                 _isSpeaking.value = false
                                 _rmsLevel.value = 0f
@@ -267,6 +274,7 @@ class JarvisVoiceEngine(private val context: Context) {
                             if (remaining == 0) {
                                 stopLipSync()
                                 bargeInMonitor.stopMonitoring()
+                                lastTtsEndedAtMs = System.currentTimeMillis()
                                 _isSpeaking.value = false
                                 _rmsLevel.value = 0f
                             }
@@ -402,11 +410,11 @@ class JarvisVoiceEngine(private val context: Context) {
     private fun startBargeInWatchIfConfigured() {
         val cb = onBargeInCallback ?: return
         if (!bargeInEnabled || _isListening.value || bargeInMonitor.isMonitoring.value) return
-        // Require a firmer speech streak + echo settling guard so TTS speaker playback doesn't self-interrupt
+        // Longer echo guard (1500 ms) + firmer voiced frame count (16) so Ultron never interrupts itself
         bargeInMonitor.startMonitoring(
-            sensitivity = (bargeInSensitivity * 0.72f).coerceIn(0.32f, 0.58f),
-            requiredVoicedFrames = 11,
-            initialGuardDelayMs = 600L
+            sensitivity = (bargeInSensitivity * 0.65f).coerceIn(0.30f, 0.52f),
+            requiredVoicedFrames = BARGE_IN_REQUIRED_VOICED_FRAMES,
+            initialGuardDelayMs = BARGE_IN_GUARD_DELAY_MS
         ) {
             runOnMain {
                 if (_isSpeaking.value) {
@@ -417,7 +425,19 @@ class JarvisVoiceEngine(private val context: Context) {
         }
     }
 
+    fun getLastTtsEndedAtMs(): Long = lastTtsEndedAtMs
+
+    fun remainingPostTtsCooldownMs(nowMs: Long = System.currentTimeMillis()): Long {
+        if (lastTtsEndedAtMs <= 0L) return 0L
+        val elapsed = nowMs - lastTtsEndedAtMs
+        return (POST_TTS_LISTEN_COOLDOWN_MS - elapsed).coerceAtLeast(0L)
+    }
+
     private fun launchRecognizerInternal(languageTag: String) {
+        if (_isSpeaking.value) {
+            Log.d(TAG, "Refusing to arm mic while Ultron is still speaking (echo guard)")
+            return
+        }
         bargeInMonitor.stopMonitoring()
         runCatching {
             if (speechRecognizer == null) {
@@ -503,7 +523,9 @@ class JarvisVoiceEngine(private val context: Context) {
         pitch: Float = 0.94f,
         volume: Float = 1.0f,
         onFinished: (() -> Unit)? = null,
-        queue: Boolean = false
+        queue: Boolean = false,
+        geminiVoiceName: String = lastGeminiVoiceName,
+        useGeminiTts: Boolean = lastUseGeminiTts
     ) {
         val cleanText = SpeechProsody.normalizeForSpeech(text)
         if (cleanText.isBlank()) {
@@ -517,13 +539,116 @@ class JarvisVoiceEngine(private val context: Context) {
         if (!queue) {
             lastSpokenText = cleanText
         }
+        lastGeminiVoiceName = GeminiTtsEngine.resolveValidVoiceName(geminiVoiceName)
+        lastUseGeminiTts = useGeminiTts
+
         if (onFinished != null) {
             onSpeechDoneCallback = onFinished
         }
 
-        val engine = tts ?: return
-        if (!ttsReady) return
+        // Primary path: Natural human-like Gemini TTS via Firebase AI Logic (non-queued full reply / sample)
+        if (useGeminiTts && !queue) {
+            stopListeningIfActiveForEchoGuard()
+            _isSpeaking.value = true
+            pending.set(1)
+            geminiTts.speakAsync(
+                text = cleanText,
+                voiceName = lastGeminiVoiceName,
+                speed = speed.coerceIn(0.5f, 2.0f),
+                volume = volume.coerceIn(0f, 1f),
+                languageHint = languageTag,
+                onStarted = {
+                    runOnMain {
+                        _isSpeaking.value = true
+                        startBargeInWatchIfConfigured()
+                    }
+                },
+                onAmplitude = { amp ->
+                    _rmsLevel.value = amp
+                    _mouthOpenLevel.value = amp
+                    _visemeShape.value = when {
+                        amp > 0.65f -> "OPEN_A"
+                        amp > 0.35f -> "ROUND_O"
+                        amp > 0.12f -> "WIDE_E"
+                        else -> "REST"
+                    }
+                },
+                onFinished = {
+                    runOnMain {
+                        stopLipSync()
+                        bargeInMonitor.stopMonitoring()
+                        pending.set(0)
+                        lastTtsEndedAtMs = System.currentTimeMillis()
+                        _isSpeaking.value = false
+                        _rmsLevel.value = 0f
+                        val cb = onSpeechDoneCallback
+                        onSpeechDoneCallback = null
+                        cb?.invoke()
+                    }
+                },
+                onFallbackRequired = {
+                    runOnMain {
+                        speakWithSystemTtsFallback(
+                            cleanText = cleanText,
+                            languageTag = languageTag,
+                            preferredVoiceName = preferredVoiceName,
+                            speed = speed,
+                            pitch = pitch,
+                            volume = volume,
+                            queue = false
+                        )
+                    }
+                }
+            )
+            return
+        }
 
+        speakWithSystemTtsFallback(
+            cleanText = cleanText,
+            languageTag = languageTag,
+            preferredVoiceName = preferredVoiceName,
+            speed = speed,
+            pitch = pitch,
+            volume = volume,
+            queue = queue
+        )
+    }
+
+    private fun stopListeningIfActiveForEchoGuard() {
+        if (_isListening.value) {
+            runOnMain { runCatching { speechRecognizer?.stopListening() } }
+            _isListening.value = false
+            _rmsLevel.value = 0f
+        }
+    }
+
+    private fun speakWithSystemTtsFallback(
+        cleanText: String,
+        languageTag: String,
+        preferredVoiceName: String,
+        speed: Float,
+        pitch: Float,
+        volume: Float,
+        queue: Boolean
+    ) {
+        val engine = tts ?: run {
+            pending.set(0)
+            _isSpeaking.value = false
+            val cb = onSpeechDoneCallback
+            onSpeechDoneCallback = null
+            cb?.invoke()
+            return
+        }
+        if (!ttsReady) {
+            pending.set(0)
+            _isSpeaking.value = false
+            val cb = onSpeechDoneCallback
+            onSpeechDoneCallback = null
+            cb?.invoke()
+            return
+        }
+
+        stopListeningIfActiveForEchoGuard()
         runCatching {
             val targetLocale = when {
                 containsBengali(cleanText) -> Locale.forLanguageTag("bn-IN")
@@ -537,12 +662,10 @@ class JarvisVoiceEngine(private val context: Context) {
 
             val voices = engine.voices?.toList().orEmpty()
             val chosenVoice = voices.firstOrNull { it.name == preferredVoiceName && preferredVoiceName.isNotBlank() }
-                ?: voices
-                    .filter { it.locale.language == targetLocale.language }
-                    .maxByOrNull { scoreVoiceNaturalness(it) }
+                ?: selectBestFallbackVoice(voices, targetLocale.language)
             chosenVoice?.let { engine.voice = it }
 
-            engine.setSpeechRate(speed.coerceIn(0.70f, 1.65f))
+            engine.setSpeechRate(speed.coerceIn(0.50f, 2.0f))
             engine.setPitch(pitch.coerceIn(0.72f, 1.25f))
 
             val params = Bundle().apply {
@@ -563,10 +686,42 @@ class JarvisVoiceEngine(private val context: Context) {
             )
         }.onFailure {
             stopLipSync()
+            lastTtsEndedAtMs = System.currentTimeMillis()
             _isSpeaking.value = false
             pending.set(0)
             Log.e(TAG, "TTS speak failed", it)
         }
+    }
+
+    private fun selectBestFallbackVoice(voices: List<Voice>, targetLanguage: String): Voice? {
+        val installed = voices.filter { v ->
+            v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+        }
+        val langMatch = installed.filter { it.locale.language.equals(targetLanguage, ignoreCase = true) }
+        val pool = langMatch.ifEmpty {
+            installed.filter { it.locale.language.equals("en", ignoreCase = true) }
+        }.ifEmpty { installed }
+        return pool.maxByOrNull { scoreVoiceNaturalness(it) }
+    }
+
+    fun previewGeminiVoice(
+        voiceName: String,
+        speed: Float,
+        languageTag: String = "en-US",
+        volume: Float = 1.0f
+    ) {
+        val preset = GeminiTtsEngine.VOICE_PRESETS.firstOrNull {
+            it.id.equals(voiceName, ignoreCase = true)
+        } ?: GeminiTtsEngine.VOICE_PRESETS.last()
+        val line = if (languageTag.startsWith("bn", true)) preset.sampleLineBn else preset.sampleLineEn
+        speak(
+            text = line,
+            languageTag = languageTag,
+            speed = speed,
+            volume = volume,
+            geminiVoiceName = preset.id,
+            useGeminiTts = true
+        )
     }
 
     /**
@@ -656,10 +811,14 @@ class JarvisVoiceEngine(private val context: Context) {
 
     fun stopSpeaking() {
         stopLipSync()
+        geminiTts.stop()
         bargeInMonitor.stopMonitoring()
         onSpeechDoneCallback = null
         pending.set(0)
         runCatching { tts?.stop() }
+        if (_isSpeaking.value) {
+            lastTtsEndedAtMs = System.currentTimeMillis()
+        }
         _isSpeaking.value = false
         _rmsLevel.value = 0f
     }
@@ -669,10 +828,21 @@ class JarvisVoiceEngine(private val context: Context) {
         preferredVoiceName: String,
         speed: Float,
         pitch: Float,
-        volume: Float
+        volume: Float,
+        geminiVoiceName: String = lastGeminiVoiceName,
+        useGeminiTts: Boolean = lastUseGeminiTts
     ) {
         if (lastSpokenText.isNotBlank()) {
-            speak(lastSpokenText, languageTag, preferredVoiceName, speed, pitch, volume)
+            speak(
+                text = lastSpokenText,
+                languageTag = languageTag,
+                preferredVoiceName = preferredVoiceName,
+                speed = speed,
+                pitch = pitch,
+                volume = volume,
+                geminiVoiceName = geminiVoiceName,
+                useGeminiTts = useGeminiTts
+            )
         }
     }
 
@@ -789,6 +959,7 @@ class JarvisVoiceEngine(private val context: Context) {
 
     fun release() {
         userCancelledListening = true
+        geminiTts.release()
         bargeInMonitor.stopMonitoring()
         onBargeInCallback = null
         runOnMain {
@@ -797,5 +968,27 @@ class JarvisVoiceEngine(private val context: Context) {
         }
         runCatching { tts?.stop(); tts?.shutdown() }
         tts = null
+    }
+
+    companion object {
+        const val BARGE_IN_GUARD_DELAY_MS: Long = 1500L
+        const val BARGE_IN_REQUIRED_VOICED_FRAMES: Int = 16
+        const val POST_TTS_LISTEN_COOLDOWN_MS: Long = 1200L
+
+        /** Scores fallback device TTS voice name/quality without requiring a live Voice instance. */
+        fun scoreFallbackVoiceMetadata(name: String, quality: Int, isNetworkRequired: Boolean): Int {
+            var score = when {
+                quality >= Voice.QUALITY_VERY_HIGH -> 500
+                quality >= Voice.QUALITY_HIGH -> 350
+                quality >= Voice.QUALITY_NORMAL -> 150
+                else -> 20
+            }
+            val n = name.lowercase()
+            if ("neural" in n || "wavenet" in n || "studio" in n || "journey" in n || "chirp" in n || "-x-" in n) {
+                score += 220
+            }
+            if (!isNetworkRequired) score += 40
+            return score
+        }
     }
 }

@@ -60,14 +60,14 @@ class UltronDefaultAssistantTest {
     }
 
     @Test
-    fun `MainActivity resolves ACTION_ASSIST and stays sensorLandscape`() {
+    fun `MainActivity resolves ACTION_ASSIST and defaults to portrait`() {
         val pm = context.packageManager
         val assistIntent = Intent(Intent.ACTION_ASSIST).setPackage(context.packageName)
         val resolved = pm.queryIntentActivities(assistIntent, PackageManager.MATCH_DEFAULT_ONLY)
         assertTrue("MainActivity must resolve ACTION_ASSIST", resolved.any { it.activityInfo.name == "com.example.MainActivity" })
 
         val mainInfo = pm.getActivityInfo(android.content.ComponentName(context.packageName, "com.example.MainActivity"), 0)
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, mainInfo.screenOrientation)
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, mainInfo.screenOrientation)
     }
 
     @Test

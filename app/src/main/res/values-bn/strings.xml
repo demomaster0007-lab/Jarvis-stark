@@ -79,4 +79,12 @@
     <string name="onboarding_step_language">ভাষা নির্বাচন করুন</string>
     <string name="onboarding_step_permissions">পারমিশন দিন</string>
     <string name="onboarding_step_theme">আপনার থিম বেছে নিন</string>
+
+    <!-- Home Widget, Quick Settings Tile & Screen Recording -->
+    <string name="widget_ultron_label">আলট্রন কুইক লঞ্চ</string>
+    <string name="qs_tile_ultron_label">আলট্রন ভয়েস</string>
+    <string name="screen_record_channel_name">আলট্রন স্ক্রিন রেকর্ডিং</string>
+    <string name="screen_record_channel_desc">আপনার অনুমতি নিয়ে স্ক্রিন রেকর্ড করার সময় দেখানো হয়।</string>
+    <string name="screen_record_notif_title">স্ক্রিন রেকর্ড চলছে</string>
+    <string name="screen_record_notif_text">রেকর্ডিং সেভ করতে যেকোনো সময় বন্ধ করুন ট্যাপ করুন।</string>
 </resources>

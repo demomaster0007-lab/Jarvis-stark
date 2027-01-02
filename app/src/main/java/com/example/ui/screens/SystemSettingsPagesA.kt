@@ -155,6 +155,18 @@ fun GeneralSettingsScreen(
                 testTagPrefix = "general_font_size"
             )
 
+            UltronSettingsSectionHeader("Screen Orientation")
+            UltronOptionChipRow(
+                options = listOf(
+                    "PORTRAIT" to "Portrait",
+                    "AUTO" to "Auto-rotate",
+                    "LANDSCAPE" to "Landscape"
+                ),
+                selectedId = settings.orientationMode,
+                onSelect = { mode -> viewModel.updateSettings { it.copy(orientationMode = mode) } },
+                testTagPrefix = "general_orientation"
+            )
+
             UltronSettingsSectionHeader("Feedback")
             SettingsToggleCard(
                 title = "UI Sound Effects",
@@ -198,7 +210,8 @@ fun GeneralSettingsScreen(
 @Composable
 fun VoiceSpeechSettingsScreen(
     viewModel: JarvisViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenChooseVoice: () -> Unit = {}
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val voices by viewModel.availableVoices.collectAsStateWithLifecycle()
@@ -223,6 +236,21 @@ fun VoiceSpeechSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             UltronSettingsSectionHeader("Voice Output")
+            UltronSettingsRow(
+                icon = Icons.Default.AutoAwesome,
+                title = "Choose a voice",
+                subtitle = "Natural AI voices (Flare, Puck, Charon, Kore, Fenrir, Aoede, Leda, Orus, Zephyr)",
+                badgeText = "${settings.geminiVoiceName} • ${"%.2f".format(settings.speechSpeed).trimEnd('0').trimEnd('.')}x",
+                onClick = onOpenChooseVoice,
+                modifier = Modifier.testTag("voice_open_choose_voice")
+            )
+            SettingsToggleCard(
+                title = "Natural Gemini Voice (TTS)",
+                subtitle = "Use warm human-like AI voice first; falls back to best device voice offline",
+                checked = settings.useGeminiTts,
+                onCheckedChange = { v -> viewModel.updateSettings { it.copy(useGeminiTts = v) } },
+                testTag = "voice_gemini_tts_switch"
+            )
             SettingsToggleCard(
                 title = "Auto-Speak Replies",
                 subtitle = "Read every ULTRON response aloud in matching language",

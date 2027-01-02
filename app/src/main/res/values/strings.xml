@@ -79,4 +79,12 @@
     <string name="onboarding_step_language">Choose Language</string>
     <string name="onboarding_step_permissions">Grant Permissions</string>
     <string name="onboarding_step_theme">Pick Your Theme</string>
+
+    <!-- Home Widget, Quick Settings Tile & Screen Recording -->
+    <string name="widget_ultron_label">Ultron Quick Launch</string>
+    <string name="qs_tile_ultron_label">Ultron Voice</string>
+    <string name="screen_record_channel_name">Ultron Screen Recording</string>
+    <string name="screen_record_channel_desc">Shown while recording the screen with your permission.</string>
+    <string name="screen_record_notif_title">Recording screen</string>
+    <string name="screen_record_notif_text">Tap Stop anytime to save your recording.</string>
 </resources>

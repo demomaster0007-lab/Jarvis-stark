@@ -4,68 +4,80 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.engine.VoiceCoreState
-import com.example.ui.components.ArcCoreCanvas
-import com.example.ui.components.HudGlassCard
-import com.example.ui.components.LiveWaveformCanvas
-import com.example.ui.components.SectionHeaderText
-import com.example.ui.components.StatusPill
-import com.example.ui.components.UltronAvatarCanvas
-import com.example.ui.theme.JarvisArcWhite
-import com.example.ui.theme.JarvisBorderBright
-import com.example.ui.theme.JarvisBorderSubtle
-import com.example.ui.theme.JarvisCoral
-import com.example.ui.theme.JarvisCyan
-import com.example.ui.theme.JarvisEmerald
-import com.example.ui.theme.JarvisGlass
-import com.example.ui.theme.JarvisIce
-import com.example.ui.theme.JarvisTextMuted
-import com.example.ui.theme.JarvisTextPrimary
-import com.example.ui.theme.JarvisTextSecondary
+import com.example.ui.components.LiveVoiceBlobReactorCanvas
+import com.example.ui.components.formatLiveVoiceGreeting
 import com.example.viewmodel.JarvisViewModel
 
+private val LiveVoiceBg = Color(0xFF04060B)
+private val LiveGlowBlue = Color(0xFF286BFF)
+private val LiveGlowViolet = Color(0xFF8144FF)
+private val LiveBarSurface = Color(0xFF141824)
+
 @Composable
-fun VoiceInteractionScreen(viewModel: JarvisViewModel) {
+fun VoiceInteractionScreen(
+    viewModel: JarvisViewModel,
+    onClose: () -> Unit = {},
+    onOpenChooseVoice: () -> Unit = {}
+) {
     val coreState by viewModel.coreState.collectAsStateWithLifecycle()
     val rms by viewModel.rmsLevel.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -74,14 +86,14 @@ fun VoiceInteractionScreen(viewModel: JarvisViewModel) {
     val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
     val isThinking by viewModel.isThinking.collectAsStateWithLifecycle()
     val partial by viewModel.partialTranscript.collectAsStateWithLifecycle()
-    val recognitionStatus by viewModel.recognitionStatus.collectAsStateWithLifecycle()
     val voiceError by viewModel.voiceError.collectAsStateWithLifecycle()
     val streamingReply by viewModel.streamingReply.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
-    val isWakeServiceRunning by viewModel.isWakeServiceRunning.collectAsStateWithLifecycle()
-    val isWakeMicMonitoring by viewModel.isWakeMicMonitoring.collectAsStateWithLifecycle()
-    val isWakePrivacyMuted by viewModel.isWakePrivacyMuted.collectAsStateWithLifecycle()
-    val wakeStandbyStatus by viewModel.wakeStandbyStatus.collectAsStateWithLifecycle()
+
+    var cameraEnabled by remember { mutableStateOf(false) }
+    var promptDraft by remember { mutableStateOf("") }
+
+    val reducedMotion = settings.reducedMotion || settings.animationLevel.equals("OFF", ignoreCase = true)
 
     val micPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -94,19 +106,8 @@ fun VoiceInteractionScreen(viewModel: JarvisViewModel) {
         messages.lastOrNull { it.role == "model" }?.content.orEmpty()
     }
 
-    val stateLabel = when (coreState) {
-        VoiceCoreState.LISTENING -> "LISTENING ACTIVE"
-        VoiceCoreState.THINKING -> "NEURAL PROCESSING"
-        VoiceCoreState.SPEAKING -> "VOCAL OUTPUT"
-        VoiceCoreState.ERROR -> "SYSTEM ALERT"
-        VoiceCoreState.IDLE -> "VOICE STANDBY"
-    }
-    val accent = when (coreState) {
-        VoiceCoreState.LISTENING -> JarvisEmerald
-        VoiceCoreState.THINKING -> com.example.ui.theme.UltronCrimson
-        VoiceCoreState.SPEAKING -> JarvisIce
-        VoiceCoreState.ERROR -> JarvisCoral
-        else -> JarvisCyan
+    val greetingLine = remember(settings.preferredAddressTitle) {
+        formatLiveVoiceGreeting(settings.preferredAddressTitle)
     }
 
     val onTapVoiceCore = {
@@ -118,480 +119,364 @@ fun VoiceInteractionScreen(viewModel: JarvisViewModel) {
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val landscapeSplit = maxWidth >= 600.dp
+    val submitDraft = {
+        val text = promptDraft.trim()
+        if (text.isNotBlank()) {
+            promptDraft = ""
+            viewModel.sendUserMessage(text, forceSpeak = true)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiveVoiceBg)
+            .testTag("live_voice_screen")
+    ) {
+        // Soft blue -> violet bottom edge radial glow
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val boost = when {
+                isSpeaking -> (0.28f + rms * 0.22f).coerceIn(0.28f, 0.5f)
+                isListening -> (0.26f + rms * 0.22f).coerceIn(0.26f, 0.5f)
+                else -> 0.22f
+            }
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        LiveGlowBlue.copy(alpha = boost),
+                        LiveGlowViolet.copy(alpha = boost * 0.65f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.5f, h * 0.98f),
+                    radius = maxOf(w, h) * 0.62f
+                ),
+                center = Offset(w * 0.5f, h * 0.98f),
+                radius = maxOf(w, h) * 0.62f
+            )
+        }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = if (landscapeSplit) 8.dp else 12.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Top bar: voice picker pill + state badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "VOICE INTERFACE",
-                        style = if (landscapeSplit) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge,
-                        color = JarvisArcWhite
-                    )
-                    Text(
-                        text = when {
-                            !telemetry.hasMicPermission -> "Microphone permission required"
-                            isWakePrivacyMuted -> "Wake Mic Muted (Privacy Mode)"
-                            isWakeMicMonitoring -> "Hey ULTRON Standby Active"
-                            isWakeServiceRunning -> wakeStandbyStatus
-                            else -> "Microphone authorized"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.White.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clickable(onClick = onOpenChooseVoice)
+                        .testTag("voice_choose_voice_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.GraphicEq,
+                            contentDescription = "Choose a voice",
+                            tint = Color(0xFF93C5FD),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = settings.geminiVoiceName,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                            color = Color.White
+                        )
+                    }
+                }
+
+                val statusText = when (coreState) {
+                    VoiceCoreState.LISTENING -> "Listening"
+                    VoiceCoreState.THINKING -> "Thinking"
+                    VoiceCoreState.SPEAKING -> "Speaking"
+                    VoiceCoreState.ERROR -> "Check mic"
+                    VoiceCoreState.IDLE -> if (telemetry.hasMicPermission) "Ready" else "Mic needed"
+                }
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = when (coreState) {
+                        VoiceCoreState.LISTENING -> Color(0xFF6EE7B7)
+                        VoiceCoreState.SPEAKING -> Color(0xFF93C5FD)
+                        VoiceCoreState.ERROR -> Color(0xFFFCA5A5)
+                        else -> Color.White.copy(alpha = 0.65f)
+                    },
+                    modifier = Modifier.testTag("live_voice_state_label")
+                )
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            // Centered Greeting above the glowing blob arc reactors
+            Text(
+                text = greetingLine,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontWeight = FontWeight.Light,
+                    fontSize = 24.sp
+                ),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+                    .testTag("live_voice_greeting_text")
+            )
+
+            Spacer(Modifier.height(22.dp))
+
+            // Search Live-style glowing blue->violet pill blobs with visible miniature arc reactors
+            LiveVoiceBlobReactorCanvas(
+                coreState = coreState,
+                audioLevel = rms,
+                reducedMotion = reducedMotion,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
+                    .height(176.dp)
+                    .clickable(onClick = onTapVoiceCore)
+                    .testTag("voice_orb_button")
+            )
+
+            Spacer(Modifier.height(18.dp))
+
+            // Compact live transcript / reply readout
+            val captionText = when {
+                voiceError != null -> voiceError.orEmpty()
+                isListening && partial.isNotBlank() -> partial
+                isListening -> "Speak naturally..."
+                isThinking -> "Processing your request..."
+                isSpeaking && latestModelReply.isNotBlank() -> latestModelReply
+                latestModelReply.isNotBlank() -> latestModelReply
+                else -> "Tap the mic or ask anything below"
+            }
+            Text(
+                text = captionText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (voiceError != null) Color(0xFFFCA5A5) else Color.White.copy(alpha = 0.78f),
+                textAlign = TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 380.dp)
+                    .padding(horizontal = 12.dp)
+                    .testTag("live_voice_transcript")
+            )
+
+            Spacer(Modifier.weight(1f))
+
+            // Disclaimer line above bottom round buttons
+            Text(
+                text = "Ultron uses AI voice. AI can make mistakes, so double-check responses.",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.50f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .testTag("live_voice_disclaimer")
+            )
+
+            // Bottom round action controls: Camera toggle, Mic, White X close button
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 360.dp)
+                    .padding(bottom = 14.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Camera-off toggle
+                Surface(
+                    shape = CircleShape,
+                    color = if (cameraEnabled) Color(0xFF1D4ED8).copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                ) {
+                    IconButton(
+                        onClick = { cameraEnabled = !cameraEnabled },
+                        modifier = Modifier
+                            .size(56.dp)
+                            .testTag("live_voice_camera_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (cameraEnabled) Icons.Default.Videocam else Icons.Default.VideocamOff,
+                            contentDescription = if (cameraEnabled) "Turn camera off" else "Camera off",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                // Primary Microphone button
+                Surface(
+                    shape = CircleShape,
+                    color = when {
+                        isListening -> Color(0xFF10B981).copy(alpha = 0.30f)
+                        isSpeaking -> LiveGlowBlue.copy(alpha = 0.35f)
+                        else -> Color.White.copy(alpha = 0.16f)
+                    },
+                    border = BorderStroke(
+                        width = 1.5.dp,
                         color = when {
-                            !telemetry.hasMicPermission || isWakePrivacyMuted -> JarvisCoral
-                            else -> JarvisEmerald
+                            isListening -> Color(0xFF6EE7B7)
+                            isSpeaking -> Color(0xFF93C5FD)
+                            else -> Color.White.copy(alpha = 0.35f)
                         }
                     )
-                }
-                StatusPill(label = stateLabel, color = accent)
-            }
-
-            Spacer(Modifier.height(if (landscapeSplit) 8.dp else 14.dp))
-
-            if (landscapeSplit) {
-                Row(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.Top
                 ) {
-                    // Left cockpit: Avatar orb + waveform + transport controls
-                    Column(
+                    IconButton(
+                        onClick = onTapVoiceCore,
                         modifier = Modifier
-                            .weight(0.92f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                            .size(64.dp)
+                            .testTag("voice_primary_mic_btn")
                     ) {
-                        VoiceOrbStage(
-                            avatarStyle = settings.avatarStyle,
-                            coreState = coreState,
-                            audioLevel = if (isSpeaking) 0.65f else rms,
-                            visualEffects = settings.visualEffects,
-                            orbSize = 136.dp,
-                            onClick = onTapVoiceCore
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        LiveWaveformCanvas(
-                            audioLevel = if (isSpeaking) 0.65f else rms,
-                            isActive = isListening || isSpeaking || isThinking,
-                            accentColor = accent,
-                            modifier = Modifier.fillMaxWidth(0.9f).height(26.dp)
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        VoiceTransportControls(
-                            isSpeaking = isSpeaking,
-                            isListening = isListening,
-                            onStopSpeaking = { viewModel.stopSpeaking() },
-                            onToggleMic = onTapVoiceCore,
-                            onRepeat = { viewModel.repeatLastSpoken() },
-                            primarySize = 62.dp
+                        Icon(
+                            imageVector = if (isListening) Icons.Default.MicOff else Icons.Default.Mic,
+                            contentDescription = if (isListening) "Stop listening" else "Start listening",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
                         )
                     }
-
-                    // Right cockpit: Transcript + wake mute/cancel + Voice Calibration
-                    Column(
-                        modifier = Modifier
-                            .weight(1.22f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        VoiceTranscriptCard(
-                            recognitionStatus = recognitionStatus,
-                            voiceError = voiceError,
-                            isListening = isListening,
-                            partial = partial,
-                            latestModelReply = latestModelReply
-                        )
-                        VoiceSecondaryControlsRow(
-                            wakeEnabled = settings.wakeWordEnabled,
-                            isWakeServiceRunning = isWakeServiceRunning,
-                            isWakePrivacyMuted = isWakePrivacyMuted,
-                            isThinking = isThinking,
-                            isSpeaking = isSpeaking,
-                            onToggleWakeMute = { viewModel.toggleWakePrivacyMute() },
-                            onCancelTask = { viewModel.cancelOngoingTask(spokenFeedback = false) }
-                        )
-                        SectionHeaderText("Voice Calibration")
-                        VoiceCalibrationCard(viewModel = viewModel, settings = settings)
-                    }
                 }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    VoiceOrbStage(
-                        avatarStyle = settings.avatarStyle,
-                        coreState = coreState,
-                        audioLevel = if (isSpeaking) 0.65f else rms,
-                        visualEffects = settings.visualEffects,
-                        orbSize = 220.dp,
-                        onClick = onTapVoiceCore
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LiveWaveformCanvas(
-                        audioLevel = if (isSpeaking) 0.65f else rms,
-                        isActive = isListening || isSpeaking || isThinking,
-                        accentColor = accent,
-                        modifier = Modifier.fillMaxWidth().height(42.dp)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    VoiceTranscriptCard(
-                        recognitionStatus = recognitionStatus,
-                        voiceError = voiceError,
-                        isListening = isListening,
-                        partial = partial,
-                        latestModelReply = latestModelReply
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    VoiceTransportControls(
-                        isSpeaking = isSpeaking,
-                        isListening = isListening,
-                        onStopSpeaking = { viewModel.stopSpeaking() },
-                        onToggleMic = onTapVoiceCore,
-                        onRepeat = { viewModel.repeatLastSpoken() },
-                        primarySize = 76.dp
-                    )
-                    VoiceSecondaryControlsRow(
-                        wakeEnabled = settings.wakeWordEnabled,
-                        isWakeServiceRunning = isWakeServiceRunning,
-                        isWakePrivacyMuted = isWakePrivacyMuted,
-                        isThinking = isThinking,
-                        isSpeaking = isSpeaking,
-                        onToggleWakeMute = { viewModel.toggleWakePrivacyMute() },
-                        onCancelTask = { viewModel.cancelOngoingTask(spokenFeedback = false) }
-                    )
-                    Spacer(Modifier.height(20.dp))
-                    SectionHeaderText("Voice Calibration")
-                    Spacer(Modifier.height(10.dp))
-                    VoiceCalibrationCard(viewModel = viewModel, settings = settings)
-                    Spacer(Modifier.height(20.dp))
-                }
-            }
-        }
-    }
-}
 
-@Composable
-private fun VoiceOrbStage(
-    avatarStyle: String,
-    coreState: VoiceCoreState,
-    audioLevel: Float,
-    visualEffects: String,
-    orbSize: Dp,
-    onClick: () -> Unit
-) {
-    val voiceOrbMod = Modifier
-        .size(orbSize)
-        .clickable(onClick = onClick)
-        .testTag("voice_orb_button")
-
-    if (avatarStyle == "CORE") {
-        ArcCoreCanvas(
-            state = coreState,
-            audioLevel = audioLevel,
-            visualEffects = visualEffects,
-            modifier = voiceOrbMod
-        )
-    } else {
-        UltronAvatarCanvas(
-            state = coreState,
-            audioLevel = audioLevel,
-            feminineProfile = avatarStyle == "AVATAR_FEMALE",
-            accentPrimary = MaterialTheme.colorScheme.primary,
-            visualEffects = visualEffects,
-            modifier = voiceOrbMod
-        )
-    }
-}
-
-@Composable
-private fun VoiceTranscriptCard(
-    recognitionStatus: String,
-    voiceError: String?,
-    isListening: Boolean,
-    partial: String,
-    latestModelReply: String
-) {
-    HudGlassCard(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "LIVE TRANSCRIPT • ${recognitionStatus.uppercase()}",
-            style = MaterialTheme.typography.labelSmall,
-            color = JarvisCyan
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = when {
-                voiceError != null -> voiceError
-                isListening && partial.isNotBlank() -> partial
-                isListening -> "Speak naturally in English, Bengali, or Hindi..."
-                latestModelReply.isNotBlank() -> latestModelReply
-                else -> "Tap the core orb or microphone to begin a hands-free conversation."
-            },
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (voiceError != null) JarvisCoral else JarvisTextPrimary,
-            textAlign = TextAlign.Start
-        )
-    }
-}
-
-@Composable
-private fun VoiceTransportControls(
-    isSpeaking: Boolean,
-    isListening: Boolean,
-    onStopSpeaking: () -> Unit,
-    onToggleMic: () -> Unit,
-    onRepeat: () -> Unit,
-    primarySize: Dp
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Surface(
-            modifier = Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onStopSpeaking)
-                .testTag("voice_stop_btn"),
-            shape = CircleShape,
-            color = JarvisGlass,
-            border = BorderStroke(1.dp, if (isSpeaking) JarvisCoral else JarvisBorderSubtle)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    Icons.Default.StopCircle,
-                    contentDescription = "Stop speaking",
-                    tint = if (isSpeaking) JarvisCoral else JarvisTextSecondary,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        }
-
-        Surface(
-            modifier = Modifier
-                .size(primarySize)
-                .clip(CircleShape)
-                .clickable(onClick = onToggleMic)
-                .testTag("voice_primary_mic_btn"),
-            shape = CircleShape,
-            color = if (isListening) JarvisEmerald.copy(alpha = 0.25f) else JarvisCyan.copy(alpha = 0.2f),
-            border = BorderStroke(2.dp, if (isListening) JarvisEmerald else JarvisCyan)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    if (isListening) Icons.Default.MicOff else Icons.Default.Mic,
-                    contentDescription = if (isListening) "Stop listening" else "Start listening",
-                    tint = if (isListening) JarvisEmerald else JarvisArcWhite,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-        }
-
-        Surface(
-            modifier = Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onRepeat)
-                .testTag("voice_repeat_btn"),
-            shape = CircleShape,
-            color = JarvisGlass,
-            border = BorderStroke(1.dp, JarvisBorderSubtle)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    Icons.Default.Replay,
-                    contentDescription = "Repeat last response",
-                    tint = JarvisIce,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun VoiceSecondaryControlsRow(
-    wakeEnabled: Boolean,
-    isWakeServiceRunning: Boolean,
-    isWakePrivacyMuted: Boolean,
-    isThinking: Boolean,
-    isSpeaking: Boolean,
-    onToggleWakeMute: () -> Unit,
-    onCancelTask: () -> Unit
-) {
-    if (wakeEnabled || isWakeServiceRunning || isThinking || isSpeaking) {
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (wakeEnabled || isWakeServiceRunning) {
+                // White X close button on right
                 Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clickable(onClick = onToggleWakeMute)
-                        .testTag("voice_wake_mute_btn"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isWakePrivacyMuted) JarvisEmerald.copy(alpha = 0.16f) else JarvisCoral.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, if (isWakePrivacyMuted) JarvisEmerald else JarvisCoral)
+                    shape = CircleShape,
+                    color = Color.White
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (isWakePrivacyMuted) "RESUME WAKE MIC" else "MUTE WAKE MIC",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isWakePrivacyMuted) JarvisEmerald else JarvisCoral
-                        )
-                    }
-                }
-            }
-            if (isThinking || isSpeaking) {
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clickable(onClick = onCancelTask)
-                        .testTag("voice_cancel_task_btn"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = JarvisCoral.copy(alpha = 0.18f),
-                    border = BorderStroke(1.dp, JarvisCoral)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("CANCEL TASK", style = MaterialTheme.typography.labelMedium, color = JarvisCoral)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun VoiceCalibrationCard(
-    viewModel: JarvisViewModel,
-    settings: com.example.data.local.JarvisSettings
-) {
-    HudGlassCard(modifier = Modifier.fillMaxWidth()) {
-        Text("LANGUAGE PROFILE", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val langs = listOf("auto" to "AUTO", "en-GB" to "EN-GB", "bn-IN" to "বাংলা", "hi-IN" to "हिन्दी")
-            langs.forEach { (code, label) ->
-                val active = if (code == "auto") settings.aiLanguage == "auto" else settings.voiceLanguage == code
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clickable {
-                            viewModel.updateSettings { s ->
-                                if (code == "auto") s.copy(aiLanguage = "auto")
-                                else s.copy(
-                                    voiceLanguage = code,
-                                    aiLanguage = code.substringBefore("-")
-                                )
-                            }
+                    IconButton(
+                        onClick = {
+                            viewModel.stopSpeaking()
+                            viewModel.stopVoiceInput()
+                            onClose()
                         },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (active) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
-                    border = BorderStroke(1.dp, if (active) JarvisBorderBright else JarvisBorderSubtle)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(label, style = MaterialTheme.typography.labelMedium, color = if (active) JarvisArcWhite else JarvisTextSecondary)
+                        modifier = Modifier
+                            .size(56.dp)
+                            .testTag("live_voice_close_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close live voice",
+                            tint = Color(0xFF0A0D14),
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
                 }
             }
-        }
 
-        Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Continuous Hands-Free Mode", style = MaterialTheme.typography.titleMedium, color = JarvisTextPrimary)
-                Text("Automatically resume listening after Ultron finishes speaking.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextMuted)
-            }
-            Switch(
-                checked = settings.continuousListening,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(continuousListening = v) } },
-                colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisCyan)
-            )
-        }
+            // Bottom "Ask anything..." input bar with +, mic icon, and stop button
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = LiveBarSurface.copy(alpha = 0.92f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp)
+                    .height(54.dp)
+                    .testTag("live_voice_input_bar")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onOpenChooseVoice,
+                        modifier = Modifier.testTag("live_voice_plus_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Voice options",
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
 
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Voice Interruption (Barge-In)", style = MaterialTheme.typography.titleMedium, color = JarvisTextPrimary)
-                Text("Automatically stop Ultron TTS when you start speaking.", style = MaterialTheme.typography.bodyMedium, color = JarvisTextMuted)
-            }
-            Switch(
-                checked = settings.bargeInEnabled,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(bargeInEnabled = v) } },
-                colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisEmerald)
-            )
-        }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (promptDraft.isEmpty()) {
+                            Text(
+                                text = "Ask anything...",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = Color.White.copy(alpha = 0.45f)
+                            )
+                        }
+                        BasicTextField(
+                            value = promptDraft,
+                            onValueChange = { promptDraft = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = Color.White,
+                                fontSize = 15.sp
+                            ),
+                            cursorBrush = SolidColor(Color(0xFF93C5FD)),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { submitDraft() }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("live_voice_text_input")
+                        )
+                    }
 
-        Spacer(Modifier.height(10.dp))
-        Text("VOICE PITCH  •  ${"%.2f".format(settings.speechPitch)}", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-        Slider(
-            value = settings.speechPitch,
-            onValueChange = { v -> viewModel.updateSettings { it.copy(speechPitch = v) } },
-            valueRange = 0.72f..1.25f,
-            colors = SliderDefaults.colors(thumbColor = JarvisCyan, activeTrackColor = JarvisCyan)
-        )
+                    IconButton(
+                        onClick = onTapVoiceCore,
+                        modifier = Modifier.testTag("live_voice_bar_mic_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = "Speak",
+                            tint = if (isListening) Color(0xFF6EE7B7) else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
 
-        Text("SPEAKING SPEED  •  ${"%.2f".format(settings.speechSpeed)}x", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-        Slider(
-            value = settings.speechSpeed,
-            onValueChange = { v -> viewModel.updateSettings { it.copy(speechSpeed = v) } },
-            valueRange = 0.70f..1.65f,
-            colors = SliderDefaults.colors(thumbColor = JarvisCyan, activeTrackColor = JarvisCyan)
-        )
-
-        Text("VOICE VOLUME  •  ${(settings.voiceVolume * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
-        Slider(
-            value = settings.voiceVolume,
-            onValueChange = { v -> viewModel.updateSettings { it.copy(voiceVolume = v) } },
-            valueRange = 0.1f..1.0f,
-            colors = SliderDefaults.colors(thumbColor = JarvisIce, activeTrackColor = JarvisIce)
-        )
-
-        Spacer(Modifier.height(6.dp))
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .clickable { viewModel.testVoiceSample() }
-                .testTag("test_voice_btn"),
-            shape = RoundedCornerShape(10.dp),
-            color = JarvisCyan.copy(alpha = 0.16f),
-            border = BorderStroke(1.dp, JarvisBorderBright)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text("CALIBRATE VOICE OUTPUT", style = MaterialTheme.typography.labelLarge, color = JarvisArcWhite)
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isSpeaking || isListening || isThinking) Color(0xFFEF4444).copy(alpha = 0.28f)
+                        else Color.White.copy(alpha = 0.12f),
+                        modifier = Modifier.padding(end = 2.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (promptDraft.isNotBlank() && !isSpeaking && !isListening) {
+                                    submitDraft()
+                                } else {
+                                    viewModel.stopSpeaking()
+                                    viewModel.stopVoiceInput()
+                                }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("voice_stop_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Stop,
+                                contentDescription = "Stop",
+                                tint = if (isSpeaking || isListening || isThinking) Color(0xFFFCA5A5) else Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

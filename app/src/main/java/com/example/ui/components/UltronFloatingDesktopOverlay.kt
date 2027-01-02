@@ -103,19 +103,18 @@ fun UltronFloatingDesktopOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
         if (openVisible.isNotEmpty()) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = if (minimized.isNotEmpty() || audioState.currentTrack != null) 54.dp else 4.dp)
+                    .padding(bottom = if (minimized.isNotEmpty() || audioState.currentTrack != null) 54.dp else 0.dp)
             ) {
                 val density = LocalDensity.current
                 val areaWidthPx = with(density) { maxWidth.toPx() }
                 val areaHeightPx = with(density) { maxHeight.toPx() }
-                val areaWidthDp = maxWidth.value.toInt().coerceAtLeast(260)
-                val areaHeightDp = maxHeight.value.toInt().coerceAtLeast(190)
+                val areaWidthDp = maxWidth.value.toInt().coerceAtLeast(320)
+                val areaHeightDp = maxHeight.value.toInt().coerceAtLeast(240)
 
                 openVisible.forEach { win ->
                     val accent = accentForWindowType(win.type)

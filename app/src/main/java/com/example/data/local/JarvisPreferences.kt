@@ -116,7 +116,11 @@ data class JarvisSettings(
     val notifBriefsEnabled: Boolean = true,
     val notifRemindersEnabled: Boolean = true,
     val notifSystemEnabled: Boolean = true,
-    val notifNewsEnabled: Boolean = true
+    val notifNewsEnabled: Boolean = true,
+    // Upgrade Brief: Portrait default orientation & Gemini TTS voice
+    val orientationMode: String = "PORTRAIT",  // "PORTRAIT" | "AUTO" | "LANDSCAPE"
+    val geminiVoiceName: String = "Zephyr",    // Flare, Puck, Charon, Kore, Fenrir, Aoede, Leda, Orus, Zephyr
+    val useGeminiTts: Boolean = true
 )
 
 class JarvisPreferences(private val context: Context) {
@@ -219,6 +223,9 @@ class JarvisPreferences(private val context: Context) {
         val NOTIF_REMINDERS_ENABLED = booleanPreferencesKey("notif_reminders_enabled")
         val NOTIF_SYSTEM_ENABLED = booleanPreferencesKey("notif_system_enabled")
         val NOTIF_NEWS_ENABLED = booleanPreferencesKey("notif_news_enabled")
+        val ORIENTATION_MODE = stringPreferencesKey("orientation_mode")
+        val GEMINI_VOICE_NAME = stringPreferencesKey("gemini_voice_name")
+        val USE_GEMINI_TTS = booleanPreferencesKey("use_gemini_tts")
     }
 
     private fun decode(p: Preferences): JarvisSettings = JarvisSettings(
@@ -319,7 +326,10 @@ class JarvisPreferences(private val context: Context) {
         notifBriefsEnabled = p[Keys.NOTIF_BRIEFS_ENABLED] ?: true,
         notifRemindersEnabled = p[Keys.NOTIF_REMINDERS_ENABLED] ?: true,
         notifSystemEnabled = p[Keys.NOTIF_SYSTEM_ENABLED] ?: true,
-        notifNewsEnabled = p[Keys.NOTIF_NEWS_ENABLED] ?: true
+        notifNewsEnabled = p[Keys.NOTIF_NEWS_ENABLED] ?: true,
+        orientationMode = p[Keys.ORIENTATION_MODE] ?: "PORTRAIT",
+        geminiVoiceName = p[Keys.GEMINI_VOICE_NAME] ?: "Zephyr",
+        useGeminiTts = p[Keys.USE_GEMINI_TTS] ?: true
     )
 
     val settingsFlow: Flow<JarvisSettings> = context.jarvisDataStore.data.map(::decode)
@@ -427,6 +437,9 @@ class JarvisPreferences(private val context: Context) {
             p[Keys.NOTIF_REMINDERS_ENABLED] = next.notifRemindersEnabled
             p[Keys.NOTIF_SYSTEM_ENABLED] = next.notifSystemEnabled
             p[Keys.NOTIF_NEWS_ENABLED] = next.notifNewsEnabled
+            p[Keys.ORIENTATION_MODE] = next.orientationMode
+            p[Keys.GEMINI_VOICE_NAME] = next.geminiVoiceName
+            p[Keys.USE_GEMINI_TTS] = next.useGeminiTts
         }
     }
 

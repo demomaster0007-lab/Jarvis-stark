@@ -281,11 +281,11 @@ class UltronPlatformRobolectricTest {
     }
 
     @Test
-    fun `manifest locks MainActivity permanently to sensorLandscape with orientation configChanges`() {
+    fun `manifest defaults MainActivity to portrait with orientation configChanges`() {
         val pm = context.packageManager
         val component = android.content.ComponentName(context, MainActivity::class.java)
         val info = pm.getActivityInfo(component, 0)
-        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, info.screenOrientation)
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, info.screenOrientation)
         val requiredFlags = android.content.pm.ActivityInfo.CONFIG_ORIENTATION or
             android.content.pm.ActivityInfo.CONFIG_SCREEN_SIZE or
             android.content.pm.ActivityInfo.CONFIG_SCREEN_LAYOUT or

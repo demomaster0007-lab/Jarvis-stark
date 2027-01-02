@@ -35,7 +35,7 @@ enum class UltronFloatingWindowType(
     MEDIA_PLAYER("ULTRON Music & Library", 370, 295),
     VIDEO_PLAYER("ULTRON Video Theater", 410, 285),
     UNIVERSAL_SEARCH("Universal AI Search", 420, 305),
-    WEB_BROWSER("ULTRON Browser", 440, 310),
+    WEB_BROWSER("ULTRON Browser", 640, 430, minWidthDp = 320, minHeightDp = 260),
     CALCULATOR("Sci Calculator", 300, 275, minWidthDp = 220, minHeightDp = 210),
     TEXT_EDITOR("Text & Code Editor", 390, 280),
     CLIPBOARD_MANAGER("Clipboard Manager", 330, 250),

@@ -867,10 +867,10 @@ fun WebBrowserWindowBody(viewModel: JarvisViewModel) {
 
     val isBookmarked = bookmarks.any { it.url == activeTab.url }
 
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        // Multi-Tab Strip
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // Compact Multi-Tab Strip
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().height(36.dp).horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -880,27 +880,30 @@ fun WebBrowserWindowBody(viewModel: JarvisViewModel) {
                     shape = RoundedCornerShape(8.dp),
                     color = if (selected) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
                     border = BorderStroke(1.dp, if (selected) JarvisBorderBright else JarvisBorderSubtle),
-                    modifier = Modifier.height(48.dp).clickable { viewModel.selectBrowserTab(tab.id) }
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clickable { viewModel.selectBrowserTab(tab.id) }
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, end = 2.dp)) {
                         Text(
-                            tab.title.take(16),
+                            tab.title.take(18),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (selected) JarvisArcWhite else JarvisTextSecondary,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         IconButton(onClick = { viewModel.closeBrowserTab(tab.id) }) {
-                            Icon(Icons.Default.Close, contentDescription = "Close tab", tint = JarvisTextMuted, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.Close, contentDescription = "Close tab", tint = JarvisTextMuted, modifier = Modifier.size(13.dp))
                         }
                     }
                 }
             }
             IconButton(onClick = { viewModel.addBrowserTab() }, modifier = Modifier.testTag("browser_new_tab_btn")) {
-                Icon(Icons.Default.Add, contentDescription = "New browser tab", tint = JarvisEmerald)
+                Icon(Icons.Default.Add, contentDescription = "New browser tab", tint = JarvisEmerald, modifier = Modifier.size(18.dp))
             }
         }
 
-        // Toolbar + Omni Address Bar
+        // Compact Toolbar + Omni Address Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -910,26 +913,27 @@ fun WebBrowserWindowBody(viewModel: JarvisViewModel) {
                 onClick = { viewModel.sendBrowserCommand(BrowserWebCommand.GoBack(activeTab.id)) },
                 enabled = activeTab.canGoBack
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = if (activeTab.canGoBack) JarvisArcWhite else JarvisTextMuted, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = if (activeTab.canGoBack) JarvisArcWhite else JarvisTextMuted, modifier = Modifier.size(16.dp))
             }
             IconButton(
                 onClick = { viewModel.sendBrowserCommand(BrowserWebCommand.GoForward(activeTab.id)) },
                 enabled = activeTab.canGoForward
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward", tint = if (activeTab.canGoForward) JarvisArcWhite else JarvisTextMuted, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward", tint = if (activeTab.canGoForward) JarvisArcWhite else JarvisTextMuted, modifier = Modifier.size(16.dp))
             }
             IconButton(onClick = {
                 if (activeTab.isLoading) viewModel.sendBrowserCommand(BrowserWebCommand.StopLoading(activeTab.id))
                 else viewModel.sendBrowserCommand(BrowserWebCommand.Reload(activeTab.id))
             }) {
-                Icon(if (activeTab.isLoading) Icons.Default.Close else Icons.Default.Refresh, contentDescription = "Reload or stop", tint = JarvisCyan, modifier = Modifier.size(18.dp))
+                Icon(if (activeTab.isLoading) Icons.Default.Close else Icons.Default.Refresh, contentDescription = "Reload or stop", tint = JarvisCyan, modifier = Modifier.size(16.dp))
             }
 
             OutlinedTextField(
                 value = addressInput,
                 onValueChange = { addressInput = it },
                 singleLine = true,
-                placeholder = { Text("Search or URL...", color = JarvisTextMuted) },
+                textStyle = MaterialTheme.typography.bodySmall,
+                placeholder = { Text("Search or URL...", style = MaterialTheme.typography.bodySmall, color = JarvisTextMuted) },
                 modifier = Modifier.weight(1f).testTag("browser_url_input"),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
@@ -942,11 +946,11 @@ fun WebBrowserWindowBody(viewModel: JarvisViewModel) {
                     if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                     contentDescription = "Bookmark page",
                     tint = if (isBookmarked) JarvisAmber else JarvisIce,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
             IconButton(onClick = { showVaultDrawer = !showVaultDrawer }) {
-                Icon(Icons.Default.History, contentDescription = "Bookmarks and history", tint = if (showVaultDrawer) JarvisCyan else JarvisIce, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.History, contentDescription = "Bookmarks and history", tint = if (showVaultDrawer) JarvisCyan else JarvisIce, modifier = Modifier.size(16.dp))
             }
         }
 
