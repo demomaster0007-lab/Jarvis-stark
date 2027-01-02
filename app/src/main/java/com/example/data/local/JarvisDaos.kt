@@ -508,3 +508,42 @@ interface UsageEventDao {
     @Query("DELETE FROM usage_events WHERE timestamp < :olderThanMillis")
     suspend fun pruneOlderThan(olderThanMillis: Long)
 }
+
+@Dao
+interface SocialPostDao {
+    @Query("SELECT * FROM social_posts ORDER BY createdAt DESC, id DESC")
+    fun observeAll(): Flow<List<SocialPostEntity>>
+
+    @Query("SELECT * FROM social_posts ORDER BY createdAt DESC, id DESC")
+    suspend fun getAllSnapshot(): List<SocialPostEntity>
+
+    @Query("SELECT * FROM social_posts WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): SocialPostEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(post: SocialPostEntity): Long
+
+    @Update
+    suspend fun update(post: SocialPostEntity)
+
+    @Delete
+    suspend fun delete(post: SocialPostEntity)
+}
+
+@Dao
+interface GroceryItemDao {
+    @Query("SELECT * FROM grocery_items ORDER BY isChecked ASC, createdAt DESC")
+    fun observeAll(): Flow<List<GroceryItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: GroceryItemEntity): Long
+
+    @Update
+    suspend fun update(item: GroceryItemEntity)
+
+    @Delete
+    suspend fun delete(item: GroceryItemEntity)
+
+    @Query("DELETE FROM grocery_items WHERE isChecked = 1")
+    suspend fun clearChecked()
+}

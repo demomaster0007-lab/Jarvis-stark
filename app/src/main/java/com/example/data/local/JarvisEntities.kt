@@ -323,3 +323,35 @@ data class UsageEventEntity(
     val dayOfWeek: Int = 1,
     val timestamp: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "social_posts")
+data class SocialPostEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val platform: String = "FACEBOOK", // FACEBOOK | INSTAGRAM | YOUTUBE | X
+    val topic: String = "",
+    val hook: String = "",
+    val caption: String = "",
+    val cta: String = "",
+    val hashtags: String = "", // comma or space separated
+    val imageIdea: String = "",
+    val bestTime: String = "",
+    val viralScore: Int = 75,
+    val viralReason: String = "",
+    val postUrl: String = "",
+    val reach: Int = 0,
+    val likes: Int = 0,
+    val comments: Int = 0,
+    val shares: Int = 0,
+    val status: String = "DRAFT", // DRAFT | POSTED
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "grocery_items")
+data class GroceryItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val quantity: String = "1",
+    val category: String = "General",
+    val isChecked: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)

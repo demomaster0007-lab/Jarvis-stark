@@ -65,12 +65,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.engine.VoiceCoreState
 import com.example.ui.components.LiveVoiceBlobReactorCanvas
 import com.example.ui.components.formatLiveVoiceGreeting
+import com.example.ui.theme.LocalUltronThemeTokens
 import com.example.viewmodel.JarvisViewModel
-
-private val LiveVoiceBg = Color(0xFF04060B)
-private val LiveGlowBlue = Color(0xFF286BFF)
-private val LiveGlowViolet = Color(0xFF8144FF)
-private val LiveBarSurface = Color(0xFF141824)
 
 @Composable
 fun VoiceInteractionScreen(
@@ -127,33 +123,34 @@ fun VoiceInteractionScreen(
         }
     }
 
+    val tokens = LocalUltronThemeTokens.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(LiveVoiceBg)
+            .background(tokens.background)
             .testTag("live_voice_screen")
     ) {
-        // Soft blue -> violet bottom edge radial glow
+        // Subtle restrained bottom edge radial tint (low alpha 0.15-0.24)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             val boost = when {
-                isSpeaking -> (0.28f + rms * 0.22f).coerceIn(0.28f, 0.5f)
-                isListening -> (0.26f + rms * 0.22f).coerceIn(0.26f, 0.5f)
-                else -> 0.22f
+                isSpeaking -> (0.18f + rms * 0.10f).coerceIn(0.18f, 0.28f)
+                isListening -> (0.16f + rms * 0.10f).coerceIn(0.16f, 0.26f)
+                else -> 0.12f
             }
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        LiveGlowBlue.copy(alpha = boost),
-                        LiveGlowViolet.copy(alpha = boost * 0.65f),
+                        tokens.primary.copy(alpha = boost),
+                        tokens.glow.copy(alpha = boost * 0.4f),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.5f, h * 0.98f),
-                    radius = maxOf(w, h) * 0.62f
+                    center = Offset(w * 0.5f, h * 0.96f),
+                    radius = maxOf(w, h) * 0.48f
                 ),
-                center = Offset(w * 0.5f, h * 0.98f),
-                radius = maxOf(w, h) * 0.62f
+                center = Offset(w * 0.5f, h * 0.96f),
+                radius = maxOf(w, h) * 0.48f
             )
         }
 
@@ -239,15 +236,13 @@ fun VoiceInteractionScreen(
 
             Spacer(Modifier.height(22.dp))
 
-            // Search Live-style glowing blue->violet pill blobs with visible miniature arc reactors
+            // Film-accurate 296dp holographic Arc Reactor (within 280–320dp spec)
             LiveVoiceBlobReactorCanvas(
                 coreState = coreState,
                 audioLevel = rms,
                 reducedMotion = reducedMotion,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 420.dp)
-                    .height(176.dp)
+                    .size(296.dp)
                     .clickable(onClick = onTapVoiceCore)
                     .testTag("voice_orb_button")
             )
@@ -280,6 +275,40 @@ fun VoiceInteractionScreen(
 
             Spacer(Modifier.weight(1f))
 
+            // Quick voice speed preset chips (0.75x / 1x / 1.25x / 1.5x)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 360.dp)
+                    .padding(bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(0.75f to "0.75x", 1.0f to "1x", 1.25f to "1.25x", 1.5f to "1.5x").forEach { (speedVal, label) ->
+                    val selected = kotlin.math.abs(settings.speechSpeed - speedVal) < 0.05f
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) tokens.primary.copy(alpha = 0.14f) else tokens.surface.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, if (selected) tokens.primary.copy(alpha = 0.8f) else tokens.borderSubtleHairline),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clickable { viewModel.updateSettings { it.copy(speechSpeed = speedVal) } }
+                            .testTag("voice_speed_chip_${label.replace(".", "_")}")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = if (selected) tokens.textPrimary else tokens.textMuted
+                            )
+                        }
+                    }
+                }
+            }
+
             // Disclaimer line above bottom round buttons
             Text(
                 text = "Ultron uses AI voice. AI can make mistakes, so double-check responses.",
@@ -287,7 +316,7 @@ fun VoiceInteractionScreen(
                 color = Color.White.copy(alpha = 0.50f),
                 textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
                     .testTag("live_voice_disclaimer")
             )
 
@@ -325,16 +354,16 @@ fun VoiceInteractionScreen(
                 Surface(
                     shape = CircleShape,
                     color = when {
-                        isListening -> Color(0xFF10B981).copy(alpha = 0.30f)
-                        isSpeaking -> LiveGlowBlue.copy(alpha = 0.35f)
-                        else -> Color.White.copy(alpha = 0.16f)
+                        isListening -> tokens.success.copy(alpha = 0.18f)
+                        isSpeaking -> tokens.primary.copy(alpha = 0.18f)
+                        else -> tokens.surfaceElevated.copy(alpha = 0.9f)
                     },
                     border = BorderStroke(
-                        width = 1.5.dp,
+                        width = 1.dp,
                         color = when {
-                            isListening -> Color(0xFF6EE7B7)
-                            isSpeaking -> Color(0xFF93C5FD)
-                            else -> Color.White.copy(alpha = 0.35f)
+                            isListening -> tokens.success.copy(alpha = 0.8f)
+                            isSpeaking -> tokens.primary.copy(alpha = 0.8f)
+                            else -> tokens.borderSubtleHairline
                         }
                     )
                 ) {
@@ -347,16 +376,17 @@ fun VoiceInteractionScreen(
                         Icon(
                             imageVector = if (isListening) Icons.Default.MicOff else Icons.Default.Mic,
                             contentDescription = if (isListening) "Stop listening" else "Start listening",
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
+                            tint = tokens.textPrimary,
+                            modifier = Modifier.size(26.dp)
                         )
                     }
                 }
 
-                // White X close button on right
+                // Close button on right
                 Surface(
                     shape = CircleShape,
-                    color = Color.White
+                    color = tokens.surfaceElevated,
+                    border = BorderStroke(1.dp, tokens.borderSubtleHairline)
                 ) {
                     IconButton(
                         onClick = {
@@ -371,8 +401,8 @@ fun VoiceInteractionScreen(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close live voice",
-                            tint = Color(0xFF0A0D14),
-                            modifier = Modifier.size(24.dp)
+                            tint = tokens.textPrimary,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -380,9 +410,9 @@ fun VoiceInteractionScreen(
 
             // Bottom "Ask anything..." input bar with +, mic icon, and stop button
             Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = LiveBarSurface.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                shape = RoundedCornerShape(16.dp),
+                color = tokens.surface.copy(alpha = 0.94f),
+                border = BorderStroke(1.dp, tokens.borderSubtleHairline),
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 460.dp)

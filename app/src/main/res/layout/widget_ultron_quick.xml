@@ -3,13 +3,21 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#E6090D16"
+    android:background="@drawable/bg_widget_glass"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="16dp"
+    android:paddingStart="14dp"
     android:paddingEnd="12dp"
     android:paddingTop="10dp"
     android:paddingBottom="10dp">
+
+    <ImageView
+        android:id="@+id/widget_reactor_icon"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginEnd="12dp"
+        android:contentDescription="ULTRON Arc Reactor"
+        android:src="@drawable/ic_ultron_emblem" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -21,17 +29,18 @@
             android:id="@+id/widget_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:letterSpacing="0.08"
             android:text="ULTRON"
-            android:textColor="#FFFFFFFF"
-            android:textSize="15sp"
+            android:textColor="#FFE8F1FF"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Tap to talk hands-free"
-            android:textColor="#B393C5FD"
+            android:text="Ready on voice"
+            android:textColor="#99E8F1FF"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -39,12 +48,13 @@
         android:id="@+id/widget_talk_btn"
         android:layout_width="wrap_content"
         android:layout_height="40dp"
-        android:background="#FF2D6BFF"
+        android:background="@drawable/bg_widget_btn"
         android:gravity="center"
+        android:letterSpacing="0.06"
         android:paddingStart="14dp"
         android:paddingEnd="14dp"
-        android:text="TALK"
-        android:textColor="#FFFFFFFF"
+        android:text="VOICE"
+        android:textColor="#FFEAFBFF"
         android:textSize="12sp"
         android:textStyle="bold" />
 </LinearLayout>

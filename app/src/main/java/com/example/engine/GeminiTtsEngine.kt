@@ -16,9 +16,11 @@ import com.google.firebase.ai.type.Voice
 import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,36 +72,95 @@ class GeminiTtsEngine {
         }
 
         val resolvedVoice = resolveValidVoiceName(voiceName)
-        val prompt = buildStylePrompt(cleanText, languageHint)
+        val sentences = splitIntoSentences(cleanText)
+        if (sentences.isEmpty()) {
+            onFinished()
+            return
+        }
+
+        val clampedSpeed = speed.coerceIn(0.5f, 2.0f)
+        val clampedVolume = volume.coerceIn(0f, 1f)
 
         activeJob = scope.launch {
             var started = false
-            try {
-                val pcmBytes = withTimeout(GEMINI_TTS_TIMEOUT_MS) {
-                    synthesizePcmWithFallbackModels(prompt, resolvedVoice)
+            var nextDeferred: Deferred<ByteArray?>? = async {
+                withTimeout(GEMINI_TTS_TIMEOUT_MS) {
+                    synthesizePcmWithFallbackModels(
+                        buildStylePrompt(sentences[0], languageHint),
+                        resolvedVoice
+                    )
                 }
-                if (!isActive) return@launch
-                if (pcmBytes == null || pcmBytes.isEmpty()) {
-                    onFallbackRequired(IllegalStateException("Empty Gemini TTS audio payload"))
-                    return@launch
+            }
+            try {
+                for (i in sentences.indices) {
+                    if (!isActive) return@launch
+                    val currentDeferred = nextDeferred
+                    nextDeferred = null
+
+                    val pcmBytes = if (i == 0) {
+                        currentDeferred?.await()
+                    } else {
+                        runCatching { currentDeferred?.await() }
+                            .onFailure { t ->
+                                if (t is CancellationException) throw t
+                                Log.w(GEMINI_TTS_TAG, "Sentence ${i + 1} TTS failed, skipping: ${t.message}")
+                            }
+                            .getOrNull()
+                    }
+
+                    if (!isActive) return@launch
+
+                    // Prefetch the next sentence in parallel while this sentence plays immediately
+                    if (i + 1 < sentences.size && isActive) {
+                        val nextSentence = sentences[i + 1]
+                        nextDeferred = async {
+                            runCatching {
+                                withTimeout(GEMINI_TTS_TIMEOUT_MS) {
+                                    synthesizePcmWithFallbackModels(
+                                        buildStylePrompt(nextSentence, languageHint),
+                                        resolvedVoice
+                                    )
+                                }
+                            }.onFailure { t ->
+                                if (t is CancellationException) throw t
+                                Log.w(GEMINI_TTS_TAG, "Prefetch TTS sentence ${i + 2} failed: ${t.message}")
+                            }.getOrNull()
+                        }
+                    }
+
+                    if (pcmBytes == null || pcmBytes.isEmpty()) {
+                        if (!started) {
+                            nextDeferred?.cancel()
+                            nextDeferred = null
+                            onFallbackRequired(IllegalStateException("Empty Gemini TTS audio payload"))
+                            return@launch
+                        }
+                        continue
+                    }
+
+                    if (!started) {
+                        started = true
+                        onStarted()
+                    }
+
+                    playPcm24kMono(
+                        pcmBytes = pcmBytes,
+                        speed = clampedSpeed,
+                        volume = clampedVolume,
+                        onAmplitude = onAmplitude
+                    )
                 }
 
-                started = true
-                onStarted()
-                playPcm24kMono(
-                    pcmBytes = pcmBytes,
-                    speed = speed.coerceIn(0.5f, 2.0f),
-                    volume = volume.coerceIn(0f, 1f),
-                    onAmplitude = onAmplitude
-                )
                 if (isActive) {
                     onAmplitude(0f)
                     onFinished()
                 }
             } catch (ce: CancellationException) {
+                nextDeferred?.cancel()
                 onAmplitude(0f)
                 throw ce
             } catch (t: Throwable) {
+                nextDeferred?.cancel()
                 Log.w(GEMINI_TTS_TAG, "Gemini TTS unavailable, falling back to best system TTS: ${t.message}")
                 onAmplitude(0f)
                 if (!started) {
@@ -107,6 +168,8 @@ class GeminiTtsEngine {
                 } else {
                     onFinished()
                 }
+            } finally {
+                nextDeferred?.cancel()
             }
         }
     }
@@ -168,7 +231,7 @@ class GeminiTtsEngine {
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
@@ -235,7 +298,7 @@ class GeminiTtsEngine {
 
     companion object {
         const val STYLE_PROMPT_PREFIX =
-            "Say this in a calm, warm, clear assistant voice, natural human tone, no robotic effect:"
+            "Say this in a calm, warm, professional human assistant voice, natural and clear, not robotic:"
 
         // Latest supported Gemini TTS model first (per Firebase AI Logic guidelines), with 2.5 preview fallback
         val MODEL_FALLBACK_ORDER = listOf(
@@ -260,6 +323,37 @@ class GeminiTtsEngine {
         fun resolveValidVoiceName(requested: String): String {
             return VOICE_PRESETS.firstOrNull { it.id.equals(requested.trim(), ignoreCase = true) }?.id
                 ?: "Zephyr"
+        }
+
+        fun splitIntoSentences(text: String): List<String> {
+            val normalized = text.replace("\r\n", "\n").trim()
+            if (normalized.isBlank()) return emptyList()
+
+            val sentenceSplitRegex = Regex("(?<=[.!?।])\\s+(?=\\S)")
+            val rawParts = mutableListOf<String>()
+            for (line in normalized.split(Regex("\\n+"))) {
+                val trimmed = line.trim()
+                if (trimmed.isEmpty()) continue
+                rawParts.addAll(
+                    trimmed.split(sentenceSplitRegex)
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                )
+            }
+            if (rawParts.isEmpty()) return emptyList()
+
+            val abbreviations = setOf("mr.", "mrs.", "ms.", "dr.", "prof.", "st.", "vs.", "e.g.", "i.e.", "etc.")
+            val merged = mutableListOf<String>()
+            for (part in rawParts) {
+                val prev = merged.lastOrNull()
+                val prevLastWord = prev?.substringAfterLast(' ')?.lowercase()
+                if (prev != null && prevLastWord in abbreviations) {
+                    merged[merged.lastIndex] = "$prev $part"
+                } else {
+                    merged.add(part)
+                }
+            }
+            return merged
         }
 
         fun buildStylePrompt(text: String, languageHint: String = "auto"): String {

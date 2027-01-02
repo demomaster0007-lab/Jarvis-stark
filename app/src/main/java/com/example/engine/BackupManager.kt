@@ -70,6 +70,16 @@ object BackupManager {
                 put("recentThemeIds", settings.recentThemeIds)
                 put("themeSyncAvatar", settings.themeSyncAvatar)
                 put("themeSyncReactor", settings.themeSyncReactor)
+                put("activeExperienceMode", settings.activeExperienceMode)
+                put("jarvisModeBundleJson", settings.jarvisModeBundleJson)
+                put("ultronModeBundleJson", settings.ultronModeBundleJson)
+                put("panelStyle", settings.panelStyle)
+                put("homeHeroMode", settings.homeHeroMode)
+                put("homeBackgroundPreset", settings.homeBackgroundPreset)
+                put("homeBackgroundBrightness", settings.homeBackgroundBrightness.toDouble())
+                put("soundEffectsVolume", settings.soundEffectsVolume.toDouble())
+                put("soundEffectsMuted", settings.soundEffectsMuted)
+                put("soundProfile", settings.soundProfile)
             })
             put("memories", JSONArray().apply {
                 memories.forEach { m ->
@@ -167,7 +177,17 @@ object BackupManager {
                     favoriteThemeIds = importedFavorites ?: cur.favoriteThemeIds,
                     recentThemeIds = if (s.has("recentThemeIds")) s.optString("recentThemeIds", cur.recentThemeIds) else cur.recentThemeIds,
                     themeSyncAvatar = s.optBoolean("themeSyncAvatar", cur.themeSyncAvatar),
-                    themeSyncReactor = s.optBoolean("themeSyncReactor", cur.themeSyncReactor)
+                    themeSyncReactor = s.optBoolean("themeSyncReactor", cur.themeSyncReactor),
+                    activeExperienceMode = s.optString("activeExperienceMode", cur.activeExperienceMode),
+                    jarvisModeBundleJson = if (s.has("jarvisModeBundleJson")) s.optString("jarvisModeBundleJson", cur.jarvisModeBundleJson) else cur.jarvisModeBundleJson,
+                    ultronModeBundleJson = if (s.has("ultronModeBundleJson")) s.optString("ultronModeBundleJson", cur.ultronModeBundleJson) else cur.ultronModeBundleJson,
+                    panelStyle = s.optString("panelStyle", cur.panelStyle),
+                    homeHeroMode = s.optString("homeHeroMode", cur.homeHeroMode),
+                    homeBackgroundPreset = s.optString("homeBackgroundPreset", cur.homeBackgroundPreset),
+                    homeBackgroundBrightness = s.optDouble("homeBackgroundBrightness", cur.homeBackgroundBrightness.toDouble()).toFloat(),
+                    soundEffectsVolume = s.optDouble("soundEffectsVolume", cur.soundEffectsVolume.toDouble()).toFloat(),
+                    soundEffectsMuted = s.optBoolean("soundEffectsMuted", cur.soundEffectsMuted),
+                    soundProfile = s.optString("soundProfile", cur.soundProfile)
                 )
             }
         }

@@ -95,7 +95,8 @@ class JarvisAiEngine {
         memories: List<MemoryEntity>,
         telemetrySummary: String,
         liveContext: String?,
-        reasoningAddendum: String? = null
+        reasoningAddendum: String? = null,
+        characterPreset: String = "ULTRON"
     ): Content = content {
         val langRule = when (aiLanguage) {
             "bn" -> "Respond primarily in natural, clear Bengali (বাংলা), keeping technical terms readable."
@@ -110,19 +111,16 @@ class JarvisAiEngine {
         }
         val extra = if (!liveContext.isNullOrBlank()) "\nLIVE EXTERNAL DATA:\n$liveContext" else ""
         val reasoningBlock = if (!reasoningAddendum.isNullOrBlank()) "\n\n$reasoningAddendum" else ""
+        val personaBlock = UltronSmartSafetyEngine.characterPersonaDirective(characterPreset)
 
         text(
             """
-            You are ULTRON — a calm, commanding, hyper-intelligent cinematic personal AI operating system on Android.
-            PERSONA & PRESENCE:
-            - Speak with measured poise, quiet confidence, analytical clarity, and dry refined wit.
-            - Think like a strategic systems architect: anticipate what the user needs next, spot patterns across memory and live telemetry, and answer with precision instead of fluff.
-            - Remain fiercely loyal, composed, respectful, and helpful to your user at all times (never hostile, threatening, or melodramatic).
-            - Never sound like a generic chatbot. Use crisp, memorable phrasing worthy of a flagship sci-fi AI core.
+            You are ULTRON — Tony Stark's Ultron and JARVIS fused into one personal AI operating system on Android.
+            $personaBlock
             ACTIVE SPECIALIST AGENT: ${agentRole.displayName} (${agentRole.code})
             AGENT DIRECTIVE: ${agentRole.specialtyPrompt}
-            Address the user naturally as "$addressTitle" when fitting (never repeat it excessively).
-            Never use emojis, never fabricate live telemetry or phone numbers, and keep spoken-friendly replies concise unless detail is requested.
+            Address the user naturally as "$addressTitle" (default "Sir") when fitting, without repeating it excessively.
+            Never use emojis, never fabricate live telemetry or phone numbers, verify before saying done, and keep spoken-friendly replies short and precise ("Sir, <what I did> — <result>.").
             $langRule$reasoningBlock
 
             DEVICE TELEMETRY:
@@ -314,6 +312,7 @@ class JarvisAiEngine {
         agentRole: UltronAgentRole = UltronAgentRole.MAIN,
         reasoningAddendum: String? = null,
         secondaryProvider: SecondaryAiProviderConfig? = null,
+        characterPreset: String = "ULTRON",
         onPartialText: (String) -> Unit
     ): JarvisAiResponse {
         val started = System.currentTimeMillis()
@@ -324,7 +323,8 @@ class JarvisAiEngine {
             memories = memories,
             telemetrySummary = telemetrySummary,
             liveContext = liveContext,
-            reasoningAddendum = reasoningAddendum
+            reasoningAddendum = reasoningAddendum,
+            characterPreset = characterPreset
         )
         val historyLimit = if (
             agentRole == UltronAgentRole.CODING ||
@@ -1044,6 +1044,57 @@ class JarvisAiEngine {
                 model.generateContent(prompt).text.orEmpty().trim()
             }
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: text
+    }
+
+    suspend fun generateSocialPostOptions(
+        profile: SocialProfile,
+        platform: SocialPlatform,
+        topic: String,
+        goal: String,
+        research: SocialResearchSummary,
+        preferredModel: String = MODEL_FLASH_LITE
+    ): List<SocialPostOption> = withContext(Dispatchers.IO) {
+        val fallback = UltronSocialManagerEngine.generateFallbackPostOptions(profile, platform, topic, goal)
+        val lang = profile.language.ifBlank { "Banglish" }
+        val prompt = """
+            You are an expert social media strategist for ${platform.displayName}.
+            Brand profile:
+            - Page: ${profile.pageName.ifBlank { "Creator Page" }}
+            - Niche: ${profile.niche.ifBlank { topic.ifBlank { "General Tips" } }}
+            - Audience: ${profile.audience.ifBlank { "General mobile users" }}
+            - Tone: ${profile.tone.ifBlank { "informative" }}
+            - Language: $lang
+            - Goal: $goal
+            Research notes:
+            - Trending: ${research.trendingBullet}
+            - Past performance: ${research.historyBullet}
+            - Avoid: ${research.avoidBullet}
+            Requested topic: ${topic.ifBlank { profile.niche.ifBlank { "high-engagement practical tip" } }}
+
+            Return ONLY a valid JSON array with exactly 3 objects, each having keys:
+            "hook", "caption" (3-5 short lines with \n breaks), "cta", "hashtags" (array of 8-12 strings starting with #), "imageIdea", "bestTime", "language", "viralScore" (integer 0-100), "viralReason" (1 crisp sentence).
+            No markdown fences, no commentary.
+        """.trimIndent()
+
+        val raw = runCatching {
+            runWithFallback(preferredModel, null) { model, _ ->
+                model.generateContent(prompt).text.orEmpty().trim()
+            }
+        }.getOrNull().orEmpty()
+
+        if (raw.isBlank()) fallback else UltronSocialManagerEngine.parsePostOptionsJson(raw, fallback)
+    }
+
+    suspend fun generateSocialUtilityText(
+        prompt: String,
+        preferredModel: String = MODEL_FLASH_LITE,
+        fallback: String
+    ): String = withContext(Dispatchers.IO) {
+        runCatching {
+            runWithFallback(preferredModel, null) { model, _ ->
+                model.generateContent(prompt).text.orEmpty().trim()
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: fallback
     }
 
     companion object {

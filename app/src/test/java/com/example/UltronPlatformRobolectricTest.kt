@@ -681,8 +681,21 @@ class UltronPlatformRobolectricTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ultron_theme_studio_card").assertIsDisplayed()
-        composeRule.onNodeWithText("ULTRON THEME STUDIO (34 THEMES)").assertIsDisplayed()
+        composeRule.onNodeWithText("ULTRON THEME STUDIO (46 THEMES)").assertIsDisplayed()
         composeRule.onNodeWithText("LIGHT OS").assertIsDisplayed()
+    }
+
+    @Test
+    fun `experience mode bundle json round trips user overrides cleanly`() {
+        val customJarvis = com.example.ui.theme.UltronModeBundle.defaultFor(
+            com.example.ui.theme.UltronExperienceMode.JARVIS
+        ).copy(themeId = "DEEP_SPACE", panelStyle = "MATTE_SLATE")
+        val restored = com.example.ui.theme.UltronModeBundle.deserialize(
+            customJarvis.serialize(),
+            com.example.ui.theme.UltronExperienceMode.JARVIS
+        )
+        assertEquals("DEEP_SPACE", restored.themeId)
+        assertEquals("MATTE_SLATE", restored.panelStyle)
     }
 }
 

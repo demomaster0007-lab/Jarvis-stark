@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -73,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -868,9 +870,9 @@ fun WebBrowserWindowBody(viewModel: JarvisViewModel) {
     val isBookmarked = bookmarks.any { it.url == activeTab.url }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        // Compact Multi-Tab Strip
+        // Compact Multi-Tab Strip (34.dp)
         Row(
-            modifier = Modifier.fillMaxWidth().height(36.dp).horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().height(34.dp).horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -881,7 +883,7 @@ fun WebBrowserWindowBody(viewModel: JarvisViewModel) {
                     color = if (selected) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
                     border = BorderStroke(1.dp, if (selected) JarvisBorderBright else JarvisBorderSubtle),
                     modifier = Modifier
-                        .height(32.dp)
+                        .height(30.dp)
                         .clickable { viewModel.selectBrowserTab(tab.id) }
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, end = 2.dp)) {
@@ -903,9 +905,9 @@ fun WebBrowserWindowBody(viewModel: JarvisViewModel) {
             }
         }
 
-        // Compact Toolbar + Omni Address Bar
+        // Compact Toolbar + Omni Address Bar (46.dp)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(46.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
@@ -928,18 +930,39 @@ fun WebBrowserWindowBody(viewModel: JarvisViewModel) {
                 Icon(if (activeTab.isLoading) Icons.Default.Close else Icons.Default.Refresh, contentDescription = "Reload or stop", tint = JarvisCyan, modifier = Modifier.size(16.dp))
             }
 
-            OutlinedTextField(
-                value = addressInput,
-                onValueChange = { addressInput = it },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodySmall,
-                placeholder = { Text("Search or URL...", style = MaterialTheme.typography.bodySmall, color = JarvisTextMuted) },
-                modifier = Modifier.weight(1f).testTag("browser_url_input"),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = {
-                    if (addressInput.isNotBlank()) viewModel.openInInternalBrowser(addressInput)
-                })
-            )
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = JarvisGlass,
+                border = BorderStroke(1.dp, JarvisBorderSubtle),
+                modifier = Modifier.weight(1f).height(38.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp)
+                ) {
+                    if (addressInput.isEmpty()) {
+                        Text(
+                            "Search or URL...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = JarvisTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = addressInput,
+                        onValueChange = { addressInput = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(color = JarvisArcWhite),
+                        cursorBrush = SolidColor(JarvisCyan),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = {
+                            if (addressInput.isNotBlank()) viewModel.openInInternalBrowser(addressInput)
+                        }),
+                        modifier = Modifier.fillMaxWidth().testTag("browser_url_input")
+                    )
+                }
+            }
 
             IconButton(onClick = { viewModel.toggleBookmarkCurrentPage() }) {
                 Icon(

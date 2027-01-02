@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -120,7 +121,34 @@ data class JarvisSettings(
     // Upgrade Brief: Portrait default orientation & Gemini TTS voice
     val orientationMode: String = "PORTRAIT",  // "PORTRAIT" | "AUTO" | "LANDSCAPE"
     val geminiVoiceName: String = "Zephyr",    // Flare, Puck, Charon, Kore, Fenrir, Aoede, Leda, Orus, Zephyr
-    val useGeminiTts: Boolean = true
+    val useGeminiTts: Boolean = true,
+    // Social Media Manager Mode
+    val socialProfile: String = "",
+    val socialAutoReminder: Boolean = true,
+    val socialLastPlatform: String = "FACEBOOK",
+    // Voice / AI / Quick Tools additions
+    val interruptWordsCsv: String = "stop,chup,bas",
+    val silenceAutoStopSeconds: Int = 5,
+    val whisperModeEnabled: Boolean = false,
+    val voiceProfilePreset: String = "HOME",   // "HOME" | "OFFICE" | "NIGHT"
+    val wakeAltPhrasesCsv: String = "hey ultron,hello ultron,wake up ultron",
+    val replyLanguageLock: String = "AUTO",    // "AUTO" | "EN" | "BN" | "HI"
+    val characterPreset: String = "ULTRON",    // "ULTRON" | "JARVIS" | "COACH" | "TEACHER"
+    val waterReminderEnabled: Boolean = false,
+    // Smart Safety Judgement decision memory (always-allow / suppressed / confirm+cancel counts)
+    val smartSafetyRulesJson: String = "",
+    // Phase 1: One-tap JARVIS / ULTRON experience mode bundles & panel style
+    val activeExperienceMode: String = "JARVIS",
+    val jarvisModeBundleJson: String = "",
+    val ultronModeBundleJson: String = "",
+    val panelStyle: String = "GLASS_TRANSLUCENT",
+    // Phase 2 & 5: Home hero mode, quiet animated background & synthesized UI sound engine
+    val homeHeroMode: String = "REACTOR_AVATAR", // "REACTOR_AVATAR" | "REACTOR_ONLY"
+    val homeBackgroundPreset: String = "DEEP_GRADIENT",
+    val homeBackgroundBrightness: Float = 0.65f,
+    val soundEffectsVolume: Float = 0.45f,
+    val soundEffectsMuted: Boolean = false,
+    val soundProfile: String = "CALM"            // "CALM" | "TACTICAL"
 )
 
 class JarvisPreferences(private val context: Context) {
@@ -226,6 +254,28 @@ class JarvisPreferences(private val context: Context) {
         val ORIENTATION_MODE = stringPreferencesKey("orientation_mode")
         val GEMINI_VOICE_NAME = stringPreferencesKey("gemini_voice_name")
         val USE_GEMINI_TTS = booleanPreferencesKey("use_gemini_tts")
+        val SOCIAL_PROFILE = stringPreferencesKey("social_profile")
+        val SOCIAL_AUTO_REMINDER = booleanPreferencesKey("social_auto_reminder")
+        val SOCIAL_LAST_PLATFORM = stringPreferencesKey("social_last_platform")
+        val INTERRUPT_WORDS_CSV = stringPreferencesKey("interrupt_words_csv")
+        val SILENCE_AUTO_STOP_SEC = intPreferencesKey("silence_auto_stop_sec")
+        val WHISPER_MODE = booleanPreferencesKey("whisper_mode_enabled")
+        val VOICE_PROFILE_PRESET = stringPreferencesKey("voice_profile_preset")
+        val WAKE_ALT_PHRASES_CSV = stringPreferencesKey("wake_alt_phrases_csv")
+        val REPLY_LANGUAGE_LOCK = stringPreferencesKey("reply_language_lock")
+        val CHARACTER_PRESET = stringPreferencesKey("character_preset")
+        val WATER_REMINDER_ENABLED = booleanPreferencesKey("water_reminder_enabled")
+        val SMART_SAFETY_RULES_JSON = stringPreferencesKey("smart_safety_rules_json")
+        val ACTIVE_EXPERIENCE_MODE = stringPreferencesKey("active_experience_mode")
+        val JARVIS_MODE_BUNDLE_JSON = stringPreferencesKey("jarvis_mode_bundle_json")
+        val ULTRON_MODE_BUNDLE_JSON = stringPreferencesKey("ultron_mode_bundle_json")
+        val PANEL_STYLE = stringPreferencesKey("panel_style")
+        val HOME_HERO_MODE = stringPreferencesKey("home_hero_mode")
+        val HOME_BG_PRESET = stringPreferencesKey("home_bg_preset")
+        val HOME_BG_BRIGHTNESS = floatPreferencesKey("home_bg_brightness")
+        val SOUND_EFFECTS_VOLUME = floatPreferencesKey("sound_effects_volume")
+        val SOUND_EFFECTS_MUTED = booleanPreferencesKey("sound_effects_muted")
+        val SOUND_PROFILE = stringPreferencesKey("sound_profile")
     }
 
     private fun decode(p: Preferences): JarvisSettings = JarvisSettings(
@@ -329,7 +379,29 @@ class JarvisPreferences(private val context: Context) {
         notifNewsEnabled = p[Keys.NOTIF_NEWS_ENABLED] ?: true,
         orientationMode = p[Keys.ORIENTATION_MODE] ?: "PORTRAIT",
         geminiVoiceName = p[Keys.GEMINI_VOICE_NAME] ?: "Zephyr",
-        useGeminiTts = p[Keys.USE_GEMINI_TTS] ?: true
+        useGeminiTts = p[Keys.USE_GEMINI_TTS] ?: true,
+        socialProfile = p[Keys.SOCIAL_PROFILE] ?: "",
+        socialAutoReminder = p[Keys.SOCIAL_AUTO_REMINDER] ?: true,
+        socialLastPlatform = p[Keys.SOCIAL_LAST_PLATFORM] ?: "FACEBOOK",
+        interruptWordsCsv = p[Keys.INTERRUPT_WORDS_CSV] ?: "stop,chup,bas",
+        silenceAutoStopSeconds = p[Keys.SILENCE_AUTO_STOP_SEC] ?: 5,
+        whisperModeEnabled = p[Keys.WHISPER_MODE] ?: false,
+        voiceProfilePreset = p[Keys.VOICE_PROFILE_PRESET] ?: "HOME",
+        wakeAltPhrasesCsv = p[Keys.WAKE_ALT_PHRASES_CSV] ?: "hey ultron,hello ultron,wake up ultron",
+        replyLanguageLock = p[Keys.REPLY_LANGUAGE_LOCK] ?: "AUTO",
+        characterPreset = p[Keys.CHARACTER_PRESET] ?: "ULTRON",
+        waterReminderEnabled = p[Keys.WATER_REMINDER_ENABLED] ?: false,
+        smartSafetyRulesJson = p[Keys.SMART_SAFETY_RULES_JSON] ?: "",
+        activeExperienceMode = p[Keys.ACTIVE_EXPERIENCE_MODE] ?: "JARVIS",
+        jarvisModeBundleJson = p[Keys.JARVIS_MODE_BUNDLE_JSON] ?: "",
+        ultronModeBundleJson = p[Keys.ULTRON_MODE_BUNDLE_JSON] ?: "",
+        panelStyle = p[Keys.PANEL_STYLE] ?: "GLASS_TRANSLUCENT",
+        homeHeroMode = p[Keys.HOME_HERO_MODE] ?: "REACTOR_AVATAR",
+        homeBackgroundPreset = p[Keys.HOME_BG_PRESET] ?: "DEEP_GRADIENT",
+        homeBackgroundBrightness = p[Keys.HOME_BG_BRIGHTNESS] ?: 0.65f,
+        soundEffectsVolume = p[Keys.SOUND_EFFECTS_VOLUME] ?: 0.45f,
+        soundEffectsMuted = p[Keys.SOUND_EFFECTS_MUTED] ?: false,
+        soundProfile = p[Keys.SOUND_PROFILE] ?: "CALM"
     )
 
     val settingsFlow: Flow<JarvisSettings> = context.jarvisDataStore.data.map(::decode)
@@ -440,6 +512,28 @@ class JarvisPreferences(private val context: Context) {
             p[Keys.ORIENTATION_MODE] = next.orientationMode
             p[Keys.GEMINI_VOICE_NAME] = next.geminiVoiceName
             p[Keys.USE_GEMINI_TTS] = next.useGeminiTts
+            p[Keys.SOCIAL_PROFILE] = next.socialProfile
+            p[Keys.SOCIAL_AUTO_REMINDER] = next.socialAutoReminder
+            p[Keys.SOCIAL_LAST_PLATFORM] = next.socialLastPlatform
+            p[Keys.INTERRUPT_WORDS_CSV] = next.interruptWordsCsv
+            p[Keys.SILENCE_AUTO_STOP_SEC] = next.silenceAutoStopSeconds.coerceIn(2, 20)
+            p[Keys.WHISPER_MODE] = next.whisperModeEnabled
+            p[Keys.VOICE_PROFILE_PRESET] = next.voiceProfilePreset
+            p[Keys.WAKE_ALT_PHRASES_CSV] = next.wakeAltPhrasesCsv
+            p[Keys.REPLY_LANGUAGE_LOCK] = next.replyLanguageLock
+            p[Keys.CHARACTER_PRESET] = next.characterPreset
+            p[Keys.WATER_REMINDER_ENABLED] = next.waterReminderEnabled
+            p[Keys.SMART_SAFETY_RULES_JSON] = next.smartSafetyRulesJson
+            p[Keys.ACTIVE_EXPERIENCE_MODE] = next.activeExperienceMode
+            p[Keys.JARVIS_MODE_BUNDLE_JSON] = next.jarvisModeBundleJson
+            p[Keys.ULTRON_MODE_BUNDLE_JSON] = next.ultronModeBundleJson
+            p[Keys.PANEL_STYLE] = next.panelStyle
+            p[Keys.HOME_HERO_MODE] = next.homeHeroMode
+            p[Keys.HOME_BG_PRESET] = next.homeBackgroundPreset
+            p[Keys.HOME_BG_BRIGHTNESS] = next.homeBackgroundBrightness.coerceIn(0.15f, 1.0f)
+            p[Keys.SOUND_EFFECTS_VOLUME] = next.soundEffectsVolume.coerceIn(0f, 1f)
+            p[Keys.SOUND_EFFECTS_MUTED] = next.soundEffectsMuted
+            p[Keys.SOUND_PROFILE] = next.soundProfile
         }
     }
 

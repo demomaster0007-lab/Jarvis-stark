@@ -113,6 +113,7 @@ import com.example.ui.components.UltronAvatarCanvas
 import com.example.ui.components.UltronFullLogo
 import com.example.ui.components.UltronHexEmblemCanvas
 import com.example.ui.components.UltronLogoState
+import com.example.ui.components.UltronQuietHomeBackground
 import com.example.ui.theme.JarvisBorderSubtle
 import com.example.ui.theme.JarvisCyan
 import com.example.ui.theme.JarvisEmerald
@@ -270,6 +271,11 @@ fun MainCoreScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        UltronQuietHomeBackground(
+            presetId = settings.homeBackgroundPreset,
+            brightness = settings.homeBackgroundBrightness,
+            modifier = Modifier.fillMaxSize()
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -374,6 +380,7 @@ fun MainCoreScreen(
                                         avatarSize = avatarSize,
                                         reactorConfig = reactorConfig,
                                         reactorPowerState = reactorPowerState,
+                                        showAvatar = settings.homeHeroMode != "REACTOR_ONLY",
                                         onTapAvatar = triggerMic,
                                         onTapReactor = { onNavigate("settings") }
                                     )
@@ -530,6 +537,7 @@ fun MainCoreScreen(
                             avatarSize = 196.dp,
                             reactorConfig = reactorConfig,
                             reactorPowerState = reactorPowerState,
+                            showAvatar = settings.homeHeroMode != "REACTOR_ONLY",
                             onTapAvatar = triggerMic,
                             onTapReactor = { onNavigate("settings") }
                         )
@@ -829,12 +837,12 @@ private fun CentralAvatarViewport(
     avatarSize: Dp,
     reactorConfig: ArcReactorConfig,
     reactorPowerState: ArcReactorPowerState,
+    showAvatar: Boolean = true,
     onTapAvatar: () -> Unit,
     onTapReactor: () -> Unit
 ) {
-    // Always keep the 3D Avatar visibly rendered as the primary hero figure —
-    // even if legacy avatarStyle == "CORE", fall back to AVATAR_ULTRON_3D and show
-    // the customizable Arc Reactor right beside/below as a distinct energy element.
+    // Always keep the 3D Avatar visibly rendered as the primary hero figure unless
+    // the user explicitly selects REACTOR_ONLY mode in Home Display settings.
     val visibleAvatarStyle = if (avatarStyle.equals("CORE", ignoreCase = true) || avatarStyle.isBlank()) {
         "AVATAR_ULTRON_3D"
     } else {
@@ -846,37 +854,49 @@ private fun CentralAvatarViewport(
             .testTag("ai_avatar_stage"),
         contentAlignment = Alignment.Center
     ) {
-        UltronAvatarCanvas(
-            state = coreState,
-            audioLevel = effectiveLevel,
-            feminineProfile = visibleAvatarStyle == "AVATAR_FEMALE",
-            accentPrimary = MaterialTheme.colorScheme.primary,
-            visualEffects = visualEffects,
-            avatarStyle = visibleAvatarStyle,
-            eyeColorId = eyeColorId,
-            customAvatarUri = customAvatarUri,
-            avatarScale = avatarScale,
-            mouthOpenLevel = mouthOpenLevel,
-            visemeShape = visemeShape,
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable(onClick = onTapAvatar)
-                .testTag("ai_core_orb")
-        )
-        // Distinct live Arc Reactor docked at the chest/pedestal rim (never covers face/eyes)
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .size((avatarSize * 0.34f).coerceIn(48.dp, 68.dp))
-                .clickable(onClick = onTapReactor)
-                .testTag("dashboard_arc_reactor_badge"),
-            contentAlignment = Alignment.Center
-        ) {
+        if (showAvatar) {
+            UltronAvatarCanvas(
+                state = coreState,
+                audioLevel = effectiveLevel,
+                feminineProfile = visibleAvatarStyle == "AVATAR_FEMALE",
+                accentPrimary = MaterialTheme.colorScheme.primary,
+                visualEffects = visualEffects,
+                avatarStyle = visibleAvatarStyle,
+                eyeColorId = eyeColorId,
+                customAvatarUri = customAvatarUri,
+                avatarScale = avatarScale,
+                mouthOpenLevel = mouthOpenLevel,
+                visemeShape = visemeShape,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(onClick = onTapAvatar)
+                    .testTag("ai_core_orb")
+            )
+            // Distinct live Arc Reactor docked at the chest/pedestal rim (never covers face/eyes)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .size((avatarSize * 0.34f).coerceIn(48.dp, 68.dp))
+                    .clickable(onClick = onTapReactor)
+                    .testTag("dashboard_arc_reactor_badge"),
+                contentAlignment = Alignment.Center
+            ) {
+                UltronArcReactorCanvas(
+                    config = reactorConfig,
+                    powerState = reactorPowerState,
+                    audioLevel = effectiveLevel,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        } else {
             UltronArcReactorCanvas(
                 config = reactorConfig,
                 powerState = reactorPowerState,
                 audioLevel = effectiveLevel,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(onClick = onTapAvatar)
+                    .testTag("ai_core_orb")
             )
         }
     }

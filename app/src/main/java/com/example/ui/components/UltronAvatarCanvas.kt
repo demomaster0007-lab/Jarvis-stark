@@ -23,9 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,6 +57,49 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private const val DEG_TO_RAD = (Math.PI / 180.0).toFloat()
+
+/**
+ * 7 explicit visual avatar states mapped across voice, wake, and power lifecycle.
+ */
+enum class UltronAvatarState(val label: String) {
+    IDLE("Idle"),
+    WAKE("Wake"),
+    LISTENING("Listening"),
+    THINKING("Thinking"),
+    SPEAKING("Speaking"),
+    ERROR("Error"),
+    SLEEP("Sleep");
+
+    companion object {
+        fun fromVoiceCore(state: VoiceCoreState, isAsleep: Boolean = false): UltronAvatarState = when {
+            isAsleep -> SLEEP
+            state == VoiceCoreState.LISTENING -> LISTENING
+            state == VoiceCoreState.THINKING -> THINKING
+            state == VoiceCoreState.SPEAKING -> SPEAKING
+            state == VoiceCoreState.ERROR -> ERROR
+            else -> IDLE
+        }
+    }
+}
+
+/**
+ * 4 requested original vector avatar styles mapped cleanly to existing saved style IDs.
+ */
+enum class UltronAvatarVectorStyle(val id: String, val label: String) {
+    HOLOGRAPHIC_FACE("AVATAR_HOLO", "Holographic Face"),
+    ULTRON_METAL_MASK("AVATAR_ULTRON_3D", "Ultron Metal Mask"),
+    MINIMAL_FACE("AVATAR_ANDROID", "Minimal Face"),
+    ABSTRACT_CORE("CORE", "Abstract Core");
+
+    companion object {
+        fun fromSavedId(raw: String): UltronAvatarVectorStyle = when (raw.uppercase()) {
+            "AVATAR_HOLO" -> HOLOGRAPHIC_FACE
+            "AVATAR_ULTRON_3D" -> ULTRON_METAL_MASK
+            "CORE" -> ABSTRACT_CORE
+            else -> MINIMAL_FACE
+        }
+    }
+}
 
 /**
  * Original 3D-sculpted humanoid AI bust framed inside multi-layered holographic rings,
@@ -178,7 +219,7 @@ fun UltronAvatarCanvas(
     val targetMouthOpen = if (state == VoiceCoreState.SPEAKING) mouthOpenLevel.coerceIn(0f, 1f) else 0f
     val smoothMouthOpen by animateFloatAsState(
         targetValue = targetMouthOpen,
-        animationSpec = tween(durationMillis = if (targetMouthOpen > 0.05f) 70 else 110),
+        animationSpec = tween(durationMillis = if (targetMouthOpen > 0.05f) 90 else 120, easing = FastOutSlowInEasing),
         label = "mouthOpen"
     )
     val eyeOpen = if (blinkClock > 0.95f && blinkClock < 0.99f) 0.16f else 1f
@@ -220,12 +261,12 @@ fun UltronAvatarCanvas(
     var userPitchTarget by remember { mutableFloatStateOf(0f) }
     val smoothYaw by animateFloatAsState(
         targetValue = userYawTarget,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "avatarCameraYaw"
     )
     val smoothPitch by animateFloatAsState(
         targetValue = userPitchTarget,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "avatarCameraPitch"
     )
 

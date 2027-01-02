@@ -490,70 +490,45 @@ fun UltronStartupLogoReveal(
     }
 
     val p = progress.value
-    val lineAlpha = (p / 0.25f).coerceIn(0f, 1f)
-    val emblemScale = 0.86f + 0.14f * ((p - 0.15f) / 0.45f).coerceIn(0f, 1f)
-    val emblemAlpha = ((p - 0.15f) / 0.35f).coerceIn(0f, 1f)
-    val wordmarkAlpha = ((p - 0.50f) / 0.30f).coerceIn(0f, 1f)
-    val pulseRadiusFactor = if (p > 0.78f) ((p - 0.78f) / 0.22f).coerceIn(0f, 1f) else 0f
-    val emblemSize = if (compactLandscape) 96.dp else 132.dp
+    val emblemScale = 0.96f + 0.04f * p
+    val emblemAlpha = p.coerceIn(0f, 1f)
+    val wordmarkAlpha = ((p - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    val emblemSize = if (compactLandscape) 96.dp else 136.dp
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(JarvisVoid)
+            .background(Color(0xFF05080F))
             .clickable(onClick = onSkip)
             .testTag("ultron_startup_logo_overlay"),
         contentAlignment = Alignment.Center
     ) {
-        // Fine cyan energy lines + completion pulse ring
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val midY = size.height / 2f
-            val span = size.width * 0.42f * lineAlpha
-            drawLine(
-                brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, primaryColor.copy(alpha = 0.55f * lineAlpha), Color.Transparent)
-                ),
-                start = Offset(center.x - span, midY),
-                end = Offset(center.x + span, midY),
-                strokeWidth = 1.4.dp.toPx()
-            )
-            if (pulseRadiusFactor > 0f) {
-                val r = (60.dp.toPx() + pulseRadiusFactor * 140.dp.toPx())
-                drawCircle(
-                    color = primaryColor.copy(alpha = (1f - pulseRadiusFactor) * 0.55f),
-                    radius = r,
-                    center = center,
-                    style = Stroke(width = 2.dp.toPx())
-                )
-            }
-        }
-
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.padding(24.dp)
         ) {
-            UltronBrandEmblem(
-                size = emblemSize,
-                state = if (p > 0.48f) UltronLogoState.EXECUTING else UltronLogoState.IDLE,
-                primaryColor = primaryColor,
-                useStudioRender = true,
-                modifier = Modifier.graphicsLayer {
-                    scaleX = emblemScale
-                    scaleY = emblemScale
-                    alpha = emblemAlpha
-                }
+            androidx.compose.foundation.Image(
+                painter = painterResource(id = R.drawable.ic_ultron_emblem),
+                contentDescription = "ULTRON Arc Reactor",
+                modifier = Modifier
+                    .size(emblemSize)
+                    .graphicsLayer {
+                        scaleX = emblemScale
+                        scaleY = emblemScale
+                        alpha = emblemAlpha
+                    }
             )
             UltronWordmark(
-                fontSize = if (compactLandscape) 24.sp else 32.sp,
-                primaryColor = primaryColor,
+                fontSize = if (compactLandscape) 22.sp else 28.sp,
+                primaryColor = Color(0xFF8FE9FF),
                 modifier = Modifier.graphicsLayer { alpha = wordmarkAlpha }
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "AUTONOMOUS INTELLIGENCE OPERATING SYSTEM • TAP TO SKIP",
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
-                color = JarvisTextMuted,
+                text = "Tap to continue",
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.5.sp),
+                color = Color(0x99E8F1FF),
                 modifier = Modifier.graphicsLayer { alpha = wordmarkAlpha }
             )
         }

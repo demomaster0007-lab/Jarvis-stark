@@ -37,9 +37,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DesktopItemEntity::class,
         DesktopWidgetEntity::class,
         ExpenseEntity::class,
-        UsageEventEntity::class
+        UsageEventEntity::class,
+        SocialPostEntity::class,
+        GroceryItemEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -69,6 +71,8 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun desktopWidgetDao(): DesktopWidgetDao
     abstract fun expenseDao(): ExpenseDao
     abstract fun usageEventDao(): UsageEventDao
+    abstract fun socialPostDao(): SocialPostDao
+    abstract fun groceryItemDao(): GroceryItemDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -385,6 +389,47 @@ abstract class JarvisDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS social_posts (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        platform TEXT NOT NULL,
+                        topic TEXT NOT NULL,
+                        hook TEXT NOT NULL,
+                        caption TEXT NOT NULL,
+                        cta TEXT NOT NULL,
+                        hashtags TEXT NOT NULL,
+                        imageIdea TEXT NOT NULL,
+                        bestTime TEXT NOT NULL,
+                        viralScore INTEGER NOT NULL,
+                        viralReason TEXT NOT NULL,
+                        postUrl TEXT NOT NULL,
+                        reach INTEGER NOT NULL,
+                        likes INTEGER NOT NULL,
+                        comments INTEGER NOT NULL,
+                        shares INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS grocery_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        quantity TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        isChecked INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: JarvisDatabase? = null
 
@@ -402,7 +447,8 @@ abstract class JarvisDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()

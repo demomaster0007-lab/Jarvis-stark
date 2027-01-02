@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
@@ -125,10 +128,19 @@ fun AiChatScreen(
     val routineSuggestion by viewModel.routineSuggestion.collectAsStateWithLifecycle()
     val smartReplyPrompt by viewModel.smartReplyPrompt.collectAsStateWithLifecycle()
     val liveTranslateState by viewModel.liveTranslateState.collectAsStateWithLifecycle()
+    val socialSession by viewModel.socialSession.collectAsStateWithLifecycle()
+    val pendingChatDraft by viewModel.pendingChatDraft.collectAsStateWithLifecycle()
     val tokens = LocalUltronThemeTokens.current
 
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+
+    LaunchedEffect(pendingChatDraft) {
+        val draft = viewModel.consumePromptDraft()
+        if (!draft.isNullOrBlank()) {
+            inputText = "$draft "
+        }
+    }
 
     val micPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -434,6 +446,58 @@ fun AiChatScreen(
                         Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
                             Text("STOP", style = MaterialTheme.typography.labelSmall, color = tokens.error)
                         }
+                    }
+                }
+            }
+        }
+
+        // Social Media Manager active post cards inside Chat
+        AnimatedVisibility(visible = socialSession.active && socialSession.options.isNotEmpty()) {
+            val profile = remember(settings.socialProfile) {
+                com.example.engine.SocialProfile.fromJson(settings.socialProfile)
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .testTag("chat_social_manager_cards"),
+                shape = RoundedCornerShape(14.dp),
+                color = tokens.surface,
+                border = BorderStroke(1.dp, tokens.primary.copy(alpha = 0.6f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(310.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${profile.chipLabel} · ${socialSession.platform.displayName}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = tokens.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { viewModel.dismissSocialSession() }) {
+                            Icon(Icons.Default.Close, contentDescription = "Hide post cards", tint = tokens.textSecondary)
+                        }
+                    }
+                    socialSession.options.forEach { opt ->
+                        com.example.ui.components.SocialPostOptionCard(
+                            option = opt,
+                            onUseThis = { viewModel.useSocialPostOption(socialSession.platform, opt) },
+                            onRegenerate = { viewModel.generateSocialPostPack(socialSession.platform, socialSession.topic, socialSession.goal, postToChat = false) },
+                            onTranslate = { viewModel.translateSocialOption(opt) },
+                            onCopy = { viewModel.copySocialCaption(opt.fullCaptionText) }
+                        )
                     }
                 }
             }
@@ -916,28 +980,22 @@ private fun ChatBubbleCard(
     val isSystem = msg.role == "system"
     var liked by remember(msg.id) { mutableStateOf(false) }
 
-    val bubbleShape = RoundedCornerShape(tokens.bubbleRadius)
+    val bubbleShape = RoundedCornerShape(16.dp)
     val bubbleBg = when {
-        isUser -> tokens.primary
-        isSystem -> MaterialTheme.colorScheme.errorContainer
-        tokens.glassBlurEnabled -> tokens.surface.copy(alpha = 0.80f)
-        else -> tokens.surfaceElevated
+        isUser -> tokens.primary.copy(alpha = 0.14f)
+        isSystem -> tokens.error.copy(alpha = 0.10f)
+        else -> tokens.surface.copy(alpha = if (tokens.glassBlurEnabled) 0.92f else 1f)
     }
     val bubbleBorder = when {
-        isUser -> tokens.primary.copy(alpha = 0.85f)
-        isSystem -> MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
-        else -> tokens.border
+        isUser -> tokens.primary.copy(alpha = 0.45f)
+        isSystem -> tokens.error.copy(alpha = 0.45f)
+        else -> tokens.borderSubtleHairline
     }
     val bodyColor = when {
-        isUser -> MaterialTheme.colorScheme.onPrimary
-        isSystem -> MaterialTheme.colorScheme.onErrorContainer
+        isSystem -> tokens.textPrimary
         else -> tokens.textPrimary
     }
-    val metaColor = when {
-        isUser -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.82f)
-        isSystem -> MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.82f)
-        else -> tokens.textSecondary
-    }
+    val metaColor = tokens.textMuted
     val formattedTime = remember(msg.timestamp) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(msg.timestamp))
     }
@@ -946,46 +1004,59 @@ private fun ChatBubbleCard(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth(widthFraction)
+                .height(IntrinsicSize.Min)
                 .clip(bubbleShape)
                 .background(bubbleBg)
                 .border(1.dp, bubbleBorder, bubbleShape)
-                .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 2.dp)
         ) {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = when {
-                            isUser -> "OPERATOR"
-                            isSystem -> "SYSTEM ALERT"
-                            else -> "ULTRON"
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                        color = when {
-                            isUser -> MaterialTheme.colorScheme.onPrimary
-                            isSystem -> MaterialTheme.colorScheme.error
-                            else -> tokens.primary
-                        }
-                    )
+            if (!isUser) {
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(if (isSystem) tokens.error else tokens.primary)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 2.dp)
+            ) {
+                Column {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (!msg.actionBadge.isNullOrBlank()) {
-                            Text(
-                                text = msg.actionBadge.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isUser) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f) else tokens.success
-                            )
-                        }
                         Text(
-                            text = formattedTime,
+                            text = when {
+                                isUser -> "YOU"
+                                isSystem -> "SYSTEM"
+                                else -> "ULTRON"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = when {
+                                isUser -> tokens.primary
+                                isSystem -> tokens.error
+                                else -> tokens.glow
+                            }
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (!msg.actionBadge.isNullOrBlank()) {
+                                Text(
+                                    text = msg.actionBadge.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.success
+                                )
+                            }
+                            Text(
+                                text = formattedTime,
                             style = MaterialTheme.typography.bodySmall,
                             color = metaColor
                         )
@@ -1203,4 +1274,5 @@ private fun ChatBubbleCard(
             }
         }
     }
+}
 }

@@ -76,7 +76,11 @@ data class ArcReactorConfig(
     val customShape: ArcReactorCustomShape = ArcReactorCustomShape.HYBRID,
     val backgroundAlpha: Float = 0.82f,
     val displayMode: ArcReactorDisplayMode = ArcReactorDisplayMode.ALWAYS,
-    val presetName: String = "ULTRON Default"
+    val presetName: String = "ULTRON Default",
+    val coreBrightness: Float = 0.90f,
+    val showParticles: Boolean = true,
+    val offsetXDp: Float = 0f,
+    val offsetYDp: Float = 0f
 ) {
     val coreColor: Color get() = Color(coreColorHex.toInt())
     val ringColor: Color get() = Color(ringColorHex.toInt())
@@ -95,6 +99,10 @@ data class ArcReactorConfig(
         put("backgroundAlpha", backgroundAlpha.toDouble())
         put("displayMode", displayMode.name)
         put("presetName", presetName)
+        put("coreBrightness", coreBrightness.toDouble())
+        put("showParticles", showParticles)
+        put("offsetXDp", offsetXDp.toDouble())
+        put("offsetYDp", offsetYDp.toDouble())
     }
 
     fun serialize(): String = toJson().toString()
@@ -123,7 +131,7 @@ data class ArcReactorConfig(
         fun fromJson(o: JSONObject): ArcReactorConfig = ArcReactorConfig(
             design = runCatching { ArcReactorDesign.valueOf(o.optString("design")) }
                 .getOrDefault(ArcReactorDesign.ULTRON_SIGNATURE),
-            sizeDp = o.optDouble("sizeDp", 86.0).toFloat().coerceIn(52f, 150f),
+            sizeDp = o.optDouble("sizeDp", 86.0).toFloat().coerceIn(52f, 300f),
             coreColorHex = o.optLong("coreColorHex", 0xFF00E5FF),
             ringColorHex = o.optLong("ringColorHex", 0xFF1A7BFF),
             glowIntensity = o.optDouble("glowIntensity", 0.85).toFloat().coerceIn(0f, 1.5f),
@@ -136,7 +144,11 @@ data class ArcReactorConfig(
             backgroundAlpha = o.optDouble("backgroundAlpha", 0.82).toFloat().coerceIn(0f, 1f),
             displayMode = runCatching { ArcReactorDisplayMode.valueOf(o.optString("displayMode")) }
                 .getOrDefault(ArcReactorDisplayMode.ALWAYS),
-            presetName = o.optString("presetName", "Custom")
+            presetName = o.optString("presetName", "Custom"),
+            coreBrightness = o.optDouble("coreBrightness", 0.90).toFloat().coerceIn(0.25f, 1.25f),
+            showParticles = o.optBoolean("showParticles", true),
+            offsetXDp = o.optDouble("offsetXDp", 0.0).toFloat().coerceIn(-48f, 48f),
+            offsetYDp = o.optDouble("offsetYDp", 0.0).toFloat().coerceIn(-48f, 48f)
         )
 
         fun serializePresetList(list: List<ArcReactorConfig>): String {

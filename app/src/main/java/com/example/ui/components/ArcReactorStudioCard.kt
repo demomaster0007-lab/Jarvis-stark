@@ -267,20 +267,43 @@ fun ArcReactorStudioCard(
         }
 
         Spacer(Modifier.height(8.dp))
-        ReactorSliderRow("Size", "${draft.sizeDp.toInt()} dp", draft.sizeDp, 56f..144f) {
+        ReactorSliderRow("Size", "${draft.sizeDp.toInt()} dp", draft.sizeDp, 72f..300f) {
             draft = draft.copy(sizeDp = it)
+        }
+        ReactorSliderRow("Core Brightness", "${(draft.coreBrightness * 100).toInt()}%", draft.coreBrightness, 0.35f..1.20f) {
+            draft = draft.copy(coreBrightness = it)
         }
         ReactorSliderRow("Glow Intensity", "${(draft.glowIntensity * 100).toInt()}%", draft.glowIntensity, 0.2f..1.5f) {
             draft = draft.copy(glowIntensity = it)
         }
-        ReactorSliderRow("Rotation Speed", "${"%.1f".format(draft.rotationSpeed)}x", draft.rotationSpeed, 0.2f..2.5f) {
+        ReactorSliderRow("Rotation Speed", "${"%.1f".format(draft.rotationSpeed)}x", draft.rotationSpeed, 0.2f..2.0f) {
             draft = draft.copy(rotationSpeed = it)
         }
-        ReactorSliderRow("Energy Pulse Speed", "${"%.1f".format(draft.pulseSpeed)}x", draft.pulseSpeed, 0.2f..2.5f) {
+        ReactorSliderRow("Energy Pulse Speed", "${"%.1f".format(draft.pulseSpeed)}x", draft.pulseSpeed, 0.4f..1.8f) {
             draft = draft.copy(pulseSpeed = it)
         }
-        ReactorSliderRow("Particle Intensity", "${(draft.particleIntensity * 100).toInt()}%", draft.particleIntensity, 0f..1f) {
-            draft = draft.copy(particleIntensity = it)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Orbiting Particles", style = MaterialTheme.typography.labelSmall, color = JarvisTextSecondary)
+            androidx.compose.material3.Switch(
+                checked = draft.showParticles,
+                onCheckedChange = { draft = draft.copy(showParticles = it) },
+                modifier = Modifier.testTag("reactor_particles_switch")
+            )
+        }
+        if (draft.showParticles) {
+            ReactorSliderRow("Particle Intensity", "${(draft.particleIntensity * 100).toInt()}%", draft.particleIntensity, 0f..1f) {
+                draft = draft.copy(particleIntensity = it)
+            }
+        }
+        ReactorSliderRow("Horizontal Offset", "${draft.offsetXDp.toInt()} dp", draft.offsetXDp, -36f..36f) {
+            draft = draft.copy(offsetXDp = it)
+        }
+        ReactorSliderRow("Vertical Offset", "${draft.offsetYDp.toInt()} dp", draft.offsetYDp, -36f..36f) {
+            draft = draft.copy(offsetYDp = it)
         }
         ReactorSliderRow("Electrical Arcs", "${(draft.electricArcIntensity * 100).toInt()}%", draft.electricArcIntensity, 0f..1f) {
             draft = draft.copy(electricArcIntensity = it)

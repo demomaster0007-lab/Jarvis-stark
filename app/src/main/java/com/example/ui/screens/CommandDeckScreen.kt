@@ -68,6 +68,8 @@ data class DeckDestination(
 fun CommandDeckScreen(onNavigate: (String) -> Unit) {
     val tokens = LocalUltronThemeTokens.current
     val modules = listOf(
+        DeckDestination("social_manager", "Social Manager", "Viral FB/IG/YT/X posts, checklist & reach stats", Icons.Default.AutoAwesome, tokens.primary),
+        DeckDestination("quick_tools", "Quick Tools Hub", "Pomodoro, breathing, password, grocery & 20 prompts", Icons.Default.Build, tokens.success),
         DeckDestination("music_studio", "AI Music Studio", "Compose original BN/HI/EN tracks & play instantly", Icons.Default.LibraryMusic, tokens.success),
         DeckDestination("media_player", "Music & Library", "Background player, 5-band EQ & WAV trim", Icons.Default.MusicNote, tokens.primary),
         DeckDestination("video_player", "Video Theater", "Floating video, SRT subtitles & MP4 clip trim", Icons.Default.SmartDisplay, tokens.error),

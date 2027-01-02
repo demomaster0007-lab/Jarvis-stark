@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/img_ultron_brand_emblem_1798533541405"
+        android:drawable="@drawable/ultron_arc_reactor_icon_1798898347027"
         android:gravity="center" />
 </layer-list>

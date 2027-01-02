@@ -267,8 +267,8 @@ fun UltronDesktopWindowFrame(
     var mounted by remember(windowState.windowId) { mutableStateOf(!motion.allowMicroScale) }
     LaunchedEffect(windowState.windowId) { mounted = true }
     val enterScale by animateFloatAsState(
-        targetValue = if (mounted) 1f else 0.94f,
-        animationSpec = motion.crispSpring(),
+        targetValue = if (mounted) 1f else 0.98f,
+        animationSpec = motion.enterTween(UltronDesignTokens.DurationWindow),
         label = "win_enter_scale"
     )
     val enterAlpha by animateFloatAsState(
@@ -302,19 +302,17 @@ fun UltronDesktopWindowFrame(
                     onClick = onFocus
                 )
                 .testTag("floating_win_${windowState.type.name}"),
-            shape = RoundedCornerShape(themeTokens.cornerRadius),
+            shape = RoundedCornerShape(themeTokens.cornerRadius.coerceIn(14.dp, 18.dp)),
         color = themeTokens.surface.copy(alpha = alphaBg),
         border = BorderStroke(
-            width = if (windowState.alwaysOnTop || windowState.isFocused) (themeTokens.borderThickness.value + 0.6f).dp else themeTokens.borderThickness,
-            brush = Brush.linearGradient(
-                listOf(
-                    resolvedAccent.copy(alpha = if (windowState.isFocused) 0.96f else 0.65f),
-                    themeTokens.border.copy(alpha = if (windowState.isFocused) 0.72f else 0.42f),
-                    themeTokens.secondary.copy(alpha = if (windowState.isFocused) 0.45f else 0.22f)
-                )
-            )
+            width = 1.dp,
+            color = if (windowState.isFocused || windowState.alwaysOnTop) {
+                resolvedAccent.copy(alpha = 0.55f)
+            } else {
+                themeTokens.borderSubtleHairline
+            }
         ),
-        shadowElevation = if (windowState.isFocused) (themeTokens.shadowElevation.value + 4f).dp else themeTokens.shadowElevation
+        shadowElevation = if (windowState.isFocused) 6.dp else 3.dp
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -323,15 +321,7 @@ fun UltronDesktopWindowFrame(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    resolvedAccent.copy(alpha = 0.24f),
-                                    themeTokens.surfaceElevated.copy(alpha = 0.92f),
-                                    resolvedAccent.copy(alpha = 0.14f)
-                                )
-                            )
-                        )
+                        .background(themeTokens.surfaceElevated.copy(alpha = 0.94f))
                         .pointerInput(windowState.windowId) {
                             detectTapGestures(
                                 onTap = { latestOnFocus() },
@@ -545,6 +535,46 @@ fun UltronDesktopWindowFrame(
                             }
                         }
                     }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(JarvisObsidian.copy(alpha = 0.88f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("SIZE", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
+                        listOf(
+                            Triple("S", (areaWidthDp * 0.62f).roundToInt(), (areaHeightDp * 0.44f).roundToInt()),
+                            Triple("M", (areaWidthDp * 0.80f).roundToInt(), (areaHeightDp * 0.58f).roundToInt()),
+                            Triple("L", (areaWidthDp * 0.92f).roundToInt(), (areaHeightDp * 0.72f).roundToInt())
+                        ).forEach { (label, pw, ph) ->
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = accentColor.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clickable {
+                                        if (windowState.snapZone != WindowSnapZone.NONE) onSnap(WindowSnapZone.NONE.name)
+                                        onResize(pw.coerceIn(minW, maxW), ph.coerceIn(minH, maxH))
+                                    }
+                                    .testTag("win_preset_${label.lowercase()}_${windowState.type.name}")
+                            ) {
+                                Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                    Text(label, style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "In-app HUD • external apps open via freeform/intent",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = JarvisTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 Box(
@@ -566,8 +596,8 @@ fun UltronDesktopWindowFrame(
             }
         }
 
-        // ALL 8 RESIZE HIT ZONES (4 edges + 4 corners) placed OUTSIDE the window content so WebView never swallows touches
-        if (windowState.snapZone != WindowSnapZone.MAX) {
+        // ALL 8 RESIZE HIT ZONES (4 edges x 20dp + 4 corners x 26dp); dragging while MAX restores window first
+        if (true) {
             val edgeThick = 20.dp
             val cornerSize = 26.dp
 

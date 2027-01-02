@@ -167,14 +167,80 @@ fun GeneralSettingsScreen(
                 testTagPrefix = "general_orientation"
             )
 
-            UltronSettingsSectionHeader("Feedback")
+            UltronSettingsSectionHeader("Home Display")
+            UltronOptionChipRow(
+                options = listOf(
+                    "REACTOR_AVATAR" to "Reactor + Avatar",
+                    "REACTOR_ONLY" to "Reactor Only"
+                ),
+                selectedId = settings.homeHeroMode,
+                onSelect = { mode -> viewModel.updateSettings { it.copy(homeHeroMode = mode) } },
+                testTagPrefix = "general_home_hero"
+            )
+            UltronOptionChipRow(
+                options = com.example.ui.components.UltronHomeBackgroundPreset.entries.map { it.id to it.label },
+                selectedId = settings.homeBackgroundPreset,
+                onSelect = { id -> viewModel.updateSettings { it.copy(homeBackgroundPreset = id) } },
+                testTagPrefix = "general_home_bg"
+            )
+            Text(
+                "Background Brightness • ${(settings.homeBackgroundBrightness * 100).toInt()}%",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary
+            )
+            androidx.compose.material3.Slider(
+                value = settings.homeBackgroundBrightness,
+                onValueChange = { b -> viewModel.updateSettings { it.copy(homeBackgroundBrightness = b) } },
+                valueRange = 0.15f..1.0f,
+                modifier = Modifier.testTag("general_home_bg_brightness")
+            )
+
+            UltronSettingsSectionHeader("Sound & Feedback")
             SettingsToggleCard(
                 title = "UI Sound Effects",
-                subtitle = "Subtle audio cues on assistant actions",
+                subtitle = "Short synthesized audio cues (never played over speech)",
                 checked = settings.soundEffectsEnabled,
                 onCheckedChange = { v -> viewModel.updateSettings { it.copy(soundEffectsEnabled = v) } },
                 testTag = "general_sound_switch"
             )
+            SettingsToggleCard(
+                title = "Mute UI Sounds",
+                subtitle = "Temporarily silence interface cues without disabling",
+                checked = settings.soundEffectsMuted,
+                onCheckedChange = { m -> viewModel.updateSettings { it.copy(soundEffectsMuted = m) } },
+                testTag = "general_sound_mute_switch"
+            )
+            Text(
+                "UI Cue Volume • ${(settings.soundEffectsVolume * 100).toInt()}%",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary
+            )
+            androidx.compose.material3.Slider(
+                value = settings.soundEffectsVolume,
+                onValueChange = { vol -> viewModel.updateSettings { it.copy(soundEffectsVolume = vol) } },
+                valueRange = 0f..1f,
+                modifier = Modifier.testTag("general_sound_volume_slider")
+            )
+            UltronOptionChipRow(
+                options = listOf("CALM" to "Calm", "TACTICAL" to "Tactical"),
+                selectedId = settings.soundProfile,
+                onSelect = { p -> viewModel.updateSettings { it.copy(soundProfile = p) } },
+                testTagPrefix = "general_sound_profile"
+            )
+            Button(
+                onClick = {
+                    com.example.engine.UltronSoundEngine.play(
+                        cue = com.example.engine.UltronUiSound.CONFIRM,
+                        enabled = true,
+                        muted = settings.soundEffectsMuted,
+                        volume = settings.soundEffectsVolume,
+                        profile = settings.soundProfile,
+                        isSpeaking = viewModel.isSpeaking.value
+                    )
+                },
+                shape = RoundedCornerShape(tokens.cornerRadius),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("general_sound_preview_btn")
+            ) { Text("Preview UI Cue") }
             SettingsToggleCard(
                 title = "Haptic Feedback",
                 subtitle = "Light tactile tick when tapping cards & controls",
@@ -272,6 +338,117 @@ fun VoiceSpeechSettingsScreen(
                     valueRange = 0.65f..1.25f,
                     colors = SliderDefaults.colors(thumbColor = tokens.primary, activeTrackColor = tokens.primary)
                 )
+            }
+
+            UltronSettingsSectionHeader("Voice Profiles & Smart Controls")
+            UltronScaleCard {
+                Text("Profile Preset (Pitch & Volume)", style = MaterialTheme.typography.bodyMedium, color = tokens.textPrimary)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("HOME", "OFFICE", "NIGHT").forEach { preset ->
+                        val active = settings.voiceProfilePreset.equals(preset, ignoreCase = true)
+                        OutlinedButton(
+                            onClick = { viewModel.applyVoiceProfilePreset(preset) },
+                            border = BorderStroke(1.dp, if (active) tokens.primary else tokens.border),
+                            modifier = Modifier.weight(1f).testTag("voice_profile_${preset.lowercase()}")
+                        ) { Text(preset, color = if (active) tokens.primary else tokens.textSecondary) }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Silence Auto-Stop • ${settings.silenceAutoStopSeconds}s", style = MaterialTheme.typography.bodyMedium, color = tokens.textPrimary)
+                Slider(
+                    value = settings.silenceAutoStopSeconds.toFloat(),
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(silenceAutoStopSeconds = v.toInt()) } },
+                    valueRange = 2f..15f,
+                    colors = SliderDefaults.colors(thumbColor = tokens.primary, activeTrackColor = tokens.primary)
+                )
+                Text("Reply Language Lock", style = MaterialTheme.typography.bodyMedium, color = tokens.textPrimary)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("AUTO", "EN", "BN", "HI").forEach { lang ->
+                        val active = settings.replyLanguageLock.equals(lang, ignoreCase = true)
+                        OutlinedButton(
+                            onClick = { viewModel.updateSettings { it.copy(replyLanguageLock = lang) } },
+                            border = BorderStroke(1.dp, if (active) tokens.primary else tokens.border),
+                            modifier = Modifier.weight(1f)
+                        ) { Text(lang, color = if (active) tokens.primary else tokens.textSecondary) }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("Assistant Character", style = MaterialTheme.typography.bodyMedium, color = tokens.textPrimary)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("ULTRON", "JARVIS", "COACH", "TEACHER").forEach { char ->
+                        val active = settings.characterPreset.equals(char, ignoreCase = true)
+                        OutlinedButton(
+                            onClick = { viewModel.updateSettings { it.copy(characterPreset = char) } },
+                            border = BorderStroke(1.dp, if (active) tokens.primary else tokens.border),
+                            modifier = Modifier.weight(1f)
+                        ) { Text(char.take(5), color = if (active) tokens.primary else tokens.textSecondary, maxLines = 1) }
+                    }
+                }
+            }
+            SettingsToggleCard(
+                title = "Whisper Mode",
+                subtitle = "Softer, quieter spoken replies for night or office use",
+                checked = settings.whisperModeEnabled,
+                onCheckedChange = { v -> viewModel.updateSettings { it.copy(whisperModeEnabled = v, voiceVolume = if (v) 0.35f else 1.0f) } },
+                testTag = "voice_whisper_switch"
+            )
+            var interruptDraft by remember(settings.interruptWordsCsv) { mutableStateOf(settings.interruptWordsCsv) }
+            OutlinedTextField(
+                value = interruptDraft,
+                onValueChange = {
+                    interruptDraft = it
+                    viewModel.updateSettings { s -> s.copy(interruptWordsCsv = it) }
+                },
+                label = { Text("Interrupt words (stop,chup,bas)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("voice_interrupt_words_input")
+            )
+            var wakeAltDraft by remember(settings.wakeAltPhrasesCsv) { mutableStateOf(settings.wakeAltPhrasesCsv) }
+            OutlinedTextField(
+                value = wakeAltDraft,
+                onValueChange = {
+                    wakeAltDraft = it
+                    viewModel.updateSettings { s -> s.copy(wakeAltPhrasesCsv = it) }
+                },
+                label = { Text("Alternate wake phrases (comma separated)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("voice_wake_alt_input")
+            )
+            val learnedRules = remember(settings.smartSafetyRulesJson) {
+                com.example.engine.SafetyRuleState.fromJson(settings.smartSafetyRulesJson)
+            }
+            UltronScaleCard {
+                Text(
+                    "Smart Safety Memory (Voice Confirm)",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = tokens.textPrimary
+                )
+                Text(
+                    "Safe & explicit actions run directly. Money, bulk delete, uninstall & broadcasts always ask once by voice.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Always allowed: ${learnedRules.alwaysAllowClasses.joinToString(", ").ifBlank { "None yet" }}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.success
+                )
+                Text(
+                    "Suppressed (cancelled 2x): ${learnedRules.suppressedClasses.joinToString(", ").ifBlank { "None" }}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.warning
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = { viewModel.resetSmartSafetyRules() },
+                    modifier = Modifier.fillMaxWidth().testTag("reset_smart_safety_rules_btn")
+                ) {
+                    Text("Reset Learned Safety Rules")
+                }
             }
 
             UltronSettingsSectionHeader("Select TTS Voice (${voices.size})")

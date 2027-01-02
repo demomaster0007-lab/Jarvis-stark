@@ -122,9 +122,9 @@ class UltronDesktopEnvironmentTest {
     }
 
     @Test
-    fun `theme library includes 34 built in themes including 4 windows themes`() {
+    fun `theme library includes 46 built in themes including 4 windows themes`() {
         val allThemes = UltronThemeLibrary.ALL_BUILT_IN
-        assertEquals(34, allThemes.size)
+        assertEquals(46, allThemes.size)
 
         val windowsThemes = allThemes.filter { it.category == ThemeCategory.WINDOWS }
         assertEquals(4, windowsThemes.size)

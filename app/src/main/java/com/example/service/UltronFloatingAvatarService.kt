@@ -70,13 +70,13 @@ class UltronFloatingAvatarService : Service() {
 
         val bubble = ImageView(this).apply {
             setImageResource(R.drawable.ic_ultron_emblem)
-            setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+            setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#E6061320"))
-                setStroke((2 * density).toInt(), Color.parseColor("#00E5FF"))
+                setColor(Color.parseColor("#F00B1220"))
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#808FE9FF"))
             }
-            contentDescription = "ULTRON Floating Avatar"
+            contentDescription = "ULTRON Floating Arc Reactor"
         }
 
         val panel = LinearLayout(this).apply {
@@ -85,16 +85,16 @@ class UltronFloatingAvatarService : Service() {
             setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 18 * density
-                setColor(Color.parseColor("#EC071626"))
-                setStroke((1.5f * density).toInt(), Color.parseColor("#00E5FF"))
+                cornerRadius = 16 * density
+                setColor(Color.parseColor("#F20B1220"))
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#26E8F1FF"))
             }
         }
         expandedPanel = panel
 
         val openBtn = TextView(this).apply {
             text = "OPEN"
-            setTextColor(Color.parseColor("#00E5FF"))
+            setTextColor(Color.parseColor("#8FE9FF"))
             textSize = 11f
             setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
             setOnClickListener {
@@ -107,7 +107,7 @@ class UltronFloatingAvatarService : Service() {
         }
         val closeBtn = TextView(this).apply {
             text = "HIDE"
-            setTextColor(Color.parseColor("#FF2A4B"))
+            setTextColor(Color.parseColor("#FF5A5A"))
             textSize = 11f
             setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
             setOnClickListener { stopSelf() }

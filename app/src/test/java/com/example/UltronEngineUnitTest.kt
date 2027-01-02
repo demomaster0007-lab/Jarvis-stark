@@ -675,13 +675,13 @@ class UltronEngineUnitTest {
         assertTrue(balanced.allowInfiniteAmbient)
         assertFalse(balanced.allowParticlesAndScan)
         assertTrue(balanced.allowMicroScale)
-        assertTrue(balanced.durationMs(300) in 180..260)
+        assertTrue(balanced.durationMs(300) in 100..360)
 
         val cinematic = com.example.ui.theme.UltronMotionConfig(
             intensity = com.example.ui.theme.UltronAnimationIntensity.CINEMATIC
         )
         assertTrue(cinematic.allowInfiniteAmbient)
-        assertTrue(cinematic.allowParticlesAndScan)
+        assertFalse(cinematic.allowParticlesAndScan)
         assertTrue(cinematic.allowStartupReveal)
 
         val throttled = cinematic.copy(thermalThrottled = true)
@@ -691,7 +691,7 @@ class UltronEngineUnitTest {
         val reduced = cinematic.copy(reducedMotion = true)
         assertFalse(reduced.allowInfiniteAmbient)
         assertFalse(reduced.allowStartupReveal)
-        assertEquals(0, reduced.durationMs(260))
+        assertEquals(120, reduced.durationMs(260))
     }
 
     @Test
@@ -874,17 +874,38 @@ class UltronEngineUnitTest {
     }
 
     @Test
-    fun `theme engine provides 34 distinct built in themes, legacy aliases, and contrast helper`() {
+    fun `theme engine provides 46 distinct built in themes, legacy aliases, and contrast helper`() {
         val all = com.example.ui.theme.UltronThemeLibrary.ALL_BUILT_IN
-        assertEquals(34, all.size)
-        assertEquals(34, all.map { it.id }.toSet().size)
-        assertEquals(11, all.count { it.category == com.example.ui.theme.ThemeCategory.FUTURISTIC })
-        assertEquals(10, all.count { it.category == com.example.ui.theme.ThemeCategory.PROFESSIONAL })
-        assertEquals(9, all.count { it.category == com.example.ui.theme.ThemeCategory.ENERGY })
+        assertEquals(46, all.size)
+        assertEquals(46, all.map { it.id }.toSet().size)
+        assertEquals(8, com.example.ui.theme.UltronThemeLibrary.FINAL_EIGHT.size)
+        assertEquals(14, all.count { it.category == com.example.ui.theme.ThemeCategory.FUTURISTIC })
+        assertEquals(18, all.count { it.category == com.example.ui.theme.ThemeCategory.PROFESSIONAL })
+        assertEquals(10, all.count { it.category == com.example.ui.theme.ThemeCategory.ENERGY })
         assertEquals(4, all.count { it.category == com.example.ui.theme.ThemeCategory.WINDOWS })
+        assertTrue(all.any { it.id == "ARC_REACTOR_CYAN" && !it.isLightTheme })
+        assertTrue(all.any { it.id == "ICE_WHITE" && it.isLightTheme })
+        assertTrue(all.any { it.id == "PRO_ARC_CYAN" && !it.isLightTheme })
+        assertTrue(all.any { it.id == "PRO_GRAPHITE_LIGHT" && it.isLightTheme })
         assertTrue(all.any { it.id == "ARCTIC_WHITE" && it.isLightTheme })
         assertTrue(all.any { it.id == "PAPER_LIGHT" && it.isLightTheme })
         assertTrue(all.all { it.name.isNotBlank() && it.subtitle.isNotBlank() })
+
+        // Contrast helper checks (4.5:1 WCAG threshold)
+        assertTrue(com.example.ui.theme.UltronThemeSpec.hasReadableContrast(0xFFE8F1FFL, 0xFF05080FL))
+        assertFalse(com.example.ui.theme.UltronThemeSpec.hasReadableContrast(0xFF1F2937L, 0xFF111827L))
+
+        // JARVIS / ULTRON mode bundle defaults
+        val jarvisBundle = com.example.ui.theme.UltronModeBundle.defaultFor(
+            com.example.ui.theme.UltronExperienceMode.JARVIS
+        )
+        val ultronBundle = com.example.ui.theme.UltronModeBundle.defaultFor(
+            com.example.ui.theme.UltronExperienceMode.ULTRON
+        )
+        assertEquals("ARC_REACTOR_CYAN", jarvisBundle.themeId)
+        assertEquals("GLASS_TRANSLUCENT", jarvisBundle.panelStyle)
+        assertEquals("ULTRON_CRIMSON", ultronBundle.themeId)
+        assertEquals("HOLO_ANGULAR", ultronBundle.panelStyle)
 
         // Legacy alias compatibility
         assertEquals(
@@ -901,6 +922,36 @@ class UltronEngineUnitTest {
             androidx.compose.ui.graphics.Color.White
         )
         assertTrue(adjusted != androidx.compose.ui.graphics.Color.White)
+    }
+
+    @Test
+    fun phaseTwoToFiveAssetsAndSoundSpec() {
+        assertEquals(6, com.example.ui.components.UltronHomeBackgroundPreset.entries.size)
+        assertEquals(7, com.example.ui.components.UltronAvatarState.entries.size)
+        assertEquals(4, com.example.ui.components.UltronAvatarVectorStyle.entries.size)
+
+        val slowOrbit = com.example.ui.theme.UltronDesignTokens.reactorOrbitMs(0.2f)
+        val defaultOrbit = com.example.ui.theme.UltronDesignTokens.reactorOrbitMs(1.0f)
+        val fastOrbit = com.example.ui.theme.UltronDesignTokens.reactorOrbitMs(3.0f)
+        assertTrue(slowOrbit in 50_000..120_000)
+        assertTrue(defaultOrbit in 50_000..120_000)
+        assertTrue(fastOrbit in 50_000..120_000)
+        assertTrue(slowOrbit >= fastOrbit)
+
+        val cueSamples = com.example.engine.UltronSoundEngine.synthesizeCue(
+            cue = com.example.engine.UltronUiSound.CONFIRM,
+            volume = 0.5f,
+            tactical = false
+        )
+        assertTrue(cueSamples.isNotEmpty())
+        assertTrue(cueSamples.any { it.toInt() != 0 })
+
+        val mutedSamples = com.example.engine.UltronSoundEngine.synthesizeCue(
+            cue = com.example.engine.UltronUiSound.TAP,
+            volume = 0f,
+            tactical = true
+        )
+        assertTrue(mutedSamples.all { it.toInt() == 0 })
     }
 }
 

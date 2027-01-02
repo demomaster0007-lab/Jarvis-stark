@@ -73,10 +73,33 @@ class UltronUpgradeBriefTest {
     }
 
     @Test
+    fun `gemini tts splits sentences cleanly without breaking decimals or bengali`() {
+        val en = GeminiTtsEngine.splitIntoSentences("Hello! I am at 24.5 km. Ready for Dr. Smith's call?")
+        assertEquals(
+            listOf("Hello!", "I am at 24.5 km.", "Ready for Dr. Smith's call?"),
+            en
+        )
+
+        val bn = GeminiTtsEngine.splitIntoSentences("হাই, আমি আল্ট্রন। আজ কী সাহায্য করব? বলুন!")
+        assertEquals(
+            listOf("হাই, আমি আল্ট্রন।", "আজ কী সাহায্য করব?", "বলুন!"),
+            bn
+        )
+
+        val multiLine = GeminiTtsEngine.splitIntoSentences("Line one.\n\nLine two.")
+        assertEquals(listOf("Line one.", "Line two."), multiLine)
+
+        assertEquals(emptyList<String>(), GeminiTtsEngine.splitIntoSentences("   \n  "))
+    }
+
+    @Test
     fun `voice echo guard timings and fallback voice scoring prevent self-hearing`() {
-        assertTrue(JarvisVoiceEngine.BARGE_IN_GUARD_DELAY_MS >= 1500L)
-        assertTrue(JarvisVoiceEngine.BARGE_IN_REQUIRED_VOICED_FRAMES >= 16)
-        assertTrue(JarvisVoiceEngine.POST_TTS_LISTEN_COOLDOWN_MS >= 1200L)
+        assertEquals(1500L, JarvisVoiceEngine.BARGE_IN_GUARD_DELAY_MS)
+        assertEquals(24, JarvisVoiceEngine.BARGE_IN_REQUIRED_VOICED_FRAMES)
+        assertEquals(1200L, JarvisVoiceEngine.POST_TTS_LISTEN_COOLDOWN_MS)
+        assertEquals(11, JarvisVoiceEngine.ERROR_SERVER_DISCONNECTED_CODE)
+        assertEquals(800L, JarvisVoiceEngine.SERVER_DISCONNECT_BACKOFF_MS)
+        assertEquals(2, JarvisVoiceEngine.SERVER_DISCONNECT_MAX_RETRIES)
 
         val neuralScore = JarvisVoiceEngine.scoreFallbackVoiceMetadata(
             name = "en-us-x-sfg-neural",
@@ -89,6 +112,38 @@ class UltronUpgradeBriefTest {
             isNetworkRequired = true
         )
         assertTrue("Neural/studio voice must outrank low quality default", neuralScore > roboticScore + 400)
+    }
+
+    @Test
+    fun `speech error 11 retries with backoff then falls back on-device without looping`() {
+        assertEquals(
+            JarvisVoiceEngine.ServerDisconnectAction.IGNORE,
+            JarvisVoiceEngine.decideServerDisconnectAction(retries = 0, canUseOnDevice = true, isSpeaking = true, userCancelled = false)
+        )
+        assertEquals(
+            JarvisVoiceEngine.ServerDisconnectAction.IGNORE,
+            JarvisVoiceEngine.decideServerDisconnectAction(retries = 0, canUseOnDevice = true, isSpeaking = false, userCancelled = true)
+        )
+        assertEquals(
+            JarvisVoiceEngine.ServerDisconnectAction.RETRY_BACKOFF,
+            JarvisVoiceEngine.decideServerDisconnectAction(retries = 0, canUseOnDevice = true, isSpeaking = false, userCancelled = false)
+        )
+        assertEquals(
+            JarvisVoiceEngine.ServerDisconnectAction.RETRY_BACKOFF,
+            JarvisVoiceEngine.decideServerDisconnectAction(retries = 1, canUseOnDevice = true, isSpeaking = false, userCancelled = false)
+        )
+        assertEquals(
+            JarvisVoiceEngine.ServerDisconnectAction.SWITCH_ON_DEVICE,
+            JarvisVoiceEngine.decideServerDisconnectAction(retries = 2, canUseOnDevice = true, isSpeaking = false, userCancelled = false)
+        )
+        assertEquals(
+            JarvisVoiceEngine.ServerDisconnectAction.FAIL_SHOW_ONCE,
+            JarvisVoiceEngine.decideServerDisconnectAction(retries = 2, canUseOnDevice = false, isSpeaking = false, userCancelled = false)
+        )
+        assertEquals(
+            JarvisVoiceEngine.ServerDisconnectAction.FAIL_SHOW_ONCE,
+            JarvisVoiceEngine.decideServerDisconnectAction(retries = 3, canUseOnDevice = false, isSpeaking = false, userCancelled = false)
+        )
     }
 
     @Test

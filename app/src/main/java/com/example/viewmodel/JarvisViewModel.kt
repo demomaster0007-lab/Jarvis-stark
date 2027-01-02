@@ -67,6 +67,23 @@ import com.example.engine.UltronRecurringReminderEngine
 import com.example.engine.UltronRoutineLearnEngine
 import com.example.engine.UltronSmartReplyEngine
 import com.example.engine.UltronTopicTrackerEngine
+import com.example.data.local.GroceryItemEntity
+import com.example.data.local.SocialPostEntity
+import com.example.engine.JarvisTools
+import com.example.engine.SocialIntentMatch
+import com.example.engine.SocialPlatform
+import com.example.engine.SocialPostOption
+import com.example.engine.SocialPostingFlowState
+import com.example.engine.SocialProfile
+import com.example.engine.SocialSessionState
+import com.example.engine.SocialSubAction
+import com.example.engine.ActionRiskTier
+import com.example.engine.SafetyActionClass
+import com.example.engine.SafetyRuleState
+import com.example.engine.UltronQuickToolsEngine
+import com.example.engine.UltronSmartSafetyEngine
+import com.example.engine.UltronSocialManagerEngine
+import com.example.engine.VoiceConfirmDecision
 import com.example.engine.WebSearchCardCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -318,6 +335,27 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _liveTranslateState = MutableStateFlow(LiveTranslateState())
     val liveTranslateState: StateFlow<LiveTranslateState> = _liveTranslateState.asStateFlow()
+
+    val socialPosts: StateFlow<List<SocialPostEntity>> = db.socialPostDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val groceryItems: StateFlow<List<GroceryItemEntity>> = db.groceryItemDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _socialSession = MutableStateFlow(SocialSessionState())
+    val socialSession: StateFlow<SocialSessionState> = _socialSession.asStateFlow()
+
+    private val _socialPostingFlow = MutableStateFlow(SocialPostingFlowState())
+    val socialPostingFlow: StateFlow<SocialPostingFlowState> = _socialPostingFlow.asStateFlow()
+
+    private val _pendingChatDraft = MutableStateFlow<String?>(null)
+    val pendingChatDraft: StateFlow<String?> = _pendingChatDraft.asStateFlow()
+
+    private var pendingSocialMatchAfterProfile: SocialIntentMatch? = null
+    private var voiceConfirmRetryCount: Int = 0
+    private var lastSensitiveActionClass: SafetyActionClass? = null
+    private var lastUndoLabel: String? = null
+    private var lastUndoCallback: (suspend () -> String)? = null
 
     val fileHistory: StateFlow<List<FileHistoryEntity>> = db.fileHistoryDao().observeRecent()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -1298,6 +1336,82 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             stopSpeaking()
             return
         }
+        val currentVoiceSettings = settings.value
+        if (forceSpeak && JarvisTools.isInterruptWord(text, currentVoiceSettings.interruptWordsCsv)) {
+            stopSpeaking()
+            return
+        }
+        // Voice-only confirmation for a pending risky action (no tap required)
+        val activePending = _pendingAction.value
+        if (activePending != null) {
+            when (UltronSmartSafetyEngine.parseVoiceConfirmDecision(text)) {
+                VoiceConfirmDecision.CONFIRM -> {
+                    voiceConfirmRetryCount = 0
+                    confirmPendingAction()
+                    return
+                }
+                VoiceConfirmDecision.CANCEL -> {
+                    voiceConfirmRetryCount = 0
+                    dismissPendingAction()
+                    speakBriefLine("Understood, Sir — cancelled.")
+                    return
+                }
+                VoiceConfirmDecision.UNCLEAR -> {
+                    if (forceSpeak && voiceConfirmRetryCount < 1) {
+                        voiceConfirmRetryCount++
+                        speakBriefLine("Sorry Sir, didn't catch that — say haan to proceed or na to cancel.")
+                        return
+                    } else if (forceSpeak) {
+                        voiceConfirmRetryCount = 0
+                        dismissPendingAction()
+                        speakBriefLine("Unclear reply, Sir — cancelled to keep things safe.")
+                        return
+                    }
+                }
+            }
+        }
+        // Remember user's "ei niyom mone rakho" / "ar jiggesh koro na" rule
+        if (UltronSmartSafetyEngine.isRememberAlwaysAllowCommand(text)) {
+            val cls = lastSensitiveActionClass
+            if (cls != null && !cls.alwaysRequiresConfirm) {
+                val updated = UltronSmartSafetyEngine.markAlwaysAllow(
+                    SafetyRuleState.fromJson(currentVoiceSettings.smartSafetyRulesJson),
+                    cls
+                )
+                updateSettings { it.copy(smartSafetyRulesJson = updated.toJson()) }
+                val msg = "Noted, Sir — I'll do ${cls.displayLabel} directly next time without asking."
+                showBanner(msg)
+                viewModelScope.launch { insertSocialChatMessage("model", msg, "SMART_RULE") }
+                speakBriefLine(msg)
+                return
+            }
+        }
+        // Undo last reversible action
+        if (UltronSmartSafetyEngine.isUndoCommand(text)) {
+            val undoFn = lastUndoCallback
+            if (undoFn != null) {
+                val label = lastUndoLabel ?: "last change"
+                lastUndoCallback = null
+                lastUndoLabel = null
+                viewModelScope.launch {
+                    val res = undoFn()
+                    val msg = "Undone, Sir — $res ($label)."
+                    showBanner(msg)
+                    insertSocialChatMessage("model", msg, "UNDO")
+                    speakBriefLine(msg)
+                }
+                return
+            }
+        }
+        if (_socialSession.value.awaitingProfile) {
+            handleSocialProfileReply(text, forceSpeak)
+            return
+        }
+        val socialMatch = UltronSocialManagerEngine.detectSocialIntent(text)
+        if (socialMatch != null) {
+            handleSocialManagerCommand(text, socialMatch, forceSpeak)
+            return
+        }
 
         if (_isThinking.value) return
         val now = System.currentTimeMillis()
@@ -1637,10 +1751,16 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 } else null
 
+                val effectiveAiLang = when (currentSettings.replyLanguageLock.uppercase()) {
+                    "EN" -> "en"
+                    "BN" -> "bn"
+                    "HI" -> "hi"
+                    else -> currentSettings.aiLanguage
+                }
                 val response = aiEngine.chatStream(
                     preferredModel = currentSettings.preferredModel,
-                    addressTitle = currentSettings.preferredAddressTitle,
-                    aiLanguage = currentSettings.aiLanguage,
+                    addressTitle = currentSettings.preferredAddressTitle.ifBlank { "Sir" },
+                    aiLanguage = effectiveAiLang,
                     memories = allMemories,
                     telemetrySummary = telemetrySummary,
                     historyMessages = historyBefore,
@@ -1649,6 +1769,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     agentRole = selectedAgent,
                     reasoningAddendum = reasoningAddendum,
                     secondaryProvider = secondaryProvider,
+                    characterPreset = currentSettings.characterPreset,
                     onPartialText = { partial ->
                         _streamingReply.value = partial
                         if (firstMs == 0L) firstMs = System.currentTimeMillis() - started
@@ -1903,20 +2024,32 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 res.message to res.badge
             }
             is LocalNativeCommand.PlaceCall -> {
-                _pendingAction.value = PendingSensitiveAction.DialCall(parsed.target)
-                "APPROVAL required: tap PROCEED to call ${parsed.target}." to "APPROVAL NEEDED"
+                handleSmartSensitiveAction(
+                    PendingSensitiveAction.DialCall(parsed.target),
+                    explicitTargetGiven = parsed.target.isNotBlank(),
+                    summaryLabel = "Calling ${parsed.target}"
+                )
             }
             is LocalNativeCommand.SendSmsDraft -> {
-                _pendingAction.value = PendingSensitiveAction.SendSms(parsed.recipient, parsed.body)
-                "APPROVAL required: tap PROCEED to send SMS to ${parsed.recipient}." to "APPROVAL NEEDED"
+                handleSmartSensitiveAction(
+                    PendingSensitiveAction.SendSms(parsed.recipient, parsed.body),
+                    explicitTargetGiven = parsed.recipient.isNotBlank() && parsed.body.isNotBlank(),
+                    summaryLabel = "SMS draft to ${parsed.recipient}"
+                )
             }
             is LocalNativeCommand.OpenWhatsAppDraft -> {
-                _pendingAction.value = PendingSensitiveAction.OpenWhatsAppDraft(parsed.target, parsed.message)
-                "APPROVAL required: tap PROCEED to open WhatsApp draft for ${parsed.target} (never auto-sent)." to "APPROVAL NEEDED"
+                handleSmartSensitiveAction(
+                    PendingSensitiveAction.OpenWhatsAppDraft(parsed.target, parsed.message),
+                    explicitTargetGiven = parsed.target.isNotBlank() && parsed.message.isNotBlank(),
+                    summaryLabel = "WhatsApp draft for ${parsed.target}"
+                )
             }
             is LocalNativeCommand.DraftEmail -> {
-                _pendingAction.value = PendingSensitiveAction.DraftEmail(parsed.recipient, parsed.subject, parsed.body)
-                "APPROVAL required: tap PROCEED to open email draft to ${parsed.recipient}." to "APPROVAL NEEDED"
+                handleSmartSensitiveAction(
+                    PendingSensitiveAction.DraftEmail(parsed.recipient, parsed.subject, parsed.body),
+                    explicitTargetGiven = parsed.recipient.isNotBlank(),
+                    summaryLabel = "Email draft to ${parsed.recipient}"
+                )
             }
             is LocalNativeCommand.PlayLocalMedia -> {
                 val res = UltronPhoneControlEngine.playLocalMediaFileVerified(appContext, parsed.query, rawText)
@@ -3457,49 +3590,110 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun safetyClassFor(pending: PendingSensitiveAction): SafetyActionClass = when (pending) {
+        is PendingSensitiveAction.DialCall -> SafetyActionClass.DIAL_CALL
+        is PendingSensitiveAction.SendSms -> SafetyActionClass.SMS_DRAFT
+        is PendingSensitiveAction.OpenWhatsAppDraft -> SafetyActionClass.WHATSAPP_DRAFT
+        is PendingSensitiveAction.SendWhatsApp -> SafetyActionClass.WHATSAPP_SEND
+        is PendingSensitiveAction.DraftEmail -> SafetyActionClass.EMAIL_DRAFT
+        is PendingSensitiveAction.SendGmail -> SafetyActionClass.GMAIL_SEND
+        is PendingSensitiveAction.DeleteFile -> SafetyActionClass.DELETE_FILE
+    }
+
+    private suspend fun executePendingSensitiveAction(pending: PendingSensitiveAction): Pair<String, String> = when (pending) {
+        is PendingSensitiveAction.DialCall -> {
+            val res = UltronPhoneControlEngine.placeCallVerified(appContext, pending.target, pending.target)
+            if (res.missingPermission != null && res.banglaPermissionReason != null) {
+                _pendingPermissionPrompt.value = res.missingPermission to res.banglaPermissionReason
+            }
+            res.message to res.badge
+        }
+        is PendingSensitiveAction.SendSms -> {
+            val res = UltronPhoneControlEngine.openSmsDraftVerified(appContext, pending.recipient, pending.body)
+            res.message to res.badge
+        }
+        is PendingSensitiveAction.OpenWhatsAppDraft -> {
+            val res = UltronPhoneControlEngine.openWhatsAppDraftVerified(appContext, pending.target, pending.message)
+            res.message to res.badge
+        }
+        is PendingSensitiveAction.SendWhatsApp -> {
+            val res = UltronPhoneControlEngine.sendWhatsAppDirectVerified(appContext, pending.target, pending.message)
+            if (res.missingPermission != null && res.banglaPermissionReason != null) {
+                _pendingPermissionPrompt.value = res.missingPermission to res.banglaPermissionReason
+            }
+            res.message to res.badge
+        }
+        is PendingSensitiveAction.DraftEmail -> {
+            val ok = appLauncher.openEmailDraft(pending.recipient, pending.subject, pending.body)
+            if (ok) "Right away, Sir — opened email draft to ${pending.recipient}." to "EMAIL DRAFT"
+            else UltronPhoneControlEngine.formatFailure("No email app handled mailto:") to "FAIL"
+        }
+        is PendingSensitiveAction.SendGmail -> {
+            apiHub.sendGmailMessage(pending.recipient, pending.subject, pending.body).fold(
+                onSuccess = { msg -> msg to "GMAIL SENT" },
+                onFailure = { err -> UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Gmail send failed") to "FAIL" }
+            )
+        }
+        is PendingSensitiveAction.DeleteFile -> {
+            deleteManagedFile(pending.item)
+            "Done, Sir — deleted ${pending.item.name}." to "DELETED"
+        }
+    }
+
+    private suspend fun handleSmartSensitiveAction(
+        pending: PendingSensitiveAction,
+        explicitTargetGiven: Boolean,
+        summaryLabel: String
+    ): Pair<String, String> {
+        val actionClass = safetyClassFor(pending)
+        lastSensitiveActionClass = actionClass
+        val currentRules = SafetyRuleState.fromJson(prefs.current().smartSafetyRulesJson)
+        return when (UltronSmartSafetyEngine.evaluateRisk(actionClass, explicitTargetGiven, currentRules)) {
+            ActionRiskTier.SAFE, ActionRiskTier.EXPLICIT_DIRECT -> {
+                executePendingSensitiveAction(pending)
+            }
+            ActionRiskTier.BLOCKED_SUPPRESSED -> {
+                "Skipped, Sir — you cancelled ${actionClass.displayLabel} twice before." to "SKIPPED"
+            }
+            ActionRiskTier.RISKY_CONFIRM_ONCE -> {
+                voiceConfirmRetryCount = 0
+                _pendingAction.value = pending
+                val prompt = UltronSmartSafetyEngine.buildSpokenConfirmPrompt(
+                    summaryLabel,
+                    prefs.current().aiLanguage
+                )
+                speakBriefLine(prompt)
+                prompt to "CONFIRM ONCE"
+            }
+        }
+    }
+
+    private fun speakBriefLine(text: String) {
+        val s = settings.value
+        if (!s.autoSpeakReplies) return
+        voiceEngine.speak(
+            text = text,
+            languageTag = UltronPhoneControlEngine.detectTtsLocaleTag(text),
+            preferredVoiceName = s.selectedVoiceName,
+            speed = s.speechSpeed,
+            pitch = s.speechPitch,
+            volume = s.voiceVolume
+        )
+    }
+
     fun confirmPendingAction() {
         val pending = _pendingAction.value ?: return
         _pendingAction.value = null
+        voiceConfirmRetryCount = 0
+        val cls = safetyClassFor(pending)
+        lastSensitiveActionClass = cls
+        val nextRules = UltronSmartSafetyEngine.recordConfirm(
+            SafetyRuleState.fromJson(settings.value.smartSafetyRulesJson),
+            cls
+        )
+        updateSettings { it.copy(smartSafetyRulesJson = nextRules.toJson()) }
         viewModelScope.launch {
-            val resultMsg: Pair<String, String> = when (pending) {
-                is PendingSensitiveAction.DialCall -> {
-                    val res = UltronPhoneControlEngine.placeCallVerified(appContext, pending.target, pending.target)
-                    if (res.missingPermission != null && res.banglaPermissionReason != null) {
-                        _pendingPermissionPrompt.value = res.missingPermission to res.banglaPermissionReason
-                    }
-                    res.message to res.badge
-                }
-                is PendingSensitiveAction.SendSms -> {
-                    val res = UltronPhoneControlEngine.openSmsDraftVerified(appContext, pending.recipient, pending.body)
-                    res.message to res.badge
-                }
-                is PendingSensitiveAction.OpenWhatsAppDraft -> {
-                    val res = UltronPhoneControlEngine.openWhatsAppDraftVerified(appContext, pending.target, pending.message)
-                    res.message to res.badge
-                }
-                is PendingSensitiveAction.SendWhatsApp -> {
-                    val res = UltronPhoneControlEngine.sendWhatsAppDirectVerified(appContext, pending.target, pending.message)
-                    if (res.missingPermission != null && res.banglaPermissionReason != null) {
-                        _pendingPermissionPrompt.value = res.missingPermission to res.banglaPermissionReason
-                    }
-                    res.message to res.badge
-                }
-                is PendingSensitiveAction.DraftEmail -> {
-                    val ok = appLauncher.openEmailDraft(pending.recipient, pending.subject, pending.body)
-                    if (ok) "Opened email draft to ${pending.recipient} (tap Send yourself)" to "EMAIL DRAFT"
-                    else UltronPhoneControlEngine.formatFailure("No email app handled mailto:") to "FAIL"
-                }
-                is PendingSensitiveAction.SendGmail -> {
-                    apiHub.sendGmailMessage(pending.recipient, pending.subject, pending.body).fold(
-                        onSuccess = { msg -> msg to "GMAIL SENT" },
-                        onFailure = { err -> UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Gmail send failed") to "FAIL" }
-                    )
-                }
-                is PendingSensitiveAction.DeleteFile -> {
-                    deleteManagedFile(pending.item)
-                    "Deleted ${pending.item.name} (confirmed)" to "DELETED"
-                }
-            }
+            val resultMsg = executePendingSensitiveAction(pending)
             val convId = _activeConversationId.value
             if (convId != null) {
                 db.messageDao().insert(
@@ -3512,22 +3706,27 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             refreshMissingPermissions()
-            val s = prefs.current()
-            if (s.autoSpeakReplies) {
-                voiceEngine.speak(
-                    text = resultMsg.first,
-                    languageTag = UltronPhoneControlEngine.detectTtsLocaleTag(resultMsg.first),
-                    preferredVoiceName = s.selectedVoiceName,
-                    speed = s.speechSpeed,
-                    pitch = s.speechPitch,
-                    volume = s.voiceVolume
-                )
-            }
+            speakBriefLine(resultMsg.first)
         }
     }
 
     fun dismissPendingAction() {
+        val pending = _pendingAction.value
         _pendingAction.value = null
+        voiceConfirmRetryCount = 0
+        if (pending != null) {
+            val cls = safetyClassFor(pending)
+            val nextRules = UltronSmartSafetyEngine.recordCancel(
+                SafetyRuleState.fromJson(settings.value.smartSafetyRulesJson),
+                cls
+            )
+            updateSettings { it.copy(smartSafetyRulesJson = nextRules.toJson()) }
+        }
+    }
+
+    fun resetSmartSafetyRules() {
+        updateSettings { it.copy(smartSafetyRulesJson = "") }
+        showBanner("Smart Safety learned rules cleared, Sir.")
     }
 
     fun refreshMissingPermissions() {
@@ -5264,6 +5463,77 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         updateSettings { it.copy(themeSyncReactor = enabled) }
     }
 
+    fun setPanelStyle(panelStyleId: String) {
+        val clean = com.example.ui.theme.UltronPanelStyle.fromId(panelStyleId).id
+        updateSettings { s ->
+            val mode = com.example.ui.theme.UltronExperienceMode.fromId(s.activeExperienceMode)
+            val updatedBundle = currentModeBundleFrom(s, mode).copy(panelStyle = clean).serialize()
+            s.copy(
+                panelStyle = clean,
+                jarvisModeBundleJson = if (mode == com.example.ui.theme.UltronExperienceMode.JARVIS) updatedBundle else s.jarvisModeBundleJson,
+                ultronModeBundleJson = if (mode == com.example.ui.theme.UltronExperienceMode.ULTRON) updatedBundle else s.ultronModeBundleJson
+            )
+        }
+    }
+
+    private fun currentModeBundleFrom(
+        s: com.example.data.local.JarvisSettings,
+        mode: com.example.ui.theme.UltronExperienceMode
+    ): com.example.ui.theme.UltronModeBundle {
+        val raw = if (mode == com.example.ui.theme.UltronExperienceMode.JARVIS) s.jarvisModeBundleJson else s.ultronModeBundleJson
+        return com.example.ui.theme.UltronModeBundle.deserialize(raw, mode)
+    }
+
+    /**
+     * Switches between JARVIS Mode and ULTRON Mode as a one-tap bundle while saving
+     * the outgoing mode's user overrides and restoring the incoming mode's choices.
+     */
+    fun applyExperienceMode(targetMode: com.example.ui.theme.UltronExperienceMode) {
+        updateSettings { s ->
+            val prevMode = com.example.ui.theme.UltronExperienceMode.fromId(s.activeExperienceMode)
+            val prevReactor = ArcReactorConfig.deserialize(s.arcReactorConfigJson)
+            val savedOutgoing = com.example.ui.theme.UltronModeBundle(
+                mode = prevMode,
+                themeId = s.hudTheme,
+                reactorDesign = prevReactor.design.name,
+                reactorCoreHex = prevReactor.coreColorHex,
+                reactorRingHex = prevReactor.ringColorHex,
+                avatarStyle = s.avatarStyle,
+                avatarEyeColor = s.avatarEyeColor,
+                iconPackStyle = s.iconPackStyle,
+                panelStyle = s.panelStyle,
+                soundProfile = if (prevMode == com.example.ui.theme.UltronExperienceMode.JARVIS) "CALM" else "TACTICAL"
+            ).serialize()
+
+            val nextBundle = currentModeBundleFrom(s, targetMode)
+            val customs = UltronThemeSpec.deserializeList(s.customThemesJson)
+            val nextTheme = UltronThemeLibrary.resolveById(nextBundle.themeId, customs)
+            val nextDesign = com.example.engine.ArcReactorDesign.entries.firstOrNull {
+                it.name == nextBundle.reactorDesign
+            } ?: prevReactor.design
+            val nextReactor = prevReactor.copy(
+                design = nextDesign,
+                coreColorHex = nextBundle.reactorCoreHex,
+                ringColorHex = nextBundle.reactorRingHex
+            ).serialize()
+
+            s.copy(
+                activeExperienceMode = targetMode.id,
+                jarvisModeBundleJson = if (prevMode == com.example.ui.theme.UltronExperienceMode.JARVIS) savedOutgoing else s.jarvisModeBundleJson,
+                ultronModeBundleJson = if (prevMode == com.example.ui.theme.UltronExperienceMode.ULTRON) savedOutgoing else s.ultronModeBundleJson,
+                hudTheme = nextTheme.id,
+                activeThemeJson = nextTheme.serialize(),
+                arcReactorConfigJson = nextReactor,
+                avatarStyle = nextBundle.avatarStyle,
+                avatarEyeColor = nextBundle.avatarEyeColor,
+                iconPackStyle = nextBundle.iconPackStyle,
+                panelStyle = nextBundle.panelStyle,
+                themeMode = if (nextTheme.isLightTheme) "LIGHT" else "DARK"
+            )
+        }
+        showBanner("${targetMode.title} activated")
+    }
+
     fun refreshWorldInfoWeather() {
         viewModelScope.launch {
             if (_weatherReport.value != null) return@launch
@@ -6803,6 +7073,434 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             verified = true
         )
         showBanner("All ULTRON background services, overlays, and media streams stopped.")
+    }
+
+    // ------------------------------------------------------------------
+    // Prompt Library draft transfer & Voice Profile Preset
+    // ------------------------------------------------------------------
+
+    fun queuePromptDraft(prompt: String) {
+        _pendingChatDraft.value = prompt
+    }
+
+    fun consumePromptDraft(): String? {
+        val v = _pendingChatDraft.value
+        _pendingChatDraft.value = null
+        return v
+    }
+
+    fun applyVoiceProfilePreset(preset: String) {
+        val (pitch, volume) = UltronQuickToolsEngine.voiceProfileDefaults(preset)
+        updateSettings {
+            it.copy(
+                voiceProfilePreset = preset.uppercase(),
+                speechPitch = pitch,
+                voiceVolume = volume
+            )
+        }
+        showBanner("Voice profile set: ${preset.uppercase()}")
+    }
+
+    // ------------------------------------------------------------------
+    // Grocery List (Room DB) & Water Reminder (WorkManager)
+    // ------------------------------------------------------------------
+
+    fun addGroceryItem(name: String, quantity: String = "1", category: String = "General") {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.groceryItemDao().insert(GroceryItemEntity(name = name, quantity = quantity, category = category))
+        }
+    }
+
+    fun toggleGroceryItem(item: GroceryItemEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.groceryItemDao().update(item)
+        }
+    }
+
+    fun deleteGroceryItem(item: GroceryItemEntity) {
+        lastUndoLabel = "Restore ${item.name}"
+        lastUndoCallback = {
+            withContext(Dispatchers.IO) {
+                db.groceryItemDao().insert(item.copy(id = 0))
+            }
+            "restored ${item.name}"
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            db.groceryItemDao().delete(item)
+        }
+        showBanner("Removed ${item.name}. Say 'undo' to restore.")
+    }
+
+    fun clearCheckedGroceryItems() {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.groceryItemDao().clearChecked()
+        }
+    }
+
+    fun toggleWaterReminder(enabled: Boolean) {
+        val wm = androidx.work.WorkManager.getInstance(appContext)
+        val workName = "ultron_water_reminder_2h"
+        if (!enabled) {
+            wm.cancelUniqueWork(workName)
+            showBanner("Water reminder turned off.")
+            return
+        }
+        val req = androidx.work.PeriodicWorkRequestBuilder<JarvisReminderWorker>(2, java.util.concurrent.TimeUnit.HOURS)
+            .setInputData(
+                androidx.work.Data.Builder()
+                    .putString(JarvisReminderWorker.KEY_TITLE, "Hydration Check")
+                    .putString(JarvisReminderWorker.KEY_BODY, "Time to drink a glass of water!")
+                    .build()
+            )
+            .build()
+        wm.enqueueUniquePeriodicWork(
+            workName,
+            androidx.work.ExistingPeriodicWorkPolicy.UPDATE,
+            req
+        )
+        showBanner("Water reminder scheduled every 2 hours.")
+    }
+
+    // ------------------------------------------------------------------
+    // Social Media Manager Mode (Research + 3 Posts + Posting Flow + Stats)
+    // ------------------------------------------------------------------
+
+    private suspend fun insertSocialChatMessage(role: String, content: String, badge: String? = null) {
+        val convId = _activeConversationId.value ?: run {
+            val created = db.conversationDao().insert(ConversationEntity(title = "Social Manager"))
+            _activeConversationId.value = created
+            created
+        }
+        db.messageDao().insert(
+            MessageEntity(
+                conversationId = convId,
+                role = role,
+                content = content,
+                actionBadge = badge
+            )
+        )
+        db.conversationDao().touch(convId)
+    }
+
+    private fun handleSocialProfileReply(reply: String, forceSpeak: Boolean) {
+        val existing = SocialProfile.fromJson(settings.value.socialProfile)
+        val updated = UltronSocialManagerEngine.parseSocialProfileReply(reply, existing)
+        updateSettings { it.copy(socialProfile = updated.toJson()) }
+        val pending = pendingSocialMatchAfterProfile
+        pendingSocialMatchAfterProfile = null
+        _socialSession.value = _socialSession.value.copy(awaitingProfile = false)
+
+        viewModelScope.launch {
+            insertSocialChatMessage("user", reply)
+            val ack = if (updated.skipped) {
+                "Okay, Brand Profile skipped for now. You can edit it anytime in Social Manager."
+            } else {
+                "Saved! ${updated.chipLabel} (${updated.language}, ${updated.tone})."
+            }
+            insertSocialChatMessage("model", ack, "SOCIAL_PROFILE")
+            if (pending != null) {
+                executeSocialAction(pending, updated, forceSpeak)
+            }
+        }
+    }
+
+    private fun handleSocialManagerCommand(rawText: String, match: SocialIntentMatch, forceSpeak: Boolean) {
+        viewModelScope.launch {
+            insertSocialChatMessage("user", rawText)
+            if (match.subAction == SocialSubAction.MARK_POSTED) {
+                markSocialPostDone("")
+                insertSocialChatMessage(
+                    "model",
+                    "Awesome! Marked as POSTED in your Social tracker. Paste the post link in the floating card if you want to save it.",
+                    "SOCIAL_DONE"
+                )
+                return@launch
+            }
+
+            val profile = SocialProfile.fromJson(prefs.current().socialProfile)
+            if (!profile.isConfigured && match.subAction in setOf(SocialSubAction.GENERATE_POST, SocialSubAction.IDEAS, SocialSubAction.BIO)) {
+                pendingSocialMatchAfterProfile = match
+                _socialSession.value = _socialSession.value.copy(
+                    active = true,
+                    platform = match.platform,
+                    topic = match.topic,
+                    goal = match.goal,
+                    awaitingProfile = true,
+                    pendingUserPrompt = rawText
+                )
+                insertSocialChatMessage(
+                    "model",
+                    UltronSocialManagerEngine.buildBrandProfilePromptQuestions(),
+                    "SOCIAL_PROFILE"
+                )
+                return@launch
+            }
+
+            updateSettings { it.copy(socialLastPlatform = match.platform.name) }
+            executeSocialAction(match, profile, forceSpeak)
+        }
+    }
+
+    private suspend fun executeSocialAction(match: SocialIntentMatch, profile: SocialProfile, forceSpeak: Boolean) {
+        val pastPosts = withContext(Dispatchers.IO) { db.socialPostDao().getAllSnapshot() }
+        val analytics = UltronSocialManagerEngine.calculateAnalytics(pastPosts)
+        val model = prefs.current().preferredModel
+
+        when (match.subAction) {
+            SocialSubAction.STATS -> {
+                val summary = if (pastPosts.isEmpty()) {
+                    "No social posts logged yet. Generate a post and tap Use this to start tracking reach & likes!"
+                } else {
+                    "Page Stats:\n• Posts tracked: ${analytics.totalPosts}\n• Total reach: ${analytics.totalReach} (Avg ${analytics.avgReach})\n• Total likes: ${analytics.totalLikes}\n• Best hashtag: ${analytics.bestHashtag}\n• Best time: ${analytics.bestPostingTime}\n• Next move: ${analytics.nextPostSuggestion}"
+                }
+                insertSocialChatMessage("model", summary, "SOCIAL_STATS")
+                if (forceSpeak || prefs.current().autoSpeakReplies) {
+                    voiceEngine.speak(summary, languageTag = prefs.current().voiceLanguage)
+                }
+            }
+            SocialSubAction.BEST_TIME -> {
+                val msg = "Best posting time for ${match.platform.displayName}: ${analytics.bestPostingTime} (based on your saved stats and niche engagement peaks)."
+                insertSocialChatMessage("model", msg, "SOCIAL_TIME")
+            }
+            SocialSubAction.HASHTAGS -> {
+                val topic = match.topic.ifBlank { profile.niche.ifBlank { "tech tips" } }
+                val fallback = "#${topic.replace(Regex("[^a-zA-Z0-9]"), "")} #${match.platform.displayName}Growth #ViralPost #Trending2027 #ContentCreator #DailyTips #ExplorePage #ReachMore #MustSee #ShareNow #SmartTips #CreatorLife #AudienceGrowth #ReelsDaily #SocialTips"
+                val out = aiEngine.generateSocialUtilityText(
+                    prompt = "Generate exactly 15 high-reach hashtags (mix of broad + niche) for ${match.platform.displayName} about '$topic'. Output only hashtags separated by spaces.",
+                    preferredModel = model,
+                    fallback = fallback
+                )
+                insertSocialChatMessage("model", "15 Hashtags for '$topic':\n\n$out", "SOCIAL_HASHTAGS")
+            }
+            SocialSubAction.BIO -> {
+                val niche = profile.niche.ifBlank { match.topic.ifBlank { "helpful digital tips" } }
+                val fallback = "1. Helping people master $niche | Daily short tips\n2. Practical $niche ideas in ${profile.language} | Follow for more\n3. Simple $niche tricks that save time | New posts every week"
+                val out = aiEngine.generateSocialUtilityText(
+                    prompt = "Write 3 concise, high-converting bio options for ${match.platform.displayName}. Niche: $niche. Audience: ${profile.audience}. Tone: ${profile.tone}. Language: ${profile.language}. Numbered 1-3.",
+                    preferredModel = model,
+                    fallback = fallback
+                )
+                insertSocialChatMessage("model", "3 Bio Options (${match.platform.displayName}):\n\n$out", "SOCIAL_BIO")
+            }
+            SocialSubAction.IDEAS -> {
+                val niche = profile.niche.ifBlank { match.topic.ifBlank { "practical tips" } }
+                val fallback = "1. Top 3 mistakes in $niche\n2. Quick 60-second beginner checklist\n3. Myth vs Reality in $niche\n4. Before vs After mini case study\n5. Ask your audience: biggest struggle?"
+                val out = aiEngine.generateSocialUtilityText(
+                    prompt = "Give 5 viral post ideas for ${match.platform.displayName} in niche '$niche'. Best past topic: ${analytics.nextPostSuggestion}. Language: ${profile.language}. Numbered 1-5, short lines.",
+                    preferredModel = model,
+                    fallback = fallback
+                )
+                insertSocialChatMessage("model", "5 Next Post Ideas:\n\n$out", "SOCIAL_IDEAS")
+            }
+            SocialSubAction.REWRITE -> {
+                val oldPost = pastPosts.firstOrNull()
+                val topic = oldPost?.topic?.ifBlank { oldPost.hook.take(40) } ?: profile.niche
+                generateSocialPostPack(match.platform, topic, match.goal, postToChat = true)
+            }
+            SocialSubAction.GENERATE_POST, SocialSubAction.MARK_POSTED -> {
+                generateSocialPostPack(match.platform, match.topic, match.goal, postToChat = true)
+            }
+        }
+    }
+
+    fun generateSocialPostPack(
+        platform: SocialPlatform,
+        topic: String,
+        goal: String,
+        postToChat: Boolean = false
+    ) {
+        viewModelScope.launch {
+            val profile = SocialProfile.fromJson(prefs.current().socialProfile)
+            _socialSession.value = _socialSession.value.copy(
+                active = true,
+                platform = platform,
+                topic = topic,
+                goal = goal,
+                isLoading = true
+            )
+            val isOnline = UltronOfflineEngine.isInternetAvailable(appContext)
+            val pastPosts = withContext(Dispatchers.IO) { db.socialPostDao().getAllSnapshot() }
+            val snippets = if (isOnline) {
+                val queries = UltronSocialManagerEngine.buildWebResearchQueries(
+                    topic.ifBlank { profile.niche },
+                    platform
+                )
+                runCatching {
+                    webIntel.searchDuckDuckGoHtml(queries.first(), maxResults = 3)
+                        .getOrNull()
+                        .orEmpty()
+                        .map { "${it.title}: ${it.snippet}" }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+
+            val research = UltronSocialManagerEngine.summarizeResearch(
+                webSnippets = snippets,
+                pastPosts = pastPosts,
+                platform = platform,
+                isOffline = !isOnline
+            )
+            val options = aiEngine.generateSocialPostOptions(
+                profile = profile,
+                platform = platform,
+                topic = topic,
+                goal = goal,
+                research = research,
+                preferredModel = prefs.current().preferredModel
+            )
+
+            _socialSession.value = SocialSessionState(
+                active = true,
+                platform = platform,
+                topic = topic,
+                goal = goal,
+                research = research,
+                options = options,
+                isLoading = false,
+                awaitingProfile = false
+            )
+
+            if (postToChat) {
+                val offlinePrefix = if (!isOnline) "Offline — writing from your profile.\n" else ""
+                val msg = buildString {
+                    append(offlinePrefix)
+                    appendLine("${profile.chipLabel}")
+                    appendLine("• ${research.trendingBullet}")
+                    appendLine("• ${research.historyBullet}")
+                    appendLine("• ${research.avoidBullet}")
+                    append("3 ready ${platform.displayName} post cards are below — tap 'Use this' to copy, open ${platform.displayName}, and follow the step checklist.")
+                }
+                insertSocialChatMessage("model", msg, "SOCIAL_MANAGER")
+            }
+        }
+    }
+
+    fun copySocialCaption(captionText: String) {
+        val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("ULTRON Social Post", captionText))
+        android.widget.Toast.makeText(appContext, "Caption copied", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    fun useSocialPostOption(platform: SocialPlatform, option: SocialPostOption) {
+        val fullCaption = option.fullCaptionText
+        copySocialCaption(fullCaption)
+        UltronSocialManagerEngine.launchPlatformShare(appContext, platform, fullCaption)
+
+        viewModelScope.launch {
+            val savedId = withContext(Dispatchers.IO) {
+                db.socialPostDao().insert(
+                    SocialPostEntity(
+                        platform = platform.name,
+                        topic = _socialSession.value.topic.ifBlank { option.hook.take(40) },
+                        hook = option.hook,
+                        caption = option.caption,
+                        cta = option.cta,
+                        hashtags = option.hashtags.joinToString(" "),
+                        imageIdea = option.imageIdea,
+                        bestTime = option.bestTime,
+                        viralScore = option.viralScore,
+                        viralReason = option.viralReason,
+                        status = "DRAFT"
+                    )
+                )
+            }
+            _socialPostingFlow.value = SocialPostingFlowState(
+                active = true,
+                platform = platform,
+                postOption = option,
+                savedPostId = savedId,
+                currentStepIndex = 2,
+                completedSteps = setOf(0, 1),
+                awaitingPostLink = false
+            )
+            val stepText = UltronSocialManagerEngine.stepVoicePrompt(2, platform, option.language)
+            if (prefs.current().autoSpeakReplies) {
+                voiceEngine.speak(stepText, languageTag = prefs.current().voiceLanguage)
+            }
+        }
+    }
+
+    fun translateSocialOption(option: SocialPostOption) {
+        viewModelScope.launch {
+            val isBangla = option.language.contains("bangla", true) ||
+                option.language.contains("banglish", true) ||
+                option.caption.any { it in '\u0980'..'\u09FF' }
+            val targetLang = if (isBangla) "English" else "Bangla"
+            val translatedCaption = aiEngine.translateShortTurn(option.caption, if (isBangla) "bn" else "en", if (isBangla) "en" else "bn")
+            val translatedHook = aiEngine.translateShortTurn(option.hook, if (isBangla) "bn" else "en", if (isBangla) "en" else "bn")
+            val updated = _socialSession.value.options.map {
+                if (it.id == option.id) it.copy(hook = translatedHook, caption = translatedCaption, language = targetLang)
+                else it
+            }
+            _socialSession.value = _socialSession.value.copy(options = updated)
+        }
+    }
+
+    fun speakNextSocialStep() {
+        val current = _socialPostingFlow.value
+        if (!current.active) return
+        val nextStep = current.currentStepIndex.coerceIn(0, 4)
+        val lang = current.postOption?.language ?: "Banglish"
+        val prompt = UltronSocialManagerEngine.stepVoicePrompt(nextStep, current.platform, lang)
+        voiceEngine.speak(prompt, languageTag = settings.value.voiceLanguage)
+        showBanner(prompt)
+        _socialPostingFlow.value = current.copy(
+            completedSteps = current.completedSteps + nextStep,
+            currentStepIndex = (nextStep + 1).coerceAtMost(4)
+        )
+    }
+
+    fun markSocialPostDone(postUrl: String) {
+        val current = _socialPostingFlow.value
+        val id = current.savedPostId
+        viewModelScope.launch(Dispatchers.IO) {
+            if (id != null) {
+                db.socialPostDao().getById(id)?.let { existing ->
+                    db.socialPostDao().update(
+                        existing.copy(
+                            status = "POSTED",
+                            postUrl = postUrl.ifBlank { existing.postUrl }
+                        )
+                    )
+                }
+            }
+        }
+        if (!current.awaitingPostLink && postUrl.isBlank()) {
+            _socialPostingFlow.value = current.copy(
+                completedSteps = setOf(0, 1, 2, 3, 4),
+                awaitingPostLink = true
+            )
+        } else {
+            _socialPostingFlow.value = SocialPostingFlowState()
+            showBanner("Post saved to Social tracker!")
+        }
+    }
+
+    fun dismissSocialPostingFlow() {
+        _socialPostingFlow.value = SocialPostingFlowState()
+    }
+
+    fun dismissSocialSession() {
+        _socialSession.value = SocialSessionState()
+    }
+
+    fun updateSocialPostStats(id: Long, reach: Int, likes: Int, comments: Int, shares: Int, url: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.socialPostDao().getById(id)?.let { existing ->
+                db.socialPostDao().update(
+                    existing.copy(
+                        reach = reach,
+                        likes = likes,
+                        comments = comments,
+                        shares = shares,
+                        postUrl = url.ifBlank { existing.postUrl },
+                        status = "POSTED"
+                    )
+                )
+            }
+        }
+        showBanner("Post stats updated — future posts will learn from this!")
     }
 
     override fun onCleared() {

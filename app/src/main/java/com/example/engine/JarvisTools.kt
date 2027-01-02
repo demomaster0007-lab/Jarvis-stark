@@ -296,4 +296,17 @@ object JarvisTools {
             else -> "NO OBVIOUS SCAM INDICATORS: Standard text patterns observed."
         }
     }
+
+    /** Detects Social Media Manager commands in Bangla / Hindi / English. */
+    fun parseSocialManagerIntent(rawInput: String): SocialIntentMatch? {
+        return UltronSocialManagerEngine.detectSocialIntent(rawInput)
+    }
+
+    /** Returns true if spoken input matches any user-configured interrupt phrase ('stop', 'chup', 'bas'). */
+    fun isInterruptWord(rawInput: String, interruptWordsCsv: String): Boolean {
+        val cleaned = rawInput.trim().lowercase().replace(Regex("[^a-z\\s\u0980-\u09FF\u0900-\u097F]"), "").trim()
+        if (cleaned.isBlank()) return false
+        val words = interruptWordsCsv.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        return words.any { cleaned == it || cleaned.split(Regex("\\s+")).size <= 2 && cleaned.contains(it) }
+    }
 }

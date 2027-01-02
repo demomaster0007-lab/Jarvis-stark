@@ -184,6 +184,9 @@ class JarvisVoiceEngine(private val context: Context) {
     private var lastContinuousMode: Boolean = false
     private var silentRetryCount: Int = 0
     private var busyRetryDone: Boolean = false
+    private var serverDisconnectRetries: Int = 0
+    private var serverErrorShownOnce: Boolean = false
+    private var forceOnDeviceRecognizer: Boolean = false
     private var usingOnDeviceRecognizer: Boolean = false
     private var userCancelledListening: Boolean = false
 
@@ -403,6 +406,9 @@ class JarvisVoiceEngine(private val context: Context) {
         userCancelledListening = false
         silentRetryCount = 0
         busyRetryDone = false
+        serverDisconnectRetries = 0
+        serverErrorShownOnce = false
+        forceOnDeviceRecognizer = false
 
         runOnMain { launchRecognizerInternal(languageTag) }
     }
@@ -410,7 +416,7 @@ class JarvisVoiceEngine(private val context: Context) {
     private fun startBargeInWatchIfConfigured() {
         val cb = onBargeInCallback ?: return
         if (!bargeInEnabled || _isListening.value || bargeInMonitor.isMonitoring.value) return
-        // Longer echo guard (1500 ms) + firmer voiced frame count (16) so Ultron never interrupts itself
+        // Longer echo guard (1500 ms) + firmer voiced frame count (24) so Ultron never interrupts itself
         bargeInMonitor.startMonitoring(
             sensitivity = (bargeInSensitivity * 0.65f).coerceIn(0.30f, 0.52f),
             requiredVoicedFrames = BARGE_IN_REQUIRED_VOICED_FRAMES,
@@ -441,9 +447,13 @@ class JarvisVoiceEngine(private val context: Context) {
         bargeInMonitor.stopMonitoring()
         runCatching {
             if (speechRecognizer == null) {
-                val canUseOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    SpeechRecognizer.isOnDeviceRecognitionAvailable(context) &&
-                    (languageTag == "auto" || languageTag.startsWith("en", ignoreCase = true))
+                val onDeviceAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+                val canUseOnDevice = onDeviceAvailable && (
+                    forceOnDeviceRecognizer ||
+                        languageTag == "auto" ||
+                        languageTag.startsWith("en", ignoreCase = true)
+                    )
                 speechRecognizer = if (canUseOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     usingOnDeviceRecognizer = true
                     SpeechRecognizer.createOnDeviceSpeechRecognizer(context.applicationContext)
@@ -860,9 +870,15 @@ class JarvisVoiceEngine(private val context: Context) {
 
     private fun createRecognitionListener() = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
+            serverDisconnectRetries = 0
+            serverErrorShownOnce = false
             _isListening.value = true
             _voiceError.value = null
-            _recognitionStatus.value = "Listening — speak now"
+            _recognitionStatus.value = if (usingOnDeviceRecognizer) {
+                "Listening (On-device) — speak now"
+            } else {
+                "Listening — speak now"
+            }
         }
 
         override fun onBeginningOfSpeech() {
@@ -895,10 +911,59 @@ class JarvisVoiceEngine(private val context: Context) {
                 return
             }
 
+            if (error == ERROR_SERVER_DISCONNECTED_CODE) {
+                val canSwitchOnDevice = !usingOnDeviceRecognizer &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+                when (
+                    decideServerDisconnectAction(
+                        retries = serverDisconnectRetries,
+                        canUseOnDevice = canSwitchOnDevice,
+                        isSpeaking = _isSpeaking.value,
+                        userCancelled = userCancelledListening
+                    )
+                ) {
+                    ServerDisconnectAction.IGNORE -> {
+                        _recognitionStatus.value = "Standby"
+                    }
+                    ServerDisconnectAction.RETRY_BACKOFF -> {
+                        serverDisconnectRetries++
+                        _recognitionStatus.value = "Reconnecting speech service..."
+                        mainHandler.postDelayed({
+                            if (!userCancelledListening && !_isSpeaking.value) {
+                                recreateAndRetryListening()
+                            }
+                        }, SERVER_DISCONNECT_BACKOFF_MS)
+                    }
+                    ServerDisconnectAction.SWITCH_ON_DEVICE -> {
+                        serverDisconnectRetries++
+                        forceOnDeviceRecognizer = true
+                        _recognitionStatus.value = "Switching to on-device speech..."
+                        mainHandler.postDelayed({
+                            if (!userCancelledListening && !_isSpeaking.value) {
+                                recreateAndRetryListening()
+                            }
+                        }, SERVER_DISCONNECT_BACKOFF_MS)
+                    }
+                    ServerDisconnectAction.FAIL_SHOW_ONCE -> {
+                        _recognitionStatus.value = "Idle"
+                        if (!serverErrorShownOnce) {
+                            serverErrorShownOnce = true
+                            _voiceError.value = "Speech service disconnected. Tap the mic to retry."
+                        }
+                    }
+                }
+                return
+            }
+
             if ((error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) && !busyRetryDone) {
                 busyRetryDone = true
                 _recognitionStatus.value = "Resetting audio stream..."
-                mainHandler.postDelayed({ recreateAndRetryListening() }, 250L)
+                mainHandler.postDelayed({
+                    if (!userCancelledListening && !_isSpeaking.value) {
+                        recreateAndRetryListening()
+                    }
+                }, 250L)
                 return
             }
 
@@ -938,6 +1003,8 @@ class JarvisVoiceEngine(private val context: Context) {
             _recognitionStatus.value = if (text.isNotBlank()) "Recognized" else "Standby"
             if (text.isNotBlank()) {
                 silentRetryCount = 0
+                serverDisconnectRetries = 0
+                serverErrorShownOnce = false
                 onFinalResultCallback?.invoke(text)
             }
         }
@@ -970,10 +1037,33 @@ class JarvisVoiceEngine(private val context: Context) {
         tts = null
     }
 
+    enum class ServerDisconnectAction {
+        IGNORE,
+        RETRY_BACKOFF,
+        SWITCH_ON_DEVICE,
+        FAIL_SHOW_ONCE
+    }
+
     companion object {
         const val BARGE_IN_GUARD_DELAY_MS: Long = 1500L
-        const val BARGE_IN_REQUIRED_VOICED_FRAMES: Int = 16
+        const val BARGE_IN_REQUIRED_VOICED_FRAMES: Int = 24
         const val POST_TTS_LISTEN_COOLDOWN_MS: Long = 1200L
+        const val ERROR_SERVER_DISCONNECTED_CODE: Int = 11
+        const val SERVER_DISCONNECT_BACKOFF_MS: Long = 800L
+        const val SERVER_DISCONNECT_MAX_RETRIES: Int = 2
+
+        /** Pure decision helper for SpeechRecognizer error 11 (ERROR_SERVER_DISCONNECTED). */
+        fun decideServerDisconnectAction(
+            retries: Int,
+            canUseOnDevice: Boolean,
+            isSpeaking: Boolean,
+            userCancelled: Boolean
+        ): ServerDisconnectAction {
+            if (userCancelled || isSpeaking) return ServerDisconnectAction.IGNORE
+            if (retries < SERVER_DISCONNECT_MAX_RETRIES) return ServerDisconnectAction.RETRY_BACKOFF
+            if (canUseOnDevice) return ServerDisconnectAction.SWITCH_ON_DEVICE
+            return ServerDisconnectAction.FAIL_SHOW_ONCE
+        }
 
         /** Scores fallback device TTS voice name/quality without requiring a live Voice instance. */
         fun scoreFallbackVoiceMetadata(name: String, quality: Int, isNetworkRequired: Boolean): Int {

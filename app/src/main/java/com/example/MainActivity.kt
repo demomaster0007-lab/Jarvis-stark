@@ -278,7 +278,8 @@ class MainActivity : ComponentActivity() {
                     animationLevel = settings.animationLevel,
                     backgroundStyle = settings.backgroundStyle,
                     glassBlurEnabled = settings.glassBlurEnabled,
-                    hapticsEnabled = settings.hapticsEnabled
+                    hapticsEnabled = settings.hapticsEnabled,
+                    panelStyle = settings.panelStyle
                 ) {
                     JarvisRootApp(
                         viewModel = vm,
@@ -832,6 +833,22 @@ fun JarvisRootApp(
                                     onBack = { navController.popBackStack() }
                                 )
                             }
+                            composable("social_manager") {
+                                com.example.ui.screens.SocialManagerScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable("quick_tools") {
+                                com.example.ui.screens.UltronQuickToolsScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() },
+                                    onInsertPromptToChat = { prompt ->
+                                        viewModel.queuePromptDraft(prompt)
+                                        navigatePrimary("chat")
+                                    }
+                                )
+                            }
                         }
 
                         // Extended External Display Presentation Host
@@ -907,6 +924,15 @@ fun JarvisRootApp(
                 onRequestPip = onRequestPip,
                 onOpenFilesRoute = { navigatePrimary("file_manager") }
             )
+
+            // Floating Social Posting Checklist Overlay (Play-policy safe manual Post flow with Next Step voice guide)
+            val socialPostingState by viewModel.socialPostingFlow.collectAsStateWithLifecycle()
+            com.example.ui.components.SocialPostingChecklistOverlay(
+                state = socialPostingState,
+                onNextStepSpeak = { viewModel.speakNextSocialStep() },
+                onMarkPosted = { url -> viewModel.markSocialPostDone(url) },
+                onDismiss = { viewModel.dismissSocialPostingFlow() }
+            )
         }
     }
 
@@ -929,14 +955,19 @@ fun JarvisRootApp(
             },
             text = {
                 Text(
-                    when (action) {
-                        is PendingSensitiveAction.DialCall -> "Call ${action.target}? (Uses ACTION_CALL if permitted, otherwise ACTION_DIAL.)"
-                        is PendingSensitiveAction.SendSms -> "Open SMS draft for ${action.recipient} (never auto-sends)?\n\"${action.body}\""
-                        is PendingSensitiveAction.OpenWhatsAppDraft -> "Open wa.me draft for ${action.target} (never auto-sends)?\n\"${action.message}\""
-                        is PendingSensitiveAction.SendWhatsApp -> "Send this WhatsApp message directly to ${action.target}?\n\"${action.message}\""
-                        is PendingSensitiveAction.DraftEmail -> "Open email draft for ${action.recipient}\nSubject: ${action.subject}\n\n${action.body}"
-                        is PendingSensitiveAction.SendGmail -> "Send this email via Gmail API?\nTo: ${action.recipient}\nSubject: ${action.subject}\n\n${action.body}"
-                        is PendingSensitiveAction.DeleteFile -> "Permanently delete \"${action.item.name}\"?"
+                    buildString {
+                        append(
+                            when (action) {
+                                is PendingSensitiveAction.DialCall -> "Call ${action.target}? (Uses ACTION_CALL if permitted, otherwise ACTION_DIAL.)"
+                                is PendingSensitiveAction.SendSms -> "Open SMS draft for ${action.recipient} (never auto-sends)?\n\"${action.body}\""
+                                is PendingSensitiveAction.OpenWhatsAppDraft -> "Open wa.me draft for ${action.target} (never auto-sends)?\n\"${action.message}\""
+                                is PendingSensitiveAction.SendWhatsApp -> "Send this WhatsApp message directly to ${action.target}?\n\"${action.message}\""
+                                is PendingSensitiveAction.DraftEmail -> "Open email draft for ${action.recipient}\nSubject: ${action.subject}\n\n${action.body}"
+                                is PendingSensitiveAction.SendGmail -> "Send this email via Gmail API?\nTo: ${action.recipient}\nSubject: ${action.subject}\n\n${action.body}"
+                                is PendingSensitiveAction.DeleteFile -> "Delete \"${action.item.name}\"?"
+                            }
+                        )
+                        append("\n\nSay \"haan\" / \"confirm\" or \"na\" / \"cancel\" — no tap required.")
                     }
                 )
             },
