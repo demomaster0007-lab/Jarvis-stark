@@ -302,3 +302,24 @@ data class DesktopWidgetEntity(
     val isVisible: Boolean = true
 )
 
+@Entity(tableName = "expenses")
+data class ExpenseEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val amount: Double,
+    val category: String,
+    val note: String = "",
+    val monthKey: String, // "YYYY-MM"
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "usage_events")
+data class UsageEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: String, // "APP_OPEN" | "COMMAND"
+    val packageName: String = "",
+    val appLabel: String = "",
+    val detail: String = "",
+    val hourOfDay: Int = 0,
+    val dayOfWeek: Int = 1,
+    val timestamp: Long = System.currentTimeMillis()
+)

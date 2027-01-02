@@ -102,7 +102,8 @@ fun HudBackdrop(
     val tokens = LocalUltronThemeTokens.current
     val spec = tokens.spec
     val animSpeed = spec.animationSpeed.coerceIn(0.2f, 2.2f)
-    val animateBg = visualEffects == "FULL" && motion.allowParticlesAndScan
+    val animOff = tokens.animationLevel.equals("OFF", true) || motion.reducedMotion
+    val animateBg = !animOff && visualEffects == "FULL" && (tokens.animationLevel.equals("FULL", true) || motion.allowParticlesAndScan)
     val scanShift = if (animateBg) {
         val t = rememberInfiniteTransition(label = "hud_bg")
         val v by t.animateFloat(
@@ -114,24 +115,27 @@ fun HudBackdrop(
         v
     } else 0.35f
 
+    val bgBrush = when (tokens.backgroundStyle.uppercase()) {
+        "SOLID" -> Brush.verticalGradient(listOf(tokens.background, tokens.background))
+        else -> Brush.verticalGradient(listOf(tokens.background, tokens.secondaryBg, tokens.background))
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(tokens.background, tokens.secondaryBg, tokens.background)
-                )
-            )
+            .background(bgBrush)
     ) {
         if (visualEffects != "MINIMAL") {
-            val wallpaperModel: Any? = when (spec.wallpaperPreset) {
+            val showPhotoWallpaper = tokens.backgroundStyle.equals("PHOTO", true) ||
+                (tokens.backgroundStyle.equals("GRADIENT", true) && spec.wallpaperPreset == WallpaperPreset.CUSTOM_URI)
+            val wallpaperModel: Any? = if (!showPhotoWallpaper) null else when (spec.wallpaperPreset) {
                 WallpaperPreset.COCKPIT_HUD -> R.drawable.img_ultron_cockpit_bg_1798528984419
                 WallpaperPreset.QUANTUM_NEBULA -> R.drawable.img_wallpaper_quantum_nebula_1798535960317
                 WallpaperPreset.OBSIDIAN_METAL -> R.drawable.img_wallpaper_obsidian_metal_1798535961935
                 WallpaperPreset.HOLO_EARTH -> R.drawable.img_ultron_holo_earth_1798528984637
                 WallpaperPreset.CUSTOM_URI -> spec.customWallpaperUri.takeIf { it.isNotBlank() }
                     ?: R.drawable.img_ultron_cockpit_bg_1798528984419
-                else -> null
+                else -> R.drawable.img_wallpaper_quantum_nebula_1798535960317
             }
             if (wallpaperModel != null) {
                 val previewPainter = if (LocalInspectionMode.current && wallpaperModel is Int) {
@@ -217,9 +221,11 @@ fun HudBackdrop(
                     end = Offset(size.width, 1.5.dp.toPx()),
                     strokeWidth = 2.dp.toPx()
                 )
-                if (visualEffects == "FULL" && (spec.wallpaperPreset == WallpaperPreset.NEURAL_GRID || spec.wallpaperPreset == WallpaperPreset.COCKPIT_HUD)) {
-                    val step = 44.dp.toPx()
-                    val gridAlpha = if (tokens.isLight) 0.045f else 0.032f
+                if (tokens.backgroundStyle.equals("GRID", true) ||
+                    (visualEffects == "FULL" && spec.wallpaperPreset == WallpaperPreset.NEURAL_GRID && !tokens.backgroundStyle.equals("SOLID", true))
+                ) {
+                    val step = 36.dp.toPx()
+                    val gridAlpha = if (tokens.isLight) 0.08f else 0.065f
                     var x = 0f
                     while (x < size.width) {
                         drawLine(tokens.primary.copy(alpha = gridAlpha), Offset(x, 0f), Offset(x, size.height), 1f)
@@ -663,8 +669,10 @@ fun HudGlassCard(
     val resolvedBorder = if (borderColor == Color.Unspecified) tokens.border else borderColor
     val resolvedAccent = if (cornerAccent == Color.Unspecified) tokens.primary else cornerAccent
     val shape = RoundedCornerShape(tokens.cornerRadius)
-    val topColor = tokens.surfaceElevated.copy(alpha = tokens.surfaceOpacity.coerceIn(0.35f, 1f))
-    val botColor = tokens.surface.copy(alpha = (tokens.surfaceOpacity * 0.96f).coerceIn(0.32f, 1f))
+    val topAlpha = if (tokens.glassBlurEnabled) tokens.surfaceOpacity.coerceIn(0.45f, 1f) else 1f
+    val botAlpha = if (tokens.glassBlurEnabled) (tokens.surfaceOpacity * 0.94f).coerceIn(0.42f, 1f) else 1f
+    val topColor = tokens.surfaceElevated.copy(alpha = topAlpha)
+    val botColor = tokens.surface.copy(alpha = botAlpha)
 
     Box(
         modifier = modifier
@@ -778,8 +786,8 @@ fun HudFloatingGlassPanel(
                     )
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = JarvisTextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -791,7 +799,7 @@ fun HudFloatingGlassPanel(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close floating panel",
-                        tint = JarvisIce
+                        tint = tokens.primary
                     )
                 }
             }
@@ -806,10 +814,12 @@ fun TelemetryGauge(
     label: String,
     valueText: String,
     fraction: Float,
-    accentColor: Color = JarvisCyan,
+    accentColor: Color = Color.Unspecified,
     size: Dp = 94.dp,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalUltronThemeTokens.current
+    val resolvedAccent = if (accentColor == Color.Unspecified) tokens.primary else accentColor
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -824,7 +834,7 @@ fun TelemetryGauge(
                 val arcSize = Size(this.size.width - inset * 2f, this.size.height - inset * 2f)
                 val topLeft = Offset(inset, inset)
                 drawArc(
-                    color = JarvisCyan.copy(alpha = 0.14f),
+                    color = resolvedAccent.copy(alpha = 0.16f),
                     startAngle = 135f,
                     sweepAngle = 270f,
                     useCenter = false,
@@ -833,7 +843,7 @@ fun TelemetryGauge(
                     style = Stroke(width = stroke, cap = StrokeCap.Round)
                 )
                 drawArc(
-                    color = accentColor,
+                    color = resolvedAccent,
                     startAngle = 135f,
                     sweepAngle = 270f * fraction.coerceIn(0f, 1f),
                     useCenter = false,
@@ -844,16 +854,16 @@ fun TelemetryGauge(
             }
             Text(
                 text = valueText,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
-                color = JarvisArcWhite,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = tokens.textPrimary,
                 maxLines = 1
             )
         }
         Spacer(Modifier.height(4.dp))
         Text(
             text = label.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            color = JarvisTextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.textSecondary,
             maxLines = 1
         )
     }
@@ -900,10 +910,11 @@ fun HudSubScreenHeader(
     onBack: () -> Unit,
     trailing: @Composable (() -> Unit)? = null
 ) {
+    val tokens = LocalUltronThemeTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
@@ -913,21 +924,21 @@ fun HudSubScreenHeader(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Navigate back",
-                tint = JarvisCyan
+                tint = tokens.primary
             )
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = title.uppercase(),
-                style = MaterialTheme.typography.headlineMedium,
-                color = JarvisArcWhite,
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = JarvisTextMuted,
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -942,6 +953,7 @@ fun HudSubScreenHeader(
 
 @Composable
 fun SectionHeaderText(text: String, modifier: Modifier = Modifier) {
+    val tokens = LocalUltronThemeTokens.current
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -949,20 +961,20 @@ fun SectionHeaderText(text: String, modifier: Modifier = Modifier) {
     ) {
         Box(
             modifier = Modifier
-                .width(14.dp)
+                .width(12.dp)
                 .height(2.dp)
-                .background(JarvisCyan)
+                .background(tokens.primary)
         )
         Text(
             text = text.uppercase(),
-            style = MaterialTheme.typography.labelLarge,
-            color = JarvisIce
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = tokens.primary
         )
         Box(
             modifier = Modifier
                 .weight(1f)
                 .height(1.dp)
-                .background(JarvisBorderSubtle)
+                .background(tokens.border)
         )
     }
 }
@@ -971,8 +983,10 @@ fun SectionHeaderText(text: String, modifier: Modifier = Modifier) {
 fun MetricRow(
     label: String,
     value: String,
-    valueColor: Color = JarvisTextPrimary
+    valueColor: Color = Color.Unspecified
 ) {
+    val tokens = LocalUltronThemeTokens.current
+    val resolvedValueColor = if (valueColor == Color.Unspecified) tokens.textPrimary else valueColor
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -983,12 +997,12 @@ fun MetricRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = JarvisTextSecondary
+            color = tokens.textSecondary
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.labelLarge,
-            color = valueColor,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = resolvedValueColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

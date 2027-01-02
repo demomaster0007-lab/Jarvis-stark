@@ -132,7 +132,26 @@ import com.example.ui.screens.SmartHomeScreen
 import com.example.ui.screens.SystemMonitorScreen
 import com.example.ui.screens.TaskManagerScreen
 import com.example.ui.screens.VisionScreen
+import com.example.ui.screens.AboutSettingsScreen
+import com.example.ui.screens.AccessibilitySettingsScreen
+import com.example.ui.screens.AiModelsSettingsScreen
+import com.example.ui.screens.BatteryPerformanceSettingsScreen
+import com.example.ui.screens.GeneralSettingsScreen
+import com.example.ui.screens.HelpFaqSettingsScreen
+import com.example.ui.screens.LogsDiagnosticsSettingsScreen
+import com.example.ui.screens.NotificationsSettingsScreen
+import com.example.ui.screens.OnboardingWizardScreen
+import com.example.ui.screens.PermissionsCenterScreen
+import com.example.ui.screens.PrivacySecuritySettingsScreen
+import com.example.ui.screens.ShortcutsSettingsScreen
+import com.example.ui.screens.StorageSettingsScreen
+import com.example.ui.screens.ThemeStudioScreen
 import com.example.ui.screens.VoiceInteractionScreen
+import com.example.ui.screens.VoiceSpeechSettingsScreen
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisAmber
 import com.example.ui.theme.JarvisBorderBright
@@ -242,7 +261,13 @@ class MainActivity : ComponentActivity() {
                 JarvisTheme(
                     hudTheme = settings.hudTheme,
                     themeSpec = activeThemeSpec,
-                    desktopFontId = settings.desktopFontId
+                    desktopFontId = settings.desktopFontId,
+                    themeMode = settings.themeMode,
+                    fontSizePreset = settings.fontSizePreset,
+                    animationLevel = settings.animationLevel,
+                    backgroundStyle = settings.backgroundStyle,
+                    glassBlurEnabled = settings.glassBlurEnabled,
+                    hapticsEnabled = settings.hapticsEnabled
                 ) {
                     JarvisRootApp(
                         viewModel = vm,
@@ -411,24 +436,17 @@ private data class PrimaryNavTab(
     val icon: ImageVector
 )
 
-private val leftDockTabs = listOf(
+// Flagship 5-tab bottom navigation: Home, Chat, Tools, Automation, Settings
+private val primaryTabs = listOf(
     PrimaryNavTab("core", "Home", Icons.Default.Home),
     PrimaryNavTab("chat", "Chat", Icons.AutoMirrored.Filled.Chat),
-    PrimaryNavTab("device_control", "Control", Icons.Default.SportsEsports),
-    PrimaryNavTab("media_player", "Media", Icons.Default.PlayArrow),
-    PrimaryNavTab("file_manager", "Files", Icons.Default.FolderOpen)
-)
-
-private val rightDockTabs = listOf(
     PrimaryNavTab("assistant_tools", "Tools", Icons.Default.Build),
     PrimaryNavTab("automations", "Automation", Icons.Default.SmartToy),
-    PrimaryNavTab("memory_center", "Memory", Icons.Default.Memory),
-    PrimaryNavTab("privacy", "Security", Icons.Default.Security),
-    PrimaryNavTab("action_themes", "Themes", Icons.Default.Palette),
-    PrimaryNavTab("action_power", "Power", Icons.Default.PowerSettingsNew)
+    PrimaryNavTab("settings", "Settings", Icons.Default.Settings)
 )
 
-private val primaryTabs = leftDockTabs + rightDockTabs
+private val leftDockTabs = primaryTabs.take(2)
+private val rightDockTabs = primaryTabs.drop(2)
 
 @Composable
 fun JarvisRootApp(
@@ -446,12 +464,13 @@ fun JarvisRootApp(
     val pendingAction by viewModel.pendingAction.collectAsStateWithLifecycle()
 
     val primaryRoutes = remember {
-        setOf("core", "chat", "device_control", "file_manager", "automations", "memory_center", "privacy", "settings", "app_launcher", "assistant_tools")
+        setOf("core", "chat", "assistant_tools", "automations", "settings")
     }
     val showPrimaryNav = currentRoute in primaryRoutes
     var showBootSequence by remember { mutableStateOf(settings.cinematicStartup) }
     var showThemesDialog by remember { mutableStateOf(false) }
     var showPowerDialog by remember { mutableStateOf(false) }
+    var onboardingChecked by remember { mutableStateOf(false) }
     val isWakeServiceRunning by viewModel.isWakeServiceRunning.collectAsStateWithLifecycle()
     val isWakePrivacyMuted by viewModel.isWakePrivacyMuted.collectAsStateWithLifecycle()
 
@@ -466,6 +485,12 @@ fun JarvisRootApp(
         if (!bootNavApplied && settings.bootIntoDesktop) {
             bootNavApplied = true
             navController.navigate("desktop_workspace") { launchSingleTop = true }
+        }
+    }
+    LaunchedEffect(showBootSequence, settings.onboardingCompleted) {
+        if (!onboardingChecked && !showBootSequence && !settings.onboardingCompleted) {
+            onboardingChecked = true
+            navController.navigate("onboarding") { launchSingleTop = true }
         }
     }
 
@@ -571,9 +596,15 @@ fun JarvisRootApp(
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
+                        val animOff = settings.animationLevel.equals("OFF", true) || settings.reducedMotion
+                        val navAnimMs = if (animOff) 0 else 220
                         NavHost(
                             navController = navController,
                             startDestination = "core",
+                            enterTransition = { fadeIn(tween(navAnimMs)) },
+                            exitTransition = { fadeOut(tween(navAnimMs)) },
+                            popEnterTransition = { fadeIn(tween(navAnimMs)) },
+                            popExitTransition = { fadeOut(tween(navAnimMs)) },
                             modifier = Modifier.fillMaxSize()
                         ) {
                             composable("core") {
@@ -648,7 +679,72 @@ fun JarvisRootApp(
                                 SettingsScreen(
                                     viewModel = viewModel,
                                     onBack = { navigatePrimary("core") },
-                                    onOpenAssistantSetup = { navController.navigate("assistant_setup") { launchSingleTop = true } }
+                                    onOpenAssistantSetup = { navController.navigate("assistant_setup") { launchSingleTop = true } },
+                                    onNavigateSystemPage = { route -> navController.navigate(route) { launchSingleTop = true } }
+                                )
+                            }
+                            composable("theme_studio") {
+                                ThemeStudioScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("settings_general") {
+                                GeneralSettingsScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenThemeStudio = { navController.navigate("theme_studio") { launchSingleTop = true } }
+                                )
+                            }
+                            composable("settings_voice") {
+                                VoiceSpeechSettingsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("settings_ai_models") {
+                                AiModelsSettingsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("settings_permissions") {
+                                PermissionsCenterScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("settings_storage") {
+                                StorageSettingsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("settings_battery") {
+                                BatteryPerformanceSettingsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("settings_notifications") {
+                                NotificationsSettingsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("settings_privacy") {
+                                PrivacySecuritySettingsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("settings_accessibility") {
+                                AccessibilitySettingsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("settings_shortcuts") {
+                                ShortcutsSettingsScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenChat = { navigatePrimary("chat") }
+                                )
+                            }
+                            composable("settings_about") {
+                                AboutSettingsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("settings_help") {
+                                HelpFaqSettingsScreen(
+                                    onBack = { navController.popBackStack() },
+                                    onOpenShortcuts = { navController.navigate("settings_shortcuts") { launchSingleTop = true } }
+                                )
+                            }
+                            composable("settings_logs") {
+                                LogsDiagnosticsSettingsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                            }
+                            composable("onboarding") {
+                                OnboardingWizardScreen(
+                                    viewModel = viewModel,
+                                    onFinish = {
+                                        navController.navigate("core") {
+                                            popUpTo("core") { inclusive = true }
+                                            launchSingleTop = true
+                                        }
+                                    }
                                 )
                             }
                             composable("assistant_setup") {
@@ -786,7 +882,9 @@ fun JarvisRootApp(
                         is PendingSensitiveAction.DialCall -> "APPROVAL: Call"
                         is PendingSensitiveAction.SendSms -> "APPROVAL: SMS Draft"
                         is PendingSensitiveAction.OpenWhatsAppDraft -> "APPROVAL: WhatsApp Draft"
+                        is PendingSensitiveAction.SendWhatsApp -> "APPROVAL: Send WhatsApp"
                         is PendingSensitiveAction.DraftEmail -> "APPROVAL: Email Draft"
+                        is PendingSensitiveAction.SendGmail -> "APPROVAL: Send Gmail"
                         is PendingSensitiveAction.DeleteFile -> "APPROVAL: Delete File"
                     }
                 )
@@ -797,7 +895,9 @@ fun JarvisRootApp(
                         is PendingSensitiveAction.DialCall -> "Call ${action.target}? (Uses ACTION_CALL if permitted, otherwise ACTION_DIAL.)"
                         is PendingSensitiveAction.SendSms -> "Open SMS draft for ${action.recipient} (never auto-sends)?\n\"${action.body}\""
                         is PendingSensitiveAction.OpenWhatsAppDraft -> "Open wa.me draft for ${action.target} (never auto-sends)?\n\"${action.message}\""
+                        is PendingSensitiveAction.SendWhatsApp -> "Send this WhatsApp message directly to ${action.target}?\n\"${action.message}\""
                         is PendingSensitiveAction.DraftEmail -> "Open email draft for ${action.recipient}\nSubject: ${action.subject}\n\n${action.body}"
+                        is PendingSensitiveAction.SendGmail -> "Send this email via Gmail API?\nTo: ${action.recipient}\nSubject: ${action.subject}\n\n${action.body}"
                         is PendingSensitiveAction.DeleteFile -> "Permanently delete \"${action.item.name}\"?"
                     }
                 )
@@ -805,7 +905,11 @@ fun JarvisRootApp(
             confirmButton = {
                 TextButton(onClick = { viewModel.confirmPendingAction() }) {
                     Text(
-                        text = if (action is PendingSensitiveAction.DeleteFile) "DELETE" else "PROCEED",
+                        text = when (action) {
+                            is PendingSensitiveAction.DeleteFile -> "DELETE"
+                            is PendingSensitiveAction.SendGmail, is PendingSensitiveAction.SendWhatsApp -> "SEND"
+                            else -> "PROCEED"
+                        },
                         color = if (action is PendingSensitiveAction.DeleteFile) UltronCrimson else MaterialTheme.colorScheme.primary
                     )
                 }
@@ -1028,117 +1132,41 @@ private fun UltronBottomNavDock(
     onCenterClick: () -> Unit
 ) {
     val tokens = LocalUltronThemeTokens.current
-    val activeAccent = tokens.primary
+    val haptic = LocalHapticFeedback.current
+    val allFive = remember(leftTabs, rightTabs) { (leftTabs + rightTabs).take(5) }
     Surface(
-        color = tokens.surface.copy(alpha = tokens.taskbarOpacity.coerceIn(0.84f, 0.99f)),
-        border = BorderStroke(tokens.borderThickness.coerceAtMost(1.5.dp), tokens.border),
+        color = tokens.surface.copy(alpha = if (tokens.glassBlurEnabled) tokens.taskbarOpacity.coerceIn(0.86f, 0.99f) else 1f),
+        border = BorderStroke(tokens.borderThickness.coerceAtMost(1.2.dp), tokens.border),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.navigationBarsPadding()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(1.8.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                UltronCrimson.copy(alpha = 0.65f),
-                                activeAccent,
-                                JarvisIce,
-                                activeAccent,
-                                UltronCrimson.copy(alpha = 0.65f)
-                            )
-                        )
-                    )
+                    .height(1.dp)
+                    .background(tokens.border)
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = if (compactLandscape) 2.dp else 4.dp)
-                    .testTag("bottom_nav_dock")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    leftTabs.forEach { tab ->
-                        DockTabItem(
-                            tab = tab,
-                            selected = currentRoute == tab.route,
-                            compactLandscape = compactLandscape,
-                            activeAccent = activeAccent,
-                            onClick = { onSelectTab(tab.route) }
-                        )
-                    }
-
-                    // Center raised glowing original ULTRON Hex Emblem button (no copyrighted logos)
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .size(if (compactLandscape) 48.dp else 56.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(activeAccent.copy(alpha = 0.30f), tokens.background)
-                                )
-                            )
-                            .clickable(onClick = onCenterClick)
-                            .testTag("bottom_nav_center_ultron"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Surface(
-                            modifier = Modifier.fillMaxSize().padding(1.dp),
-                            shape = CircleShape,
-                            color = Color.Transparent,
-                            border = BorderStroke(1.8.dp, activeAccent.copy(alpha = 0.9f))
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                UltronHexEmblemCanvas(
-                                    modifier = Modifier.size(if (compactLandscape) 34.dp else 40.dp),
-                                    primaryColor = activeAccent,
-                                    accentColor = UltronCrimson
-                                )
-                            }
-                        }
-                    }
-
-                    rightTabs.forEach { tab ->
-                        DockTabItem(
-                            tab = tab,
-                            selected = currentRoute == tab.route,
-                            compactLandscape = compactLandscape,
-                            activeAccent = activeAccent,
-                            onClick = { onSelectTab(tab.route) }
-                        )
-                    }
-                }
-            }
-
-            // Reference cockpit footer strip themed by LocalUltronThemeTokens
-            val footerTokens = LocalUltronThemeTokens.current
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(footerTokens.background.copy(alpha = footerTokens.taskbarOpacity))
-                    .padding(horizontal = 14.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 8.dp, vertical = if (compactLandscape) 4.dp else 6.dp)
+                    .testTag("bottom_nav_dock"),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "THINK  •  ANALYZE  •  EXECUTE",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, letterSpacing = 1.4.sp),
-                    color = footerTokens.textMuted,
-                    maxLines = 1
-                )
-                Text(
-                    text = "ULTRON - YOUR PERSONAL AI COMPANION",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, letterSpacing = 1.2.sp),
-                    color = footerTokens.textMuted,
-                    maxLines = 1
-                )
+                allFive.forEach { tab ->
+                    DockTabItem(
+                        tab = tab,
+                        selected = currentRoute == tab.route,
+                        compactLandscape = compactLandscape,
+                        activeAccent = tokens.primary,
+                        onClick = {
+                            if (tokens.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectTab(tab.route)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }
@@ -1150,42 +1178,37 @@ private fun DockTabItem(
     selected: Boolean,
     compactLandscape: Boolean,
     activeAccent: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val tokens = LocalUltronThemeTokens.current
-    val itemAccent = when {
-        tab.route == "privacy" && selected -> UltronCrimson
-        tab.route == "action_power" -> UltronCrimson.copy(alpha = 0.9f)
-        else -> activeAccent
-    }
     Surface(
-        modifier = Modifier
-            .widthIn(min = if (compactLandscape) 56.dp else 58.dp)
-            .height(48.dp)
+        modifier = modifier
+            .height(50.dp)
+            .padding(horizontal = 2.dp)
             .clickable(onClick = onClick)
             .testTag("bottom_nav_${tab.route}"),
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) itemAccent.copy(alpha = 0.24f) else Color.Transparent,
-        border = if (selected) BorderStroke(1.4.dp, itemAccent) else null
+        shape = RoundedCornerShape(tokens.cornerRadius.coerceAtMost(14.dp)),
+        color = if (selected) activeAccent.copy(alpha = 0.16f) else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, activeAccent.copy(alpha = 0.55f)) else null
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
                 imageVector = tab.icon,
                 contentDescription = tab.label,
-                tint = if (selected) tokens.textPrimary else tokens.textSecondary,
-                modifier = Modifier.size(if (compactLandscape) 18.dp else 20.dp)
+                tint = if (selected) activeAccent else tokens.textSecondary,
+                modifier = Modifier.size(if (compactLandscape) 18.dp else 22.dp)
             )
             Text(
                 text = tab.label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                 ),
-                color = if (selected) tokens.textPrimary else tokens.textMuted,
+                color = if (selected) activeAccent else tokens.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

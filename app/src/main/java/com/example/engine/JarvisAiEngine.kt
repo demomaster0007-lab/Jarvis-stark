@@ -149,6 +149,26 @@ class JarvisAiEngine {
             - [[ACTION:MEMORY|Category::Key::Value]]
             - [[ACTION:WEATHER|City Name]]
             - [[ACTION:SEARCH_WEB|query]]
+            - [[ACTION:WEB_SEARCH|query]]
+            - [[ACTION:CALC|expression]]
+            - [[ACTION:CALC_RUN|expression or number list]]
+            - [[ACTION:GMAIL_SEND|to::subject::body]]
+            - [[ACTION:CALENDAR_CREATE|title::date time::duration]]
+            - [[ACTION:DRIVE_UPLOAD|file name or path]]
+            - [[ACTION:EXPENSE_ADD|amount::category::note]]
+            - [[ACTION:EXPENSE_REPORT|month]]
+            - [[ACTION:WHATSAPP_SEND|contact::message]]
+            - [[ACTION:DOC_SUMMARY|file name]]
+            - [[ACTION:RECURRING_REMINDER|title::HH:MM::DAILY|WEEKDAYS|WEEKLY]]
+            - [[ACTION:REMINDER_LIST|NOW]]
+            - [[ACTION:REMINDER_CANCEL|title]]
+            - [[ACTION:AUTO_REPLY|ON|OFF::message]]
+            - [[ACTION:DOC_EXPORT|PDF|WORD::title]]
+            - [[ACTION:DEEP_RESEARCH|topic]]
+            - [[ACTION:JOURNAL|TODAY]]
+            - [[ACTION:TRACK_TOPIC|topic]]
+            - [[ACTION:FACT_CHECK|claim]]
+            - [[ACTION:LIVE_TRANSLATE|START|STOP]]
             - [[ACTION:SEARCH_YT|query]]
             - [[ACTION:CLIPBOARD_COPY|text]]
             - [[ACTION:SHARE|text]]
@@ -195,6 +215,23 @@ class JarvisAiEngine {
             - For multi-step in-app UI navigation (e.g. open Facebook and like latest posts, navigate menus), emit [[ACTION:AUTONOMOUS_SCREEN_TASK|app::goal]] — never claim UI clicks succeeded before the engine verifies them.
             - For organizing downloads/files, emit [[ACTION:ORGANIZE_DOWNLOADS|NOW]]. For finding spam messages/notifications, emit [[ACTION:SPAM_AUDIT|NOW]].
             - For preparing WhatsApp replies, emit [[ACTION:WHATSAPP_REPLY_DRAFT|hint]] — never send private messages without approval.
+            - For general web searches with result cards & summary, emit [[ACTION:WEB_SEARCH|query]].
+            - For math expressions or pasted number analysis (sum, mean, median, percent), emit [[ACTION:CALC|expression]].
+            - For sending an email directly via connected Gmail OAuth, emit [[ACTION:GMAIL_SEND|to::subject::body]] — always pause for the confirmation dialog and never claim it is sent before approval.
+            - For creating a real Google Calendar event via API, emit [[ACTION:CALENDAR_CREATE|title::date time::duration]].
+            - For uploading a phone file to Google Drive and showing its link, emit [[ACTION:DRIVE_UPLOAD|file name or path]].
+            - For math expressions, stats (sum, mean, median, percent), or chart data tables, emit [[ACTION:CALC_RUN|expression or number list]].
+            - For recording expenses locally, emit [[ACTION:EXPENSE_ADD|amount::category::note]]. For monthly totals and category breakdown, emit [[ACTION:EXPENSE_REPORT|month]].
+            - For directly sending a WhatsApp message (after confirmation dialog), emit [[ACTION:WHATSAPP_SEND|contact::message]] — never claim sent before approval.
+            - For reading and summarizing a PDF/Word/text document into 5 lines plus main points, emit [[ACTION:DOC_SUMMARY|file name]].
+            - For recurring scheduled reminders (daily/weekdays/weekly), emit [[ACTION:RECURRING_REMINDER|title::HH:MM::DAILY|WEEKDAYS|WEEKLY]]. To list them emit [[ACTION:REMINDER_LIST|NOW]], and to cancel one emit [[ACTION:REMINDER_CANCEL|title]].
+            - For toggling busy mode auto-reply for WhatsApp/SMS notifications, emit [[ACTION:AUTO_REPLY|ON|OFF::message]].
+            - For exporting the current chat or report as a PDF or Word (.docx) file to Downloads/ULTRON and opening share sheet, emit [[ACTION:DOC_EXPORT|PDF|WORD::title]].
+            - For multi-source deep research (3 sub-questions, DuckDuckGo + Wikipedia, summary + 5 key points + source links), emit [[ACTION:DEEP_RESEARCH|topic]].
+            - For writing today's one-paragraph daily journal into Memory DB, emit [[ACTION:JOURNAL|TODAY]].
+            - For tracking a topic on Google News RSS with periodic notifications, emit [[ACTION:TRACK_TOPIC|topic]].
+            - For fact-checking a claim across 3 web sources with True/False/Unclear verdict, emit [[ACTION:FACT_CHECK|claim]].
+            - For starting or stopping two-person real-time voice translation, emit [[ACTION:LIVE_TRANSLATE|START|STOP]].
             - Never perform financial/UPI payments or purchases; refuse or pause for manual user completion.
             - For multi-step requests in one sentence, emit all needed action tags in execution order at the very end.
             """.trimIndent()
@@ -307,7 +344,7 @@ class JarvisAiEngine {
             secondaryProvider.providerType != "GEMINI_FIREBASE" &&
             secondaryProvider.endpointUrl.isNotBlank()
 
-        if (preferExternal && secondaryProvider != null) {
+        if (preferExternal) {
             val externalAttempt = runCatching {
                 callOpenAiCompatibleEndpoint(
                     config = secondaryProvider,
@@ -341,7 +378,7 @@ class JarvisAiEngine {
                 var lastEmitted = ""
                 chat.sendMessageStream(userMessage).collect { chunk ->
                     chunk.usageMetadata?.let { meta ->
-                        promptTok = maxOf(promptTok, meta.promptTokenCount ?: 0)
+                        promptTok = maxOf(promptTok, meta.promptTokenCount)
                         outputTok = maxOf(outputTok, meta.candidatesTokenCount ?: 0)
                     }
                     val delta = chunk.text
@@ -476,7 +513,7 @@ class JarvisAiEngine {
                 val buffer = StringBuilder()
                 model.generateContentStream(requestContent).collect { chunk ->
                     chunk.usageMetadata?.let { meta ->
-                        promptTok = maxOf(promptTok, meta.promptTokenCount ?: 0)
+                        promptTok = maxOf(promptTok, meta.promptTokenCount)
                         outputTok = maxOf(outputTok, meta.candidatesTokenCount ?: 0)
                     }
                     val delta = chunk.text
@@ -538,7 +575,7 @@ class JarvisAiEngine {
                 val buffer = StringBuilder()
                 model.generateContentStream(requestContent).collect { chunk ->
                     chunk.usageMetadata?.let { meta ->
-                        promptTok = maxOf(promptTok, meta.promptTokenCount ?: 0)
+                        promptTok = maxOf(promptTok, meta.promptTokenCount)
                         outputTok = maxOf(outputTok, meta.candidatesTokenCount ?: 0)
                     }
                     val delta = chunk.text
@@ -653,7 +690,7 @@ class JarvisAiEngine {
                 val buffer = StringBuilder()
                 model.generateContentStream(prompt).collect { chunk ->
                     chunk.usageMetadata?.let { meta ->
-                        promptTok = maxOf(promptTok, meta.promptTokenCount ?: 0)
+                        promptTok = maxOf(promptTok, meta.promptTokenCount)
                         outputTok = maxOf(outputTok, meta.candidatesTokenCount ?: 0)
                     }
                     val delta = chunk.text
@@ -780,6 +817,233 @@ class JarvisAiEngine {
             model.generateContent(prompt).text.orEmpty().trim()
         }
         UltronScreenIntelligence.parseDecision(raw)
+    }
+
+    /**
+     * Summarizes top DuckDuckGo web search results concisely using the active AI model,
+     * falling back cleanly to result snippets if AI summarization is unavailable.
+     */
+    suspend fun summarizeWebSearchResults(
+        query: String,
+        results: List<WebSearchResultItem>,
+        preferredModel: String = MODEL_FLASH_LITE
+    ): String = withContext(Dispatchers.IO) {
+        if (results.isEmpty()) return@withContext "No results found for \"$query\"."
+        val formatted = results.take(5).mapIndexed { i, r ->
+            "${i + 1}. ${r.title}\nURL: ${r.url}\nSnippet: ${r.snippet}"
+        }.joinToString("\n\n")
+        val prompt = """
+            Summarize these top web search results for the query "$query" in 2-3 clear, accurate sentences.
+            Use ONLY the provided snippets; do not invent facts, URLs, or emojis.
+            
+            $formatted
+        """.trimIndent()
+        runCatching {
+            runWithFallback(preferredModel, null) { model, _ ->
+                model.generateContent(prompt).text.orEmpty().trim()
+            }
+        }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: results.take(3).joinToString(" ") { r ->
+                "${r.title}: ${r.snippet.ifBlank { r.url }}"
+            }.take(420)
+    }
+
+    /**
+     * Generates a 5-line summary + main bullet points for an extracted PDF/Word/text document,
+     * falling back cleanly to the offline extractive summarizer if AI is unavailable.
+     */
+    suspend fun summarizeDocumentText(
+        fileName: String,
+        extractedText: String,
+        preferredModel: String = MODEL_FLASH_LITE
+    ): DocumentSummaryResult = withContext(Dispatchers.IO) {
+        val snippet = extractedText.take(12_000)
+        val prompt = """
+            Read this document named "$fileName" and summarize it strictly from the provided text.
+            Respond in EXACTLY this format (no emojis, no markdown stars):
+            SUMMARY:
+            1. <line 1>
+            2. <line 2>
+            3. <line 3>
+            4. <line 4>
+            5. <line 5>
+            MAIN_POINTS:
+            - <key point 1>
+            - <key point 2>
+            - <key point 3>
+            - <key point 4>
+            
+            DOCUMENT TEXT:
+            $snippet
+        """.trimIndent()
+        val raw = runCatching {
+            runWithFallback(preferredModel, null) { model, _ ->
+                model.generateContent(prompt).text.orEmpty().trim()
+            }
+        }.getOrNull().orEmpty()
+
+        if (raw.isBlank()) {
+            return@withContext UltronDocSummaryEngine.buildLocalFiveLineSummary(fileName, extractedText)
+        }
+        val summaryPart = raw.substringAfter("SUMMARY:", raw).substringBefore("MAIN_POINTS:")
+        val pointsPart = if ("MAIN_POINTS:" in raw) raw.substringAfter("MAIN_POINTS:") else ""
+        val lines = summaryPart.lines()
+            .map { it.replace(Regex("^\\s*\\d+[.)]\\s*"), "").trim() }
+            .filter { it.isNotBlank() }
+            .take(5)
+        val points = pointsPart.lines()
+            .map { it.replace(Regex("^\\s*[-•*]\\s*"), "").trim() }
+            .filter { it.isNotBlank() }
+            .take(5)
+
+        if (lines.isEmpty()) {
+            UltronDocSummaryEngine.buildLocalFiveLineSummary(fileName, extractedText)
+        } else {
+            DocumentSummaryResult(
+                fileName = fileName,
+                extractedCharCount = extractedText.length,
+                summaryLines = lines,
+                mainPoints = points,
+                formatted = UltronDocSummaryEngine.formatSummary(fileName, lines, points)
+            )
+        }
+    }
+
+    suspend fun generateDeepResearchSubQuestions(
+        topic: String,
+        preferredModel: String = MODEL_FLASH_LITE
+    ): List<String> = withContext(Dispatchers.IO) {
+        val prompt = """
+            Break this research topic into EXACTLY 3 focused web-search sub-questions.
+            Return ONLY 3 short lines (one question per line, no numbering, no emojis):
+            TOPIC: $topic
+        """.trimIndent()
+        val raw = runCatching {
+            runWithFallback(preferredModel, null) { model, _ ->
+                model.generateContent(prompt).text.orEmpty().trim()
+            }
+        }.getOrNull().orEmpty()
+        raw.lines()
+            .map { it.replace(Regex("^\\s*[-•*\\d.)]+\\s*"), "").trim() }
+            .filter { it.length >= 6 }
+            .take(3)
+            .ifEmpty { UltronDeepResearchEngine.buildFallbackSubQuestions(topic) }
+    }
+
+    suspend fun synthesizeDeepResearchReport(
+        topic: String,
+        subQuestions: List<String>,
+        evidence: String,
+        sources: List<WebSearchResultItem>,
+        preferredModel: String = MODEL_HYDROGEN
+    ): DeepResearchReport = withContext(Dispatchers.IO) {
+        val prompt = """
+            Create a structured deep research report for "$topic" using ONLY the evidence below.
+            Respond in EXACTLY this plain format (no markdown stars, no emojis):
+            SUMMARY:
+            <3-4 clear sentences>
+            KEY_POINTS:
+            - <point 1>
+            - <point 2>
+            - <point 3>
+            - <point 4>
+            - <point 5>
+            
+            EVIDENCE:
+            $evidence
+        """.trimIndent()
+        val raw = runCatching {
+            runWithFallback(preferredModel, null) { model, _ ->
+                model.generateContent(prompt).text.orEmpty().trim()
+            }
+        }.getOrNull().orEmpty()
+
+        if (raw.isBlank()) {
+            return@withContext UltronDeepResearchEngine.buildOfflineReport(topic, subQuestions, sources)
+        }
+        val summary = raw.substringAfter("SUMMARY:", raw)
+            .substringBefore("KEY_POINTS:")
+            .trim()
+        val points = if ("KEY_POINTS:" in raw) {
+            raw.substringAfter("KEY_POINTS:")
+                .lines()
+                .map { it.replace(Regex("^\\s*[-•*\\d.)]+\\s*"), "").trim() }
+                .filter { it.isNotBlank() }
+                .take(5)
+        } else emptyList()
+
+        if (summary.isBlank()) {
+            UltronDeepResearchEngine.buildOfflineReport(topic, subQuestions, sources)
+        } else {
+            DeepResearchReport(topic, subQuestions, summary, points, sources)
+        }
+    }
+
+    suspend fun writeDailyJournalParagraph(
+        snapshot: DailyJournalSnapshot,
+        preferredModel: String = MODEL_FLASH_LITE
+    ): String = withContext(Dispatchers.IO) {
+        val prompt = """
+            Write a warm, clear, factual ONE-PARAGRAPH daily journal summary (3-5 sentences) from today's activity log below. Do not invent events.
+            
+            ${snapshot.rawBullets}
+        """.trimIndent()
+        runCatching {
+            runWithFallback(preferredModel, null) { model, _ ->
+                model.generateContent(prompt).text.orEmpty().trim()
+            }
+        }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: UltronDailyJournalEngine.buildFallbackParagraph(snapshot)
+    }
+
+    suspend fun verifyFactCheckClaim(
+        claim: String,
+        sources: List<WebSearchResultItem>,
+        preferredModel: String = MODEL_HYDROGEN
+    ): FactCheckResult = withContext(Dispatchers.IO) {
+        val formattedSources = sources.take(3).mapIndexed { i, s ->
+            "${i + 1}. ${s.title} (${s.url}): ${s.snippet}"
+        }.joinToString("\n")
+        val prompt = """
+            Fact-check this claim using ONLY the 3 sources below. Respond in EXACTLY 2 lines:
+            VERDICT: TRUE or FALSE or UNCLEAR
+            REASON: <1-2 concise sentences citing the source evidence>
+            
+            CLAIM: $claim
+            SOURCES:
+            $formattedSources
+        """.trimIndent()
+        val raw = runCatching {
+            runWithFallback(preferredModel, null) { model, _ ->
+                model.generateContent(prompt).text.orEmpty().trim()
+            }
+        }.getOrNull().orEmpty()
+        if (raw.isBlank()) {
+            FactCheckResult(claim, "UNCLEAR", "Insufficient AI verification; inspect the 3 linked sources below.", sources.take(3))
+        } else {
+            UltronFactCheckEngine.parseVerdictOutput(claim, raw, sources)
+        }
+    }
+
+    suspend fun translateShortTurn(
+        text: String,
+        sourceLang: String,
+        targetLang: String,
+        preferredModel: String = MODEL_FLASH_LITE
+    ): String = withContext(Dispatchers.IO) {
+        val srcName = UltronLiveTranslateEngine.languageDisplayName(sourceLang)
+        val dstName = UltronLiveTranslateEngine.languageDisplayName(targetLang)
+        val prompt = """
+            Translate this spoken line naturally from $srcName to $dstName. Output ONLY the translated sentence, nothing else:
+            $text
+        """.trimIndent()
+        runCatching {
+            runWithFallback(preferredModel, null) { model, _ ->
+                model.generateContent(prompt).text.orEmpty().trim()
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: text
     }
 
     companion object {

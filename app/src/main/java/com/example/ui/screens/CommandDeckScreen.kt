@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.Build
@@ -38,7 +39,6 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
@@ -53,16 +53,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.JarvisAmber
-import com.example.ui.theme.JarvisArcWhite
-import com.example.ui.theme.JarvisBorderSubtle
-import com.example.ui.theme.JarvisCyan
 import com.example.ui.theme.JarvisElectricBlue
-import com.example.ui.theme.JarvisEmerald
-import com.example.ui.theme.JarvisGlass
-import com.example.ui.theme.JarvisIce
-import com.example.ui.theme.JarvisTextMuted
-import com.example.ui.theme.JarvisTextSecondary
-import com.example.ui.theme.UltronCrimson
+import com.example.ui.theme.LocalUltronThemeTokens
 
 data class DeckDestination(
     val route: String,
@@ -74,31 +66,32 @@ data class DeckDestination(
 
 @Composable
 fun CommandDeckScreen(onNavigate: (String) -> Unit) {
+    val tokens = LocalUltronThemeTokens.current
     val modules = listOf(
-        DeckDestination("music_studio", "AI Music Studio", "Compose original BN/HI/EN tracks & play instantly", Icons.Default.LibraryMusic, JarvisEmerald),
-        DeckDestination("media_player", "Music & Library", "Background player, 5-band EQ & WAV trim", Icons.Default.MusicNote, JarvisCyan),
-        DeckDestination("video_player", "Video Theater", "Floating video, SRT subtitles & MP4 clip trim", Icons.Default.SmartDisplay, UltronCrimson),
+        DeckDestination("music_studio", "AI Music Studio", "Compose original BN/HI/EN tracks & play instantly", Icons.Default.LibraryMusic, tokens.success),
+        DeckDestination("media_player", "Music & Library", "Background player, 5-band EQ & WAV trim", Icons.Default.MusicNote, tokens.primary),
+        DeckDestination("video_player", "Video Theater", "Floating video, SRT subtitles & MP4 clip trim", Icons.Default.SmartDisplay, tokens.error),
         DeckDestination("universal_search", "AI Search & Research", "Web, local notes/logs search & fact briefs", Icons.Default.Search, JarvisAmber),
         DeckDestination("web_browser", "ULTRON Browser", "Multi-tab WebView browser, bookmarks & history", Icons.Default.Public, JarvisElectricBlue),
-        DeckDestination("knowledge_base", "Knowledge Base", "Folders, tags, PDF/TXT import & cited AI Q&A", Icons.Default.MenuBook, JarvisCyan),
-        DeckDestination("creative_studio", "Creative Studio", "Gemini artwork, HTML slide decks, SRT & SVG", Icons.Default.AutoAwesome, JarvisAmber),
-        DeckDestination("communication_hub", "Comm & Mail Hub", "Draft emails, tone rewrite, thread & scam scan", Icons.Default.Mail, JarvisEmerald),
-        DeckDestination("task_manager", "Agents & Tasks", "9 AI agents, replan while paused & scheduling", Icons.Default.Hub, UltronCrimson),
-        DeckDestination("file_manager", "File Core", "SAF browser, Vault, PDF viewer & duplicates", Icons.Default.FolderOpen, JarvisCyan),
+        DeckDestination("knowledge_base", "Knowledge Base", "Folders, tags, PDF/TXT import & cited AI Q&A", Icons.AutoMirrored.Filled.MenuBook, tokens.primary),
+        DeckDestination("creative_studio", "Creative Studio", "Gemini artwork, HTML slide decks, SRT & SVG", Icons.Default.AutoAwesome, tokens.warning),
+        DeckDestination("communication_hub", "Comm & Mail Hub", "Draft emails, tone rewrite, thread & scam scan", Icons.Default.Mail, tokens.success),
+        DeckDestination("task_manager", "Agents & Tasks", "9 AI agents, replan while paused & scheduling", Icons.Default.Hub, tokens.error),
+        DeckDestination("file_manager", "File Core", "SAF browser, Vault, PDF viewer & duplicates", Icons.Default.FolderOpen, tokens.primary),
         DeckDestination("desktop_workspace", "Desktop OS", "Multi-workspace floating windows & QR clipboard", Icons.Default.DesktopWindows, JarvisElectricBlue),
-        DeckDestination("developer_studio", "Dev Studio", "Syntax preview, code search, JSON & API tester", Icons.Default.Code, JarvisEmerald),
-        DeckDestination("diagnostics", "Diagnostics", "Token usage, latency, AES-GCM & CSV backup", Icons.Default.BugReport, JarvisAmber),
-        DeckDestination("device_control", "Device Control", "Torch, volume, brightness, media, call & SMS", Icons.Default.Tune, JarvisCyan),
-        DeckDestination("app_launcher", "App Launcher", "Installed apps, app info, Store & roles", Icons.Default.Apps, JarvisIce),
-        DeckDestination("memory_center", "Memory Center", "Long-term memory, inline edit & learning", Icons.Default.Memory, JarvisEmerald),
-        DeckDestination("assistant_tools", "Assistant Tools", "Weather, currency, dual-pane translator & calc", Icons.Default.Build, JarvisCyan),
-        DeckDestination("notifications", "Notifications", "Category filters, Quiet Hours & spam shield", Icons.Default.NotificationsActive, JarvisAmber),
-        DeckDestination("smart_home", "Smart Home", "Lights, plugs & Home Assistant link", Icons.Default.HomeWork, JarvisIce),
-        DeckDestination("automations", "Automations", "Conditions, delay rules, templates & logs", Icons.Default.AutoMode, JarvisEmerald),
-        DeckDestination("privacy", "Privacy Center", "Permissions, live service stop & audit log", Icons.Default.Security, JarvisAmber),
-        DeckDestination("system", "Control Center", "Mode A/B/C bridge, capability matrix & telemetry", Icons.Default.Hub, JarvisCyan),
-        DeckDestination("api_accounts", "API & Accounts", "OAuth 2.0 PKCE, KeyStore Vault & AI providers", Icons.Default.CloudSync, JarvisEmerald),
-        DeckDestination("settings", "AI Settings", "Avatar, HUD theme, voice, wake & model", Icons.Default.Settings, JarvisCyan)
+        DeckDestination("developer_studio", "Dev Studio", "Syntax preview, code search, JSON & API tester", Icons.Default.Code, tokens.success),
+        DeckDestination("diagnostics", "Diagnostics", "Token usage, latency, AES-GCM & CSV backup", Icons.Default.BugReport, tokens.warning),
+        DeckDestination("device_control", "Device Control", "Torch, volume, brightness, media, call & SMS", Icons.Default.Tune, tokens.primary),
+        DeckDestination("app_launcher", "App Launcher", "Installed apps, app info, Store & roles", Icons.Default.Apps, tokens.secondary),
+        DeckDestination("memory_center", "Memory Center", "Long-term memory, inline edit & learning", Icons.Default.Memory, tokens.success),
+        DeckDestination("assistant_tools", "Assistant Tools", "Weather, currency, dual-pane translator & calc", Icons.Default.Build, tokens.primary),
+        DeckDestination("notifications", "Notifications", "Category filters, Quiet Hours & spam shield", Icons.Default.NotificationsActive, tokens.warning),
+        DeckDestination("smart_home", "Smart Home", "Lights, plugs & Home Assistant link", Icons.Default.HomeWork, tokens.secondary),
+        DeckDestination("automations", "Automations", "Conditions, delay rules, templates & logs", Icons.Default.AutoMode, tokens.success),
+        DeckDestination("privacy", "Privacy Center", "Permissions, live service stop & audit log", Icons.Default.Security, tokens.warning),
+        DeckDestination("system", "Control Center", "Mode A/B/C bridge, capability matrix & telemetry", Icons.Default.Hub, tokens.primary),
+        DeckDestination("api_accounts", "API & Accounts", "OAuth 2.0 PKCE, KeyStore Vault & AI providers", Icons.Default.CloudSync, tokens.success),
+        DeckDestination("settings", "AI Settings", "Avatar, HUD theme, voice, wake & model", Icons.Default.Settings, tokens.primary)
     )
 
     BoxWithConstraints(
@@ -110,8 +103,8 @@ fun CommandDeckScreen(onNavigate: (String) -> Unit) {
         val cardHeight = if (compactHeight) 110.dp else 126.dp
 
         Column(modifier = Modifier.fillMaxSize()) {
-            Text("COMMAND DECK", style = MaterialTheme.typography.headlineLarge, color = JarvisArcWhite)
-            Text("Modular subsystems and native Android controls", style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted)
+            Text("COMMAND DECK", style = MaterialTheme.typography.headlineLarge, color = tokens.textPrimary)
+            Text("Modular subsystems and native Android controls", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
             Spacer(Modifier.height(if (compactHeight) 8.dp else 14.dp))
 
             LazyVerticalGrid(
@@ -128,9 +121,9 @@ fun CommandDeckScreen(onNavigate: (String) -> Unit) {
                             .height(cardHeight)
                             .clickable { onNavigate(item.route) }
                             .testTag("deck_${item.route}"),
-                        shape = RoundedCornerShape(14.dp),
-                        color = JarvisGlass,
-                        border = BorderStroke(1.dp, item.accent.copy(alpha = 0.35f))
+                        shape = RoundedCornerShape(tokens.cornerRadius.coerceAtMost(18.dp)),
+                        color = if (tokens.glassBlurEnabled) tokens.surface.copy(alpha = 0.88f) else tokens.surfaceElevated,
+                        border = BorderStroke(tokens.borderThickness, item.accent.copy(alpha = 0.45f))
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -149,16 +142,16 @@ fun CommandDeckScreen(onNavigate: (String) -> Unit) {
                             }
                             Column {
                                 Text(
-                                    text = item.title.uppercase(),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = JarvisArcWhite,
+                                    text = item.title,
+                                    style = MaterialTheme.typography.bodyMedium.copy(color = tokens.textPrimary),
+                                    color = tokens.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = item.subtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = JarvisTextSecondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.textSecondary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )

@@ -733,6 +733,79 @@ object UltronPhoneControlEngine {
         )
     }
 
+    /**
+     * Direct WhatsApp send (call ONLY after explicit user confirmation dialog).
+     * Resolves contact phone, opens WhatsApp chat with pre-filled text, then uses
+     * Ultron Accessibility Service to tap the Send button and verifies execution.
+     */
+    suspend fun sendWhatsAppDirectVerified(
+        context: Context,
+        target: String,
+        message: String
+    ): VerifiedActionResult {
+        val (resolvedNumber, displayName) = resolveContactPhone(context, target)
+        val digits = resolvedNumber?.filter { it.isDigit() }.orEmpty()
+        if (digits.length < 7) {
+            return VerifiedActionResult(
+                success = false,
+                verified = false,
+                message = formatFailure("Could not resolve WhatsApp phone number for '$target'"),
+                badge = "FAIL"
+            )
+        }
+        val encoded = URLEncoder.encode(message, "UTF-8")
+        val uri = Uri.parse("https://wa.me/$digits?text=$encoded")
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage("com.whatsapp")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launched = runCatching {
+            if (intent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(intent)
+                true
+            } else {
+                // Fallback without explicit package
+                context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            }
+        }.getOrDefault(false)
+
+        if (!launched) {
+            return VerifiedActionResult(false, false, formatFailure("WhatsApp is not installed or failed to launch"), "FAIL")
+        }
+
+        if (!UltronAccessibilityService.isConnected.value) {
+            return VerifiedActionResult(
+                success = false,
+                verified = false,
+                message = "draft khola hoyeche (${displayName ?: digits}) — enable $EXACT_ACCESSIBILITY_PATH to auto-tap Send.",
+                badge = "DRAFT ONLY",
+                banglaPermissionReason = banglaReasonForPermission("a11y")
+            )
+        }
+
+        UltronAccessibilityService.waitForPackageOrText(expectedPkgHint = "whatsapp", timeoutMs = 4000L)
+        delay(650L)
+        val clickedSend = UltronAccessibilityService.performClickText("Send") ||
+            UltronAccessibilityService.performClickText("send")
+        delay(400L)
+        return if (clickedSend) {
+            VerifiedActionResult(
+                success = true,
+                verified = true,
+                message = "Sent WhatsApp message to ${displayName ?: digits}: \"$message\"",
+                badge = "WHATSAPP SENT"
+            )
+        } else {
+            VerifiedActionResult(
+                success = false,
+                verified = false,
+                message = "draft khola hoyeche (${displayName ?: digits}) — Send button click verify kora jayni, manually Send tap korun.",
+                badge = "DRAFT ONLY"
+            )
+        }
+    }
+
     private fun guessMediaMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
         "mkv" -> "video/x-matroska"
         "mp4" -> "video/mp4"

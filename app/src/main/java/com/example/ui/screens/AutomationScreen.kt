@@ -54,16 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.HudGlassCard
 import com.example.ui.components.HudSubScreenHeader
 import com.example.ui.components.StatusPill
-import com.example.ui.theme.JarvisAmber
-import com.example.ui.theme.JarvisArcWhite
-import com.example.ui.theme.JarvisBorderBright
-import com.example.ui.theme.JarvisBorderSubtle
-import com.example.ui.theme.JarvisCoral
-import com.example.ui.theme.JarvisCyan
-import com.example.ui.theme.JarvisEmerald
-import com.example.ui.theme.JarvisGlass
-import com.example.ui.theme.JarvisTextMuted
-import com.example.ui.theme.JarvisTextSecondary
+import com.example.ui.theme.LocalUltronThemeTokens
 import com.example.viewmodel.JarvisViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -87,6 +78,7 @@ fun AutomationScreen(
     val logs by viewModel.automationLogs.collectAsStateWithLifecycle()
     var showCreate by remember { mutableStateOf(false) }
     var activeTab by remember { mutableIntStateOf(0) } // 0=Rules, 1=Execution Logs
+    val tokens = LocalUltronThemeTokens.current
 
     BoxWithConstraints(
         modifier = Modifier
@@ -107,14 +99,14 @@ fun AutomationScreen(
                                 onClick = { viewModel.clearAutomationLogs() },
                                 modifier = Modifier.testTag("clear_automation_logs_btn")
                             ) {
-                                Icon(Icons.Default.DeleteSweep, contentDescription = "Clear automation logs", tint = JarvisAmber)
+                                Icon(Icons.Default.DeleteSweep, contentDescription = "Clear automation logs", tint = tokens.warning)
                             }
                         }
                         IconButton(
                             onClick = { showCreate = true },
                             modifier = Modifier.testTag("create_automation_btn")
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = "Create automation", tint = JarvisCyan)
+                            Icon(Icons.Default.Add, contentDescription = "Create automation", tint = tokens.primary)
                         }
                     }
                 }
@@ -127,12 +119,12 @@ fun AutomationScreen(
                     .height(48.dp)
                     .clickable { onOpenTaskManager() }
                     .testTag("open_planner_from_automation_btn"),
-                shape = RoundedCornerShape(10.dp),
-                color = JarvisCyan.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, JarvisBorderBright)
+                shape = RoundedCornerShape(tokens.cornerRadius.coerceAtMost(14.dp)),
+                color = tokens.primary.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, tokens.borderStrong)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("OPEN MULTI-STEP PLANNER & 9 AI AGENTS", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                    Text("OPEN MULTI-STEP PLANNER & 9 AI AGENTS", style = MaterialTheme.typography.labelSmall, color = tokens.textPrimary)
                 }
             }
 
@@ -151,12 +143,12 @@ fun AutomationScreen(
                             .height(48.dp)
                             .clickable { activeTab = idx }
                             .testTag("automation_tab_$idx"),
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) JarvisCyan.copy(alpha = 0.2f) else JarvisGlass,
-                        border = BorderStroke(1.dp, if (selected) JarvisCyan else JarvisBorderSubtle)
+                        shape = RoundedCornerShape(tokens.cornerRadius.coerceAtMost(14.dp)),
+                        color = if (selected) tokens.primary.copy(alpha = 0.2f) else tokens.surface,
+                        border = BorderStroke(1.dp, if (selected) tokens.primary else tokens.border)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text(label, style = MaterialTheme.typography.labelSmall, color = if (selected) JarvisArcWhite else JarvisTextMuted)
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = if (selected) tokens.textPrimary else tokens.textSecondary)
                         }
                     }
                 }
@@ -186,12 +178,12 @@ fun AutomationScreen(
                                 )
                             }
                             .testTag("template_morning_briefing_btn"),
-                        shape = RoundedCornerShape(10.dp),
-                        color = JarvisEmerald.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, JarvisEmerald.copy(alpha = 0.5f))
+                        shape = RoundedCornerShape(tokens.cornerRadius.coerceAtMost(14.dp)),
+                        color = tokens.success.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, tokens.success.copy(alpha = 0.5f))
                     ) {
                         Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                            Text("+ Morning Briefing (Wi-Fi)", style = MaterialTheme.typography.labelSmall, color = JarvisEmerald)
+                            Text("+ Morning Briefing (Wi-Fi)", style = MaterialTheme.typography.labelSmall, color = tokens.success)
                         }
                     }
                     Surface(
@@ -209,12 +201,12 @@ fun AutomationScreen(
                                 )
                             }
                             .testTag("template_desk_routine_btn"),
-                        shape = RoundedCornerShape(10.dp),
-                        color = JarvisCyan.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, JarvisBorderBright)
+                        shape = RoundedCornerShape(tokens.cornerRadius.coerceAtMost(14.dp)),
+                        color = tokens.primary.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, tokens.borderStrong)
                     ) {
                         Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                            Text("+ Desk Dock Multi-Step", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                            Text("+ Desk Dock Multi-Step", style = MaterialTheme.typography.labelSmall, color = tokens.textPrimary)
                         }
                     }
                 }
@@ -230,26 +222,26 @@ fun AutomationScreen(
                         HudGlassCard(modifier = Modifier.fillMaxWidth()) {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("${rule.triggerType} -> ${rule.actionType}", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
-                                    Text(rule.name, style = MaterialTheme.typography.titleLarge, color = JarvisArcWhite)
+                                    Text("${rule.triggerType} -> ${rule.actionType}", style = MaterialTheme.typography.labelSmall, color = tokens.primary)
+                                    Text(rule.name, style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
                                     if (rule.parameter.isNotBlank()) {
-                                        Text(rule.parameter, style = MaterialTheme.typography.bodyMedium, color = JarvisTextSecondary)
+                                        Text(rule.parameter, style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary)
                                     }
                                     Spacer(Modifier.height(4.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         StatusPill(
                                             label = "COND: ${rule.conditionType}",
-                                            color = if (rule.conditionType == "ANY") JarvisCyan else JarvisAmber
+                                            color = if (rule.conditionType == "ANY") tokens.primary else tokens.warning
                                         )
                                         if (rule.delaySeconds > 0) {
-                                            StatusPill(label = "DELAY ${rule.delaySeconds}s", color = JarvisEmerald)
+                                            StatusPill(label = "DELAY ${rule.delaySeconds}s", color = tokens.success)
                                         }
                                     }
                                     if (rule.triggerType == "DAILY_BRIEFING") {
                                         Text(
                                             "Scheduled: ${rule.scheduledTime} (WorkManager)",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = JarvisTextMuted,
+                                            color = tokens.textMuted,
                                             modifier = Modifier.padding(top = 4.dp)
                                         )
                                     }
@@ -258,7 +250,7 @@ fun AutomationScreen(
                                     checked = rule.isEnabled,
                                     onCheckedChange = { viewModel.toggleAutomation(rule) },
                                     modifier = Modifier.testTag("toggle_rule_${rule.id}"),
-                                    colors = SwitchDefaults.colors(checkedThumbColor = JarvisArcWhite, checkedTrackColor = JarvisEmerald)
+                                    colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.onPrimary, checkedTrackColor = tokens.success)
                                 )
                             }
                             Spacer(Modifier.height(6.dp))
@@ -269,20 +261,20 @@ fun AutomationScreen(
                                         .height(48.dp)
                                         .clickable { viewModel.runAutomationNow(rule) }
                                         .testTag("run_rule_${rule.id}"),
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = JarvisCyan.copy(alpha = 0.14f),
-                                    border = BorderStroke(1.dp, JarvisBorderBright)
+                                    shape = RoundedCornerShape(tokens.cornerRadius.coerceAtMost(12.dp)),
+                                    color = tokens.primary.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, tokens.borderStrong)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                        Icon(Icons.Default.PlayArrow, null, tint = JarvisArcWhite)
-                                        Text("RUN NOW", style = MaterialTheme.typography.labelSmall, color = JarvisArcWhite)
+                                        Icon(Icons.Default.PlayArrow, null, tint = tokens.textPrimary)
+                                        Text("RUN NOW", style = MaterialTheme.typography.labelSmall, color = tokens.textPrimary)
                                     }
                                 }
                                 IconButton(
                                     onClick = { viewModel.deleteAutomation(rule) },
                                     modifier = Modifier.testTag("delete_rule_${rule.id}")
                                 ) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete automation", tint = JarvisCoral)
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete automation", tint = tokens.error)
                                 }
                             }
                         }
@@ -294,7 +286,7 @@ fun AutomationScreen(
                         Text(
                             "No automation execution logs recorded yet. Run any rule or trigger condition checks to view EXECUTED vs SKIPPED_CONDITION audit entries.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = JarvisTextSecondary
+                            color = tokens.textSecondary
                         )
                     }
                 } else {
@@ -306,9 +298,9 @@ fun AutomationScreen(
                     ) {
                         items(logs, key = { it.id }) { log ->
                             val pillColor = when (log.status) {
-                                "EXECUTED" -> JarvisEmerald
-                                "SKIPPED_CONDITION" -> JarvisAmber
-                                else -> JarvisCoral
+                                "EXECUTED" -> tokens.success
+                                "SKIPPED_CONDITION" -> tokens.warning
+                                else -> tokens.error
                             }
                             HudGlassCard(modifier = Modifier.fillMaxWidth()) {
                                 Row(
@@ -316,13 +308,13 @@ fun AutomationScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(log.ruleName, style = MaterialTheme.typography.titleMedium, color = JarvisArcWhite, modifier = Modifier.weight(1f))
+                                    Text(log.ruleName, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary, modifier = Modifier.weight(1f))
                                     StatusPill(label = log.status, color = pillColor)
                                 }
                                 if (log.details.isNotBlank()) {
-                                    Text(log.details, style = MaterialTheme.typography.bodyMedium, color = JarvisTextSecondary, modifier = Modifier.padding(top = 4.dp))
+                                    Text(log.details, style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary, modifier = Modifier.padding(top = 4.dp))
                                 }
-                                Text(fmt.format(Date(log.timestamp)), style = MaterialTheme.typography.labelSmall, color = JarvisTextMuted, modifier = Modifier.padding(top = 4.dp))
+                                Text(fmt.format(Date(log.timestamp)), style = MaterialTheme.typography.labelSmall, color = tokens.textMuted, modifier = Modifier.padding(top = 4.dp))
                             }
                         }
                     }
@@ -374,7 +366,7 @@ fun AutomationScreen(
                         label = { Text("Parameter (separate MULTI steps with ';')") },
                         modifier = Modifier.fillMaxWidth().testTag("new_rule_param_input")
                     )
-                    Text("Condition Gate", style = MaterialTheme.typography.labelSmall, color = JarvisCyan)
+                    Text("Condition Gate", style = MaterialTheme.typography.labelSmall, color = tokens.primary)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -386,12 +378,12 @@ fun AutomationScreen(
                                     .height(48.dp)
                                     .clickable { conditionType = code }
                                     .testTag("cond_chip_$code"),
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisGlass,
-                                border = BorderStroke(1.dp, if (active) JarvisCyan else JarvisBorderSubtle)
+                                shape = RoundedCornerShape(tokens.cornerRadius.coerceAtMost(12.dp)),
+                                color = if (active) tokens.primary.copy(alpha = 0.22f) else tokens.surface,
+                                border = BorderStroke(1.dp, if (active) tokens.primary else tokens.border)
                             ) {
                                 Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                                    Text(lbl, style = MaterialTheme.typography.labelSmall, color = if (active) JarvisArcWhite else JarvisTextMuted)
+                                    Text(lbl, style = MaterialTheme.typography.labelSmall, color = if (active) tokens.textPrimary else tokens.textSecondary)
                                 }
                             }
                         }
@@ -430,7 +422,7 @@ fun AutomationScreen(
                         showCreate = false
                     },
                     modifier = Modifier.testTag("confirm_create_rule_btn")
-                ) { Text("CREATE", color = JarvisCyan) }
+                ) { Text("CREATE", color = tokens.primary) }
             },
             dismissButton = { TextButton(onClick = { showCreate = false }) { Text("CANCEL") } }
         )

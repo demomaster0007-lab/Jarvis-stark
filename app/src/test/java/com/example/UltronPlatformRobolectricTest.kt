@@ -681,7 +681,7 @@ class UltronPlatformRobolectricTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ultron_theme_studio_card").assertIsDisplayed()
-        composeRule.onNodeWithText("ULTRON THEME STUDIO (24 THEMES)").assertIsDisplayed()
+        composeRule.onNodeWithText("ULTRON THEME STUDIO (34 THEMES)").assertIsDisplayed()
         composeRule.onNodeWithText("LIGHT OS").assertIsDisplayed()
     }
 }

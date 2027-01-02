@@ -7,6 +7,9 @@ import com.example.data.local.JarvisDatabase
 import com.example.data.local.JarvisPreferences
 import com.example.data.local.NotificationLogEntity
 import com.example.engine.JarvisTools
+import com.example.engine.SmartReplyPrompt
+import com.example.engine.UltronAutoReplyEngine
+import com.example.engine.UltronSmartReplyEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -77,11 +80,61 @@ class JarvisNotificationListenerService : NotificationListenerService() {
             if (prefs.announceNotifications && !quiet && !(isOtp && prefs.blockOtpAloud)) {
                 _spokenAlerts.emit("Notification from $appLabel. ${title.take(40)}. ${safeMessage.take(80)}")
             }
+
+            if (UltronAutoReplyEngine.resolveChannel(pkg) != null) {
+                val suggestions = UltronSmartReplyEngine.suggestReplies(
+                    sender = title.ifBlank { appLabel },
+                    message = text,
+                    isSensitiveOtp = isOtp,
+                    category = category
+                )
+                if (suggestions.isNotEmpty()) {
+                    _smartReplyPrompts.emit(
+                        SmartReplyPrompt(
+                            packageName = pkg,
+                            sender = title.ifBlank { appLabel },
+                            message = text.take(160),
+                            suggestions = suggestions
+                        )
+                    )
+                }
+            }
+
+            if (prefs.busyAutoReplyEnabled) {
+                val repliedSenders = UltronAutoReplyEngine.getRepliedSenders(applicationContext)
+                val senderLabel = title.ifBlank { appLabel }
+                val eligible = UltronAutoReplyEngine.isEligibleForAutoReply(
+                    busyModeEnabled = true,
+                    packageName = pkg,
+                    sender = senderLabel,
+                    message = text,
+                    isSensitiveOtp = isOtp,
+                    category = category,
+                    alreadyRepliedKeys = repliedSenders
+                )
+                if (eligible) {
+                    val result = UltronAutoReplyEngine.dispatchReply(
+                        context = applicationContext,
+                        packageName = pkg,
+                        sender = senderLabel,
+                        replyMessage = prefs.busyAutoReplyMessage
+                    )
+                    if (result.sent) {
+                        _autoReplyEvents.emit(result.detail)
+                    }
+                }
+            }
         }
     }
 
     companion object {
         private val _spokenAlerts = MutableSharedFlow<String>(extraBufferCapacity = 8)
         val spokenAlerts: SharedFlow<String> = _spokenAlerts.asSharedFlow()
+
+        private val _autoReplyEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+        val autoReplyEvents: SharedFlow<String> = _autoReplyEvents.asSharedFlow()
+
+        private val _smartReplyPrompts = MutableSharedFlow<SmartReplyPrompt>(extraBufferCapacity = 4)
+        val smartReplyPrompts: SharedFlow<SmartReplyPrompt> = _smartReplyPrompts.asSharedFlow()
     }
 }

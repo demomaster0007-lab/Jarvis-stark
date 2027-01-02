@@ -479,3 +479,32 @@ interface DesktopWidgetDao {
     suspend fun deleteForDesktop(desktopId: Long)
 }
 
+@Dao
+interface ExpenseDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(expense: ExpenseEntity): Long
+
+    @Query("SELECT * FROM expenses WHERE monthKey = :monthKey ORDER BY createdAt DESC, id DESC")
+    suspend fun getByMonth(monthKey: String): List<ExpenseEntity>
+
+    @Query("SELECT * FROM expenses ORDER BY createdAt DESC, id DESC")
+    suspend fun getAllSnapshot(): List<ExpenseEntity>
+
+    @Query("SELECT * FROM expenses ORDER BY createdAt DESC, id DESC")
+    fun observeAll(): Flow<List<ExpenseEntity>>
+
+    @Delete
+    suspend fun delete(expense: ExpenseEntity)
+}
+
+@Dao
+interface UsageEventDao {
+    @Insert
+    suspend fun insert(event: UsageEventEntity): Long
+
+    @Query("SELECT * FROM usage_events ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun getRecentSnapshot(limit: Int = 500): List<UsageEventEntity>
+
+    @Query("DELETE FROM usage_events WHERE timestamp < :olderThanMillis")
+    suspend fun pruneOlderThan(olderThanMillis: Long)
+}

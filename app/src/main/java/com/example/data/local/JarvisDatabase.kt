@@ -35,9 +35,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         OAuthConnectionEntity::class,
         VirtualDesktopEntity::class,
         DesktopItemEntity::class,
-        DesktopWidgetEntity::class
+        DesktopWidgetEntity::class,
+        ExpenseEntity::class,
+        UsageEventEntity::class
     ],
-    version = 6,
+    version = 8,
     exportSchema = false
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -65,6 +67,8 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun virtualDesktopDao(): VirtualDesktopDao
     abstract fun desktopItemDao(): DesktopItemDao
     abstract fun desktopWidgetDao(): DesktopWidgetDao
+    abstract fun expenseDao(): ExpenseDao
+    abstract fun usageEventDao(): UsageEventDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -345,6 +349,42 @@ abstract class JarvisDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS expenses (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        amount REAL NOT NULL,
+                        category TEXT NOT NULL,
+                        note TEXT NOT NULL,
+                        monthKey TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS usage_events (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        kind TEXT NOT NULL,
+                        packageName TEXT NOT NULL,
+                        appLabel TEXT NOT NULL,
+                        detail TEXT NOT NULL,
+                        hourOfDay INTEGER NOT NULL,
+                        dayOfWeek INTEGER NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: JarvisDatabase? = null
 
@@ -355,7 +395,15 @@ abstract class JarvisDatabase : RoomDatabase() {
                     JarvisDatabase::class.java,
                     "jarvis_core.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
+                    )
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()
                     .also { instance = it }

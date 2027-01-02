@@ -79,7 +79,9 @@ class UltronApiIntegrationHub(
             "email",
             "profile",
             "https://www.googleapis.com/auth/calendar.readonly",
+            "https://www.googleapis.com/auth/calendar.events",
             "https://www.googleapis.com/auth/gmail.readonly",
+            "https://www.googleapis.com/auth/gmail.send",
             "https://www.googleapis.com/auth/drive.file"
         )
 
@@ -105,6 +107,135 @@ class UltronApiIntegrationHub(
             val bytes = ByteArray(18)
             SecureRandom().nextBytes(bytes)
             return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        }
+
+        private val BASIC_EMAIL_REGEX = Regex("^[^\\s@<>\\r\\n]+@[^\\s@<>\\r\\n]+\\.[^\\s@<>\\r\\n]+$")
+
+        /**
+         * Builds a CRLF-sanitized RFC 2822 UTF-8 email message encoded with Base64url (no padding)
+         * as required by Gmail API v1 users.messages.send.
+         */
+        fun buildGmailRawMessage(to: String, subject: String, body: String): String {
+            val cleanTo = to.replace("\r", "").replace("\n", "").trim()
+            require(BASIC_EMAIL_REGEX.matches(cleanTo)) { "Invalid recipient email address: '$cleanTo'" }
+            val cleanSubject = subject.replace("\r", " ").replace("\n", " ").trim()
+            val cleanBody = body.replace("\r\n", "\n").replace("\n", "\r\n")
+            val rfc2822 = buildString {
+                append("To: ").append(cleanTo).append("\r\n")
+                append("Subject: ").append(cleanSubject).append("\r\n")
+                append("MIME-Version: 1.0\r\n")
+                append("Content-Type: text/plain; charset=UTF-8\r\n")
+                append("Content-Transfer-Encoding: 8bit\r\n")
+                append("\r\n")
+                append(cleanBody)
+            }
+            return java.util.Base64.getUrlEncoder()
+                .withoutPadding()
+                .encodeToString(rfc2822.toByteArray(Charsets.UTF_8))
+        }
+
+        fun resolveMimeType(fileName: String): String {
+            return when (fileName.substringAfterLast('.', "").lowercase()) {
+                "pdf" -> "application/pdf"
+                "doc" -> "application/msword"
+                "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                "txt", "log", "md" -> "text/plain"
+                "csv" -> "text/csv"
+                "json" -> "application/json"
+                "jpg", "jpeg" -> "image/jpeg"
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "mp4" -> "video/mp4"
+                "mkv" -> "video/x-matroska"
+                "mp3" -> "audio/mpeg"
+                "wav" -> "audio/wav"
+                "zip" -> "application/zip"
+                else -> "application/octet-stream"
+            }
+        }
+
+        /**
+         * Parses flexible date/time input such as "2027-01-02 14:30", "2027-01-02T14:30",
+         * "tomorrow 10:00", "today 18:30", "15:00", or "in 2 hours" into epoch millis.
+         */
+        fun parseCalendarDateTime(raw: String, nowMillis: Long = System.currentTimeMillis()): Long {
+            val clean = raw.trim().lowercase(java.util.Locale.US)
+            val cal = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
+            if (clean.isBlank()) {
+                cal.add(java.util.Calendar.MINUTE, 60)
+                return cal.timeInMillis
+            }
+            // Relative: "in 30 min" / "in 2 hours"
+            Regex("in\\s+(\\d+)\\s*(min|mins|minute|minutes|hr|hrs|hour|hours)").find(clean)?.let { m ->
+                val amount = m.groupValues[1].toIntOrNull() ?: 1
+                val field = if (m.groupValues[2].startsWith("h")) java.util.Calendar.HOUR_OF_DAY else java.util.Calendar.MINUTE
+                cal.add(field, amount)
+                return cal.timeInMillis
+            }
+            // ISO date-time: "2027-01-02 14:30" or "2027-01-02T14:30"
+            Regex("(\\d{4})-(\\d{1,2})-(\\d{1,2})(?:[t ](\\d{1,2}):(\\d{2}))?").find(clean)?.let { m ->
+                cal.set(java.util.Calendar.YEAR, m.groupValues[1].toInt())
+                cal.set(java.util.Calendar.MONTH, (m.groupValues[2].toInt() - 1).coerceIn(0, 11))
+                cal.set(java.util.Calendar.DAY_OF_MONTH, m.groupValues[3].toInt().coerceIn(1, 31))
+                val h = m.groupValues[4].toIntOrNull() ?: 9
+                val min = m.groupValues[5].toIntOrNull() ?: 0
+                cal.set(java.util.Calendar.HOUR_OF_DAY, h.coerceIn(0, 23))
+                cal.set(java.util.Calendar.MINUTE, min.coerceIn(0, 59))
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                return cal.timeInMillis
+            }
+            // tomorrow / today with optional time
+            if ("tomorrow" in clean || "aaj" in clean || "kal" in clean) {
+                if ("tomorrow" in clean || "kal" in clean) cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                val tm = Regex("(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?").find(clean)
+                if (tm != null) {
+                    var h = tm.groupValues[1].toIntOrNull() ?: 9
+                    val min = tm.groupValues[2].toIntOrNull() ?: 0
+                    val ampm = tm.groupValues[3]
+                    if (ampm == "pm" && h in 1..11) h += 12
+                    if (ampm == "am" && h == 12) h = 0
+                    cal.set(java.util.Calendar.HOUR_OF_DAY, h.coerceIn(0, 23))
+                    cal.set(java.util.Calendar.MINUTE, min.coerceIn(0, 59))
+                    cal.set(java.util.Calendar.SECOND, 0)
+                    cal.set(java.util.Calendar.MILLISECOND, 0)
+                }
+                return cal.timeInMillis
+            }
+            // Bare time like "18:30" or "6:30 pm"
+            Regex("(\\d{1,2}):(\\d{2})\\s*(am|pm)?").find(clean)?.let { tm ->
+                var h = tm.groupValues[1].toIntOrNull() ?: 9
+                val min = tm.groupValues[2].toIntOrNull() ?: 0
+                val ampm = tm.groupValues[3]
+                if (ampm == "pm" && h in 1..11) h += 12
+                if (ampm == "am" && h == 12) h = 0
+                cal.set(java.util.Calendar.HOUR_OF_DAY, h.coerceIn(0, 23))
+                cal.set(java.util.Calendar.MINUTE, min.coerceIn(0, 59))
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                if (cal.timeInMillis < nowMillis) cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                return cal.timeInMillis
+            }
+            cal.add(java.util.Calendar.MINUTE, 60)
+            return cal.timeInMillis
+        }
+
+        fun buildCalendarEventJson(
+            title: String,
+            startMillis: Long,
+            durationMinutes: Int,
+            timeZoneId: String = java.util.TimeZone.getDefault().id
+        ): JSONObject {
+            val safeDuration = durationMinutes.coerceIn(5, 24 * 60)
+            val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone(timeZoneId)
+            }
+            val startIso = sdf.format(java.util.Date(startMillis))
+            val endIso = sdf.format(java.util.Date(startMillis + safeDuration * 60_000L))
+            return JSONObject()
+                .put("summary", title.trim().ifBlank { "ULTRON Event" })
+                .put("start", JSONObject().put("dateTime", startIso).put("timeZone", timeZoneId))
+                .put("end", JSONObject().put("dateTime", endIso).put("timeZone", timeZoneId))
         }
     }
 
@@ -415,6 +546,109 @@ class UltronApiIntegrationHub(
                 "Synced encrypted memory backup to Google Drive (fileId=$fileId)"
             }
         }
+
+    suspend fun sendGmailMessage(
+        to: String,
+        subject: String,
+        body: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanTo = to.replace("\r", "").replace("\n", "").trim()
+            val rawEncoded = buildGmailRawMessage(cleanTo, subject, body)
+            val token = refreshGoogleAccessTokenIfNeeded().getOrThrow()
+            val payload = JSONObject().put("raw", rawEncoded).toString()
+            val req = Request.Builder()
+                .url("https://gmail.googleapis.com/gmail/v1/users/me/messages/send")
+                .addHeader("Authorization", "Bearer $token")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            val (code, respBody) = executeWithRateLimitBackoff(req)
+            if (code == 403) {
+                error("Gmail send failed (HTTP 403). Re-connect Google OAuth in API & Account Hub to grant gmail.send scope.")
+            }
+            if (code !in 200..299) {
+                error("Gmail API send error HTTP $code: ${respBody.take(180)}")
+            }
+            val msgId = runCatching { JSONObject(respBody).optString("id", "sent") }.getOrDefault("sent")
+            "Email sent via Gmail API to $cleanTo (id=$msgId)"
+        }
+    }
+
+    suspend fun createGoogleCalendarEvent(
+        title: String,
+        dateTimeText: String,
+        durationMinutes: Int = 60
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanTitle = title.trim().ifBlank { error("Event title cannot be empty.") }
+            val startMs = parseCalendarDateTime(dateTimeText)
+            val eventJson = buildCalendarEventJson(cleanTitle, startMs, durationMinutes)
+            val token = refreshGoogleAccessTokenIfNeeded().getOrThrow()
+            val req = Request.Builder()
+                .url("https://www.googleapis.com/calendar/v3/calendars/primary/events")
+                .addHeader("Authorization", "Bearer $token")
+                .post(eventJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            val (code, respBody) = executeWithRateLimitBackoff(req)
+            if (code == 403) {
+                error("Calendar create failed (HTTP 403). Re-connect Google OAuth in API & Account Hub to grant calendar.events scope.")
+            }
+            if (code !in 200..299) {
+                error("Google Calendar API error HTTP $code: ${respBody.take(180)}")
+            }
+            val parsed = runCatching { JSONObject(respBody) }.getOrNull()
+            val link = parsed?.optString("htmlLink").orEmpty()
+            val startStr = eventJson.optJSONObject("start")?.optString("dateTime").orEmpty()
+            if (link.isNotBlank()) "Calendar event created: \"$cleanTitle\" at $startStr\nLink: $link"
+            else "Calendar event created: \"$cleanTitle\" at $startStr"
+        }
+    }
+
+    suspend fun uploadFileToGoogleDrive(
+        file: java.io.File,
+        mimeType: String = resolveMimeType(file.name)
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(file.exists() && file.isFile) { "File not found: ${file.absolutePath}" }
+            val token = refreshGoogleAccessTokenIfNeeded().getOrThrow()
+            val metadataJson = JSONObject()
+                .put("name", file.name)
+                .put("mimeType", mimeType)
+                .toString()
+            val boundary = "ultron_${java.util.UUID.randomUUID().toString().replace("-", "")}"
+            val baos = java.io.ByteArrayOutputStream()
+            val partHeader = (
+                "--$boundary\r\n" +
+                    "Content-Type: application/json; charset=UTF-8\r\n\r\n" +
+                    "$metadataJson\r\n" +
+                    "--$boundary\r\n" +
+                    "Content-Type: $mimeType\r\n\r\n"
+                ).toByteArray(Charsets.UTF_8)
+            val partFooter = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
+            baos.write(partHeader)
+            baos.write(file.readBytes())
+            baos.write(partFooter)
+
+            val body = baos.toByteArray().toRequestBody("multipart/related; boundary=$boundary".toMediaType())
+            val req = Request.Builder()
+                .url("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink")
+                .addHeader("Authorization", "Bearer $token")
+                .post(body)
+                .build()
+            val (code, respBody) = executeWithRateLimitBackoff(req)
+            if (code == 403) {
+                error("Drive upload failed (HTTP 403). Re-connect Google OAuth in API & Account Hub to grant drive.file scope.")
+            }
+            if (code !in 200..299) {
+                error("Google Drive upload error HTTP $code: ${respBody.take(180)}")
+            }
+            val parsed = runCatching { JSONObject(respBody) }.getOrNull()
+            val fileId = parsed?.optString("id").orEmpty().ifBlank { "uploaded" }
+            val link = parsed?.optString("webViewLink").orEmpty()
+                .ifBlank { "https://drive.google.com/file/d/$fileId/view" }
+            "Uploaded \"${file.name}\" to Google Drive\nLink: $link"
+        }
+    }
 
     suspend fun fetchLiveWeather(city: String): Result<LiveWeatherSummary> = withContext(Dispatchers.IO) {
         runCatching {

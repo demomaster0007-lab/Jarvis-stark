@@ -1,0 +1,82 @@
+<resources>
+    <string name="app_name">Ultron</string>
+    <string name="notification_listener_label">আলট্রন নোটিফিকেশন শিল্ড</string>
+    <string name="assistant_channel_name">আলট্রন অ্যাসিস্ট্যান্ট কোর</string>
+    <string name="assistant_channel_desc">হ্যান্ডস-ফ্রি ওয়েক-ওয়ার্ড মোড চালু থাকলে স্থায়ী অবস্থা দেখায়।</string>
+    <string name="reminder_channel_name">আলট্রন রিমাইন্ডার ও ব্রিফিং</string>
+    <string name="reminder_channel_desc">নির্ধারিত রিমাইন্ডার, অ্যালার্ম এবং দৈনিক ব্রিফিং।</string>
+    <string name="assistant_service_title">আলট্রন স্ট্যান্ডবাই</string>
+    <string name="assistant_service_text">মাইক্রোফোন স্ট্যান্ডবাই চালু আছে। খুলতে বা বিরতি দিতে ট্যাপ করুন।</string>
+    <string name="action_stop_service">বন্ধ করুন</string>
+    <string name="action_mute_mic">মাইক মিউট</string>
+    <string name="action_resume_mic">মাইক চালু</string>
+    <string name="boot_resume_title">Hey ULTRON আবার চালু করুন</string>
+    <string name="boot_resume_text">ফোন রিস্টার্ট হয়েছে। ব্যাকগ্রাউন্ড ওয়েক-ওয়ার্ড চালু করতে ট্যাপ করুন।</string>
+    <string name="accessibility_service_label">আলট্রন UI অটোমেশন</string>
+    <string name="accessibility_service_description">আপনার নির্দেশ অনুযায়ী স্ক্রিন পড়া, স্ক্রোল, ট্যাপ বা টেক্সট লেখার জন্য ঐচ্ছিক সহকারী সেবা।</string>
+    <string name="media_channel_name">আলট্রন মিডিয়া কোর</string>
+    <string name="media_channel_desc">ব্যাকগ্রাউন্ড অডিও প্লেব্যাক নিয়ন্ত্রণের জন্য স্থায়ী নোটিফিকেশন।</string>
+    <string name="voice_interaction_service_label">আলট্রন ডিজিটাল অ্যাসিস্ট্যান্ট</string>
+    <string name="voice_interaction_session_label">আলট্রন অ্যাসিস্ট্যান্ট ওভারলে</string>
+    <string name="recognition_service_label">আলট্রন স্পিচ ব্রিজ</string>
+
+    <!-- Bottom Navigation (5 Tabs) -->
+    <string name="nav_home">হোম</string>
+    <string name="nav_chat">চ্যাট</string>
+    <string name="nav_tools">টুলস</string>
+    <string name="nav_automation">অটোমেশন</string>
+    <string name="nav_settings">সেটিংস</string>
+
+    <!-- Settings Hub & Theme Studio -->
+    <string name="settings_title">সেটিংস</string>
+    <string name="settings_search_hint">সেটিংস খুঁজুন…</string>
+    <string name="theme_studio_title">থিম স্টুডিও</string>
+    <string name="theme_studio_subtitle">১০টি থিম, কাস্টম অ্যাকসেন্ট, রেডিয়াস, ব্লার ও মোশন</string>
+    <string name="theme_save_apply">সেভ ও প্রয়োগ করুন</string>
+    <string name="theme_mode_system">সিস্টেম</string>
+    <string name="theme_mode_dark">ডার্ক</string>
+    <string name="theme_mode_light">লাইট</string>
+    <string name="theme_corner_radius">কর্নার রেডিয়াস</string>
+    <string name="theme_font_size">ফন্টের সাইজ</string>
+    <string name="theme_animation_level">অ্যানিমেশন লেভেল</string>
+    <string name="theme_background_style">ব্যাকগ্রাউন্ড স্টাইল</string>
+    <string name="theme_glass_blur">গ্লাস ব্লার</string>
+    <string name="theme_live_preview">লাইভ প্রিভিউ</string>
+
+    <!-- 14 System Settings Pages -->
+    <string name="page_general_title">সাধারণ</string>
+    <string name="page_voice_title">ভয়েস ও স্পিচ</string>
+    <string name="page_ai_models_title">AI মডেল</string>
+    <string name="page_permissions_title">পারমিশন সেন্টার</string>
+    <string name="page_storage_title">স্টোরেজ</string>
+    <string name="page_battery_title">ব্যাটারি ও পারফরম্যান্স</string>
+    <string name="page_notifications_title">নোটিফিকেশন</string>
+    <string name="page_privacy_title">প্রাইভেসি ও নিরাপত্তা</string>
+    <string name="page_accessibility_title">অ্যাক্সেসিবিলিটি</string>
+    <string name="page_shortcuts_title">শর্টকাট</string>
+    <string name="page_about_title">সম্পর্কে</string>
+    <string name="page_help_title">সাহায্য ও FAQ</string>
+    <string name="page_logs_title">লগ ও ডায়াগনস্টিকস</string>
+    <string name="page_onboarding_title">সেটআপ উইজার্ড</string>
+
+    <!-- UX States -->
+    <string name="state_empty_title">এখনও কিছু নেই</string>
+    <string name="state_empty_action">শুরু করুন</string>
+    <string name="state_error_generic">কিছু একটা সমস্যা হয়েছে। আবার চেষ্টা করুন।</string>
+    <string name="state_retry">আবার চেষ্টা করুন</string>
+    <string name="state_loading">লোড হচ্ছে…</string>
+    <string name="state_saved">সফলভাবে সেভ হয়েছে</string>
+    <string name="action_back">ফিরে যান</string>
+    <string name="action_copy">কপি</string>
+    <string name="action_like">লাইক</string>
+    <string name="action_share">শেয়ার</string>
+    <string name="action_next">পরবর্তী</string>
+    <string name="action_skip">বাদ দিন</string>
+    <string name="action_finish">সম্পন্ন</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_step_welcome">আলট্রনে স্বাগতম</string>
+    <string name="onboarding_step_language">ভাষা নির্বাচন করুন</string>
+    <string name="onboarding_step_permissions">পারমিশন দিন</string>
+    <string name="onboarding_step_theme">আপনার থিম বেছে নিন</string>
+</resources>

@@ -14,10 +14,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import android.app.Activity
 
 val LocalUltronThemeSpec = compositionLocalOf { UltronThemeLibrary.ULTRON_SIGNATURE }
 
@@ -128,32 +133,32 @@ private fun buildScaledTypography(
     weightLevel: Int,
     fontId: String = "ULTRON_SCIFI"
 ): Typography {
-    val s = scale.coerceIn(0.85f, 1.20f)
+    val s = scale.coerceIn(0.85f, 1.25f)
     val bodyWeight = when (weightLevel) {
         0 -> FontWeight.Light
         2 -> FontWeight.Medium
         else -> FontWeight.Normal
     }
     val headingWeight = when (weightLevel) {
-        0 -> FontWeight.Medium
-        2 -> FontWeight.Bold
-        else -> FontWeight.SemiBold
+        0 -> FontWeight.SemiBold
+        else -> FontWeight.Bold
     }
     val base = typographyForPreset(DesktopFontPreset.fromId(fontId))
+    // Unified flagship scale: title 20sp bold, body 14sp, caption 12sp
     return base.copy(
-        displayLarge = base.displayLarge.copy(fontSize = (base.displayLarge.fontSize.value * s).sp, fontWeight = headingWeight),
-        displayMedium = base.displayMedium.copy(fontSize = (base.displayMedium.fontSize.value * s).sp, fontWeight = headingWeight),
-        headlineLarge = base.headlineLarge.copy(fontSize = (base.headlineLarge.fontSize.value * s).sp, fontWeight = headingWeight),
-        headlineMedium = base.headlineMedium.copy(fontSize = (base.headlineMedium.fontSize.value * s).sp, fontWeight = headingWeight),
-        titleLarge = base.titleLarge.copy(fontSize = (base.titleLarge.fontSize.value * s).sp, fontWeight = headingWeight),
-        titleMedium = base.titleMedium.copy(fontSize = (base.titleMedium.fontSize.value * s).sp, fontWeight = headingWeight),
-        titleSmall = base.titleSmall.copy(fontSize = (base.titleSmall.fontSize.value * s).sp, fontWeight = headingWeight),
-        bodyLarge = base.bodyLarge.copy(fontSize = (base.bodyLarge.fontSize.value * s).sp, fontWeight = bodyWeight),
-        bodyMedium = base.bodyMedium.copy(fontSize = (base.bodyMedium.fontSize.value * s).sp, fontWeight = bodyWeight),
-        bodySmall = base.bodySmall.copy(fontSize = (base.bodySmall.fontSize.value * s).sp, fontWeight = bodyWeight),
-        labelLarge = base.labelLarge.copy(fontSize = (base.labelLarge.fontSize.value * s).sp, fontWeight = headingWeight),
-        labelMedium = base.labelMedium.copy(fontSize = (base.labelMedium.fontSize.value * s).sp, fontWeight = bodyWeight),
-        labelSmall = base.labelSmall.copy(fontSize = (base.labelSmall.fontSize.value * s).sp, fontWeight = bodyWeight)
+        displayLarge = base.displayLarge.copy(fontSize = (34f * s).sp, lineHeight = (40f * s).sp, fontWeight = headingWeight),
+        displayMedium = base.displayMedium.copy(fontSize = (28f * s).sp, lineHeight = (34f * s).sp, fontWeight = headingWeight),
+        headlineLarge = base.headlineLarge.copy(fontSize = (24f * s).sp, lineHeight = (30f * s).sp, fontWeight = headingWeight),
+        headlineMedium = base.headlineMedium.copy(fontSize = (20f * s).sp, lineHeight = (26f * s).sp, fontWeight = FontWeight.Bold),
+        titleLarge = base.titleLarge.copy(fontSize = (20f * s).sp, lineHeight = (26f * s).sp, fontWeight = FontWeight.Bold),
+        titleMedium = base.titleMedium.copy(fontSize = (16f * s).sp, lineHeight = (22f * s).sp, fontWeight = FontWeight.SemiBold),
+        titleSmall = base.titleSmall.copy(fontSize = (14f * s).sp, lineHeight = (20f * s).sp, fontWeight = FontWeight.SemiBold),
+        bodyLarge = base.bodyLarge.copy(fontSize = (15f * s).sp, lineHeight = (22f * s).sp, fontWeight = bodyWeight),
+        bodyMedium = base.bodyMedium.copy(fontSize = (14f * s).sp, lineHeight = (20f * s).sp, fontWeight = bodyWeight),
+        bodySmall = base.bodySmall.copy(fontSize = (12f * s).sp, lineHeight = (17f * s).sp, fontWeight = bodyWeight),
+        labelLarge = base.labelLarge.copy(fontSize = (13f * s).sp, lineHeight = (18f * s).sp, fontWeight = FontWeight.SemiBold),
+        labelMedium = base.labelMedium.copy(fontSize = (12f * s).sp, lineHeight = (16f * s).sp, fontWeight = FontWeight.Medium),
+        labelSmall = base.labelSmall.copy(fontSize = (11f * s).sp, lineHeight = (14f * s).sp, fontWeight = bodyWeight)
     )
 }
 
@@ -162,35 +167,64 @@ fun JarvisTheme(
     hudTheme: String = "CYAN",
     themeSpec: UltronThemeSpec? = null,
     desktopFontId: String = "ULTRON_SCIFI",
+    themeMode: String = "DARK",
+    fontSizePreset: String = "MEDIUM",
+    animationLevel: String = "NORMAL",
+    backgroundStyle: String = "GRADIENT",
+    glassBlurEnabled: Boolean = true,
+    hapticsEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val activeSpec = remember(hudTheme, themeSpec) {
-        themeSpec ?: UltronThemeLibrary.resolveById(hudTheme)
+    val systemDark = isSystemInDarkTheme()
+    val effectiveSpec = remember(hudTheme, themeSpec, themeMode, systemDark) {
+        val base = themeSpec ?: UltronThemeLibrary.resolveById(hudTheme)
+        when (themeMode.uppercase()) {
+            "LIGHT" -> if (base.isLightTheme) base else UltronThemeLibrary.PAPER_LIGHT.copy(
+                primaryHex = if (base.id == "STEALTH_MONO") 0xFF111827 else base.primaryHex,
+                cornerRadiusDp = base.cornerRadiusDp
+            )
+            "SYSTEM" -> if (!systemDark && !base.isLightTheme) UltronThemeLibrary.PAPER_LIGHT.copy(
+                cornerRadiusDp = base.cornerRadiusDp
+            ) else if (systemDark && base.isLightTheme) UltronThemeLibrary.ULTRON_OBSIDIAN.copy(
+                cornerRadiusDp = base.cornerRadiusDp
+            ) else base
+            else -> if (base.isLightTheme) UltronThemeLibrary.ULTRON_OBSIDIAN.copy(
+                cornerRadiusDp = base.cornerRadiusDp
+            ) else base
+        }
+    }
+    val fontSizeScale = remember(fontSizePreset) {
+        when (fontSizePreset.uppercase()) {
+            "SMALL" -> 0.90f
+            "LARGE" -> 1.15f
+            else -> 1.0f
+        }
     }
     val motion = LocalUltronMotionConfig.current
-    val transitionMs = if (motion.reducedMotion) 0 else 320
+    val transitionMs = if (motion.reducedMotion || animationLevel.equals("OFF", true)) 0 else 240
 
-    val primary by animateColorAsState(activeSpec.primaryColor, tween(transitionMs), label = "t_primary")
-    val secondary by animateColorAsState(activeSpec.secondaryColor, tween(transitionMs), label = "t_secondary")
-    val accent by animateColorAsState(activeSpec.accentColor, tween(transitionMs), label = "t_accent")
-    val bg by animateColorAsState(activeSpec.backgroundColor, tween(transitionMs), label = "t_bg")
-    val secondaryBg by animateColorAsState(activeSpec.secondaryBgColor, tween(transitionMs), label = "t_bg2")
-    val surface by animateColorAsState(activeSpec.surfaceColor, tween(transitionMs), label = "t_surface")
-    val surfaceHigh by animateColorAsState(activeSpec.surfaceElevatedColor, tween(transitionMs), label = "t_surface_hi")
-    val textPrimary by animateColorAsState(activeSpec.textPrimaryColor, tween(transitionMs), label = "t_txt1")
-    val textSecondary by animateColorAsState(activeSpec.textSecondaryColor, tween(transitionMs), label = "t_txt2")
-    val textMuted by animateColorAsState(activeSpec.textMutedColor, tween(transitionMs), label = "t_txt3")
-    val border by animateColorAsState(activeSpec.borderColor, tween(transitionMs), label = "t_border")
-    val glow by animateColorAsState(activeSpec.glowColor, tween(transitionMs), label = "t_glow")
-    val reactorCore by animateColorAsState(activeSpec.reactorCoreColor, tween(transitionMs), label = "t_rcore")
-    val reactorRing by animateColorAsState(activeSpec.reactorRingColor, tween(transitionMs), label = "t_rring")
+    val primary by animateColorAsState(effectiveSpec.primaryColor, tween(transitionMs), label = "t_primary")
+    val secondary by animateColorAsState(effectiveSpec.secondaryColor, tween(transitionMs), label = "t_secondary")
+    val accent by animateColorAsState(effectiveSpec.accentColor, tween(transitionMs), label = "t_accent")
+    val bg by animateColorAsState(effectiveSpec.backgroundColor, tween(transitionMs), label = "t_bg")
+    val secondaryBg by animateColorAsState(effectiveSpec.secondaryBgColor, tween(transitionMs), label = "t_bg2")
+    val surface by animateColorAsState(effectiveSpec.surfaceColor, tween(transitionMs), label = "t_surface")
+    val surfaceHigh by animateColorAsState(effectiveSpec.surfaceElevatedColor, tween(transitionMs), label = "t_surface_hi")
+    val textPrimary by animateColorAsState(effectiveSpec.textPrimaryColor, tween(transitionMs), label = "t_txt1")
+    val textSecondary by animateColorAsState(effectiveSpec.textSecondaryColor, tween(transitionMs), label = "t_txt2")
+    val textMuted by animateColorAsState(effectiveSpec.textMutedColor, tween(transitionMs), label = "t_txt3")
+    val border by animateColorAsState(effectiveSpec.borderColor, tween(transitionMs), label = "t_border")
+    val glow by animateColorAsState(effectiveSpec.glowColor, tween(transitionMs), label = "t_glow")
+    val reactorCore by animateColorAsState(effectiveSpec.reactorCoreColor, tween(transitionMs), label = "t_rcore")
+    val reactorRing by animateColorAsState(effectiveSpec.reactorRingColor, tween(transitionMs), label = "t_rring")
 
     val tokens = remember(
-        activeSpec, primary, secondary, accent, bg, secondaryBg, surface, surfaceHigh,
-        textPrimary, textSecondary, textMuted, border, glow, reactorCore, reactorRing
+        effectiveSpec, primary, secondary, accent, bg, secondaryBg, surface, surfaceHigh,
+        textPrimary, textSecondary, textMuted, border, glow, reactorCore, reactorRing,
+        fontSizeScale, backgroundStyle, glassBlurEnabled, animationLevel, hapticsEnabled, themeMode
     ) {
         UltronThemeTokens(
-            spec = activeSpec,
+            spec = effectiveSpec,
             primary = primary,
             secondary = secondary,
             accent = accent,
@@ -205,41 +239,58 @@ fun JarvisTheme(
             glow = glow,
             reactorCore = reactorCore,
             reactorRing = reactorRing,
-            isLight = activeSpec.isLightTheme,
-            material = activeSpec.material,
-            cornerRadius = activeSpec.cornerRadiusDp.dp,
-            borderThickness = activeSpec.borderThicknessDp.dp,
-            uiSpacing = activeSpec.uiSpacingDp.dp,
-            shadowElevation = (activeSpec.shadowIntensity * 14f).dp,
-            surfaceOpacity = activeSpec.surfaceOpacity,
-            windowOpacity = activeSpec.windowTransparency,
-            taskbarOpacity = activeSpec.taskbarOpacity,
-            glowIntensity = activeSpec.glowIntensity,
-            particleDensity = activeSpec.particleDensity,
-            iconScale = activeSpec.iconScale
+            isLight = effectiveSpec.isLightTheme,
+            material = effectiveSpec.material,
+            cornerRadius = effectiveSpec.cornerRadiusDp.coerceIn(0f, 28f).dp,
+            borderThickness = effectiveSpec.borderThicknessDp.dp,
+            uiSpacing = effectiveSpec.uiSpacingDp.dp,
+            shadowElevation = (effectiveSpec.shadowIntensity * 14f).dp,
+            surfaceOpacity = if (glassBlurEnabled) effectiveSpec.surfaceOpacity else effectiveSpec.surfaceOpacity.coerceAtLeast(0.94f),
+            windowOpacity = effectiveSpec.windowTransparency,
+            taskbarOpacity = effectiveSpec.taskbarOpacity,
+            glowIntensity = effectiveSpec.glowIntensity,
+            particleDensity = effectiveSpec.particleDensity,
+            iconScale = effectiveSpec.iconScale,
+            fontSizeScale = fontSizeScale,
+            backgroundStyle = backgroundStyle,
+            glassBlurEnabled = glassBlurEnabled,
+            animationLevel = animationLevel,
+            hapticsEnabled = hapticsEnabled,
+            themeMode = themeMode
         )
     }
 
     val colorScheme = remember(
-        activeSpec, primary, secondary, accent, bg, surface, surfaceHigh, textPrimary, textSecondary, border
+        effectiveSpec, primary, secondary, accent, bg, surface, surfaceHigh, textPrimary, textSecondary, border
     ) {
-        buildColorScheme(activeSpec, primary, secondary, accent, bg, surface, surfaceHigh, textPrimary, textSecondary, border)
+        buildColorScheme(effectiveSpec, primary, secondary, accent, bg, surface, surfaceHigh, textPrimary, textSecondary, border)
     }
-    val shapes = remember(activeSpec.cornerRadiusDp) {
-        val r = activeSpec.cornerRadiusDp.coerceIn(4f, 24f)
+    val shapes = remember(effectiveSpec.cornerRadiusDp) {
+        val r = effectiveSpec.cornerRadiusDp.coerceIn(0f, 28f)
         Shapes(
             small = RoundedCornerShape((r * 0.55f).dp),
             medium = RoundedCornerShape(r.dp),
-            large = RoundedCornerShape((r * 1.25f).dp),
-            extraLarge = RoundedCornerShape((r * 1.6f).dp)
+            large = RoundedCornerShape((r * 1.15f).coerceAtMost(28f).dp),
+            extraLarge = RoundedCornerShape((r * 1.4f).coerceAtMost(32f).dp)
         )
     }
-    val typography = remember(activeSpec.fontScale, activeSpec.fontWeightLevel, desktopFontId) {
-        buildScaledTypography(activeSpec.fontScale, activeSpec.fontWeightLevel, desktopFontId)
+    val typography = remember(effectiveSpec.fontScale, fontSizeScale, effectiveSpec.fontWeightLevel, desktopFontId) {
+        buildScaledTypography(effectiveSpec.fontScale * fontSizeScale, effectiveSpec.fontWeightLevel, desktopFontId)
+    }
+
+    // Keep system status bar & navigation bar icon contrast synced to active theme
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = tokens.isLight
+            controller.isAppearanceLightNavigationBars = tokens.isLight
+        }
     }
 
     CompositionLocalProvider(
-        LocalUltronThemeSpec provides activeSpec,
+        LocalUltronThemeSpec provides effectiveSpec,
         LocalUltronThemeTokens provides tokens
     ) {
         MaterialTheme(

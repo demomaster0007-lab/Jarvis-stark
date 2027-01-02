@@ -874,24 +874,25 @@ class UltronEngineUnitTest {
     }
 
     @Test
-    fun `theme engine provides 24 distinct built in themes, legacy aliases, and contrast helper`() {
+    fun `theme engine provides 34 distinct built in themes, legacy aliases, and contrast helper`() {
         val all = com.example.ui.theme.UltronThemeLibrary.ALL_BUILT_IN
-        assertEquals(24, all.size)
-        assertEquals(24, all.map { it.id }.toSet().size)
-        assertEquals(8, all.count { it.category == com.example.ui.theme.ThemeCategory.FUTURISTIC })
-        assertEquals(7, all.count { it.category == com.example.ui.theme.ThemeCategory.PROFESSIONAL })
-        assertEquals(5, all.count { it.category == com.example.ui.theme.ThemeCategory.ENERGY })
+        assertEquals(34, all.size)
+        assertEquals(34, all.map { it.id }.toSet().size)
+        assertEquals(11, all.count { it.category == com.example.ui.theme.ThemeCategory.FUTURISTIC })
+        assertEquals(10, all.count { it.category == com.example.ui.theme.ThemeCategory.PROFESSIONAL })
+        assertEquals(9, all.count { it.category == com.example.ui.theme.ThemeCategory.ENERGY })
         assertEquals(4, all.count { it.category == com.example.ui.theme.ThemeCategory.WINDOWS })
         assertTrue(all.any { it.id == "ARCTIC_WHITE" && it.isLightTheme })
+        assertTrue(all.any { it.id == "PAPER_LIGHT" && it.isLightTheme })
         assertTrue(all.all { it.name.isNotBlank() && it.subtitle.isNotBlank() })
 
         // Legacy alias compatibility
         assertEquals(
-            com.example.ui.theme.UltronThemeLibrary.ULTRON_SIGNATURE.id,
+            com.example.ui.theme.UltronThemeLibrary.ULTRON_OBSIDIAN.id,
             com.example.ui.theme.UltronThemeLibrary.resolveById("CYAN").id
         )
         assertEquals(
-            com.example.ui.theme.UltronThemeLibrary.CRIMSON_REACTOR.id,
+            com.example.ui.theme.UltronThemeLibrary.CRIMSON_PROTOCOL.id,
             com.example.ui.theme.UltronThemeLibrary.resolveById("CRIMSON").id
         )
         // Contrast safety on white background

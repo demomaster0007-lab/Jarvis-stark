@@ -102,6 +102,24 @@ object DiagnosticsEngine {
         }
     }
 
+    fun formatFriendlyBanglaError(errorMessage: String): String {
+        val lower = errorMessage.lowercase()
+        return when {
+            "unable to resolve host" in lower || "no address" in lower || "network" in lower || "offline" in lower || "timeout" in lower || "deadline" in lower ->
+                "ইন্টারনেট সংযোগ নেই বা সার্ভার সাড়া দিচ্ছে না। অনুগ্রহ করে Wi-Fi/ডাটা চেক করে আবার চেষ্টা করুন।"
+            "429" in lower || "quota" in lower || "resource_exhausted" in lower || "rate limit" in lower ->
+                "AI কোটা বা রেট লিমিট শেষ হয়েছে। একটু পরে আবার চেষ্টা করুন অথবা সেটিংস থেকে অন্য মডেল বেছে নিন।"
+            "401" in lower || "api key" in lower || "unauthenticated" in lower || "403" in lower || "app check" in lower ->
+                "API কী বা অথেনটিকেশন যাচাই করা যায়নি। Settings -> AI Models-এ গিয়ে কী ও App Check পরীক্ষা করুন।"
+            "file not found" in lower || "no such file" in lower || "enoent" in lower ->
+                "ফাইলটি পাওয়া যায়নি। ফাইলের নাম বা স্টোরেজ পাথ আবার দেখে নিন।"
+            "permission" in lower || "security" in lower ->
+                "প্রয়োজনীয় পারমিশন দেওয়া হয়নি। Permissions Center থেকে পারমিশন চালু করুন।"
+            else ->
+                "দুঃখিত, কাজটি সম্পন্ন করা যায়নি: ${errorMessage.take(90)}"
+        }
+    }
+
     fun buildDiagnosticJson(
         context: Context,
         telemetry: DeviceTelemetry,

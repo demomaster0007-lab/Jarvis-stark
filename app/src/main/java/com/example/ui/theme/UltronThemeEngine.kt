@@ -132,6 +132,15 @@ data class UltronThemeSpec(
     val reactorCoreColor: Color get() = Color(reactorCoreHex.toInt())
     val reactorRingColor: Color get() = Color(reactorRingHex.toInt())
 
+    /** 5 representative colors for theme preview cards: [bg, surface, primary, secondary, accent]. */
+    fun swatchColors(): List<Color> = listOf(
+        backgroundColor,
+        surfaceElevatedColor,
+        primaryColor,
+        secondaryColor,
+        accentColor
+    )
+
     fun serialize(): String = JSONObject().apply {
         put("id", id)
         put("name", name)
@@ -231,7 +240,7 @@ data class UltronThemeSpec(
                     backgroundBrightness = o.optDouble("backgroundBrightness", fallback.backgroundBrightness.toDouble()).toFloat().coerceIn(0.6f, 1.25f),
                     surfaceOpacity = o.optDouble("surfaceOpacity", fallback.surfaceOpacity.toDouble()).toFloat().coerceIn(0.35f, 1f),
                     borderThicknessDp = o.optDouble("borderThicknessDp", fallback.borderThicknessDp.toDouble()).toFloat().coerceIn(0.5f, 2.5f),
-                    cornerRadiusDp = o.optDouble("cornerRadiusDp", fallback.cornerRadiusDp.toDouble()).toFloat().coerceIn(4f, 24f),
+                    cornerRadiusDp = o.optDouble("cornerRadiusDp", fallback.cornerRadiusDp.toDouble()).toFloat().coerceIn(0f, 28f),
                     shadowIntensity = o.optDouble("shadowIntensity", fallback.shadowIntensity.toDouble()).toFloat().coerceIn(0f, 1f),
                     blurIntensity = o.optDouble("blurIntensity", fallback.blurIntensity.toDouble()).toFloat().coerceIn(0f, 1f),
                     glowIntensity = o.optDouble("glowIntensity", fallback.glowIntensity.toDouble()).toFloat().coerceIn(0f, 1.5f),
@@ -318,8 +327,26 @@ data class UltronThemeTokens(
     val taskbarOpacity: Float,
     val glowIntensity: Float,
     val particleDensity: Float,
-    val iconScale: Float
-)
+    val iconScale: Float,
+    val fontSizeScale: Float = 1.0f,
+    val backgroundStyle: String = "GRADIENT",
+    val glassBlurEnabled: Boolean = true,
+    val animationLevel: String = "NORMAL",
+    val hapticsEnabled: Boolean = true,
+    val themeMode: String = "SYSTEM"
+) {
+    val spaceXs: Dp get() = 4.dp
+    val spaceSm: Dp get() = 8.dp
+    val spaceMd: Dp get() = 12.dp
+    val spaceLg: Dp get() = 16.dp
+    val spaceXl: Dp get() = 24.dp
+    val bubbleRadius: Dp get() = 18.dp
+    val touchTargetMin: Dp get() = 48.dp
+    val borderStrong: Color get() = primary.copy(alpha = 0.65f)
+    val success: Color get() = if (isLight) Color(0xFF047857) else Color(0xFF10B981)
+    val warning: Color get() = if (isLight) Color(0xFFB45309) else Color(0xFFF59E0B)
+    val error: Color get() = if (isLight) Color(0xFFDC2626) else Color(0xFFFF4D6D)
+}
 
 /**
  * Complete library of 20 original, carefully engineered themes spanning
@@ -969,7 +996,287 @@ object UltronThemeLibrary {
         glowIntensity = 0.80f
     )
 
-    val ALL_BUILT_IN: List<UltronThemeSpec> = listOf(
+    // ---- E. FLAGSHIP 10 THEMES (Requested Core Collection) ----
+
+    val ULTRON_OBSIDIAN = UltronThemeSpec(
+        id = "ULTRON_OBSIDIAN",
+        name = "ULTRON Obsidian",
+        subtitle = "Near-black #05070A with sharp cyan #00E5FF accent",
+        category = ThemeCategory.FUTURISTIC,
+        primaryHex = 0xFF00E5FF,
+        secondaryHex = 0xFF00A8CC,
+        accentHex = 0xFF80F3FF,
+        backgroundHex = 0xFF05070A,
+        secondaryBgHex = 0xFF0A0F16,
+        surfaceHex = 0xFF0E141D,
+        surfaceElevatedHex = 0xFF151E2B,
+        textPrimaryHex = 0xFFF4F8FC,
+        textSecondaryHex = 0xFFB0C2D4,
+        textMutedHex = 0xFF70859C,
+        borderHex = 0x5500E5FF,
+        glowHex = 0xFF00E5FF,
+        reactorCoreHex = 0xFF00E5FF,
+        reactorRingHex = 0xFF80F3FF,
+        material = ThemeMaterial.BRUSHED_TITANIUM,
+        animationStyle = ThemeAnimationStyle.PRECISION,
+        wallpaperPreset = WallpaperPreset.PURE_VOID,
+        cornerRadiusDp = 16f
+    )
+
+    val ARC_REACTOR = UltronThemeSpec(
+        id = "ARC_REACTOR",
+        name = "Arc Reactor",
+        subtitle = "Deep blue-black with glowing cyan-white core",
+        category = ThemeCategory.ENERGY,
+        primaryHex = 0xFFA8F5FF,
+        secondaryHex = 0xFF38BDF8,
+        accentHex = 0xFFFFFFFF,
+        backgroundHex = 0xFF030A18,
+        secondaryBgHex = 0xFF07152D,
+        surfaceHex = 0xFF0B1C38,
+        surfaceElevatedHex = 0xFF12294E,
+        textPrimaryHex = 0xFFF5FAFF,
+        textSecondaryHex = 0xFFBCD4EE,
+        textMutedHex = 0xFF7393B8,
+        borderHex = 0x6AA8F5FF,
+        glowHex = 0xFF7CEEFF,
+        reactorCoreHex = 0xFFFFFFFF,
+        reactorRingHex = 0xFF38BDF8,
+        material = ThemeMaterial.HOLOGRAPHIC_GLASS,
+        animationStyle = ThemeAnimationStyle.PLASMA_FLOW,
+        wallpaperPreset = WallpaperPreset.QUANTUM_NEBULA,
+        cornerRadiusDp = 18f,
+        glowIntensity = 1.0f
+    )
+
+    val CRIMSON_PROTOCOL = UltronThemeSpec(
+        id = "CRIMSON_PROTOCOL",
+        name = "Crimson Protocol",
+        subtitle = "Obsidian black & tactical red #FF2D55",
+        category = ThemeCategory.ENERGY,
+        primaryHex = 0xFFFF2D55,
+        secondaryHex = 0xFFFF6B81,
+        accentHex = 0xFFFFB3C1,
+        backgroundHex = 0xFF060406,
+        secondaryBgHex = 0xFF13070C,
+        surfaceHex = 0xFF17090F,
+        surfaceElevatedHex = 0xFF240F17,
+        textPrimaryHex = 0xFFFFF5F7,
+        textSecondaryHex = 0xFFDEB4BE,
+        textMutedHex = 0xFF9E6B77,
+        borderHex = 0x66FF2D55,
+        glowHex = 0xFFFF2D55,
+        reactorCoreHex = 0xFFFF2D55,
+        reactorRingHex = 0xFFFF6B81,
+        material = ThemeMaterial.DARK_GUNMETAL,
+        animationStyle = ThemeAnimationStyle.CRIMSON_PULSE,
+        wallpaperPreset = WallpaperPreset.OBSIDIAN_METAL,
+        cornerRadiusDp = 14f
+    )
+
+    val QUANTUM_NEBULA = UltronThemeSpec(
+        id = "QUANTUM_NEBULA",
+        name = "Quantum Nebula",
+        subtitle = "Purple-indigo gradient with vivid violet accent",
+        category = ThemeCategory.FUTURISTIC,
+        primaryHex = 0xFFA855F7,
+        secondaryHex = 0xFF6366F1,
+        accentHex = 0xFFE9D5FF,
+        backgroundHex = 0xFF0A0618,
+        secondaryBgHex = 0xFF181038,
+        surfaceHex = 0xFF1B1336,
+        surfaceElevatedHex = 0xFF281D4D,
+        textPrimaryHex = 0xFFF7F4FF,
+        textSecondaryHex = 0xFFCBBCEB,
+        textMutedHex = 0xFF8A76B5,
+        borderHex = 0x64A855F7,
+        glowHex = 0xFFA855F7,
+        reactorCoreHex = 0xFFC084FC,
+        reactorRingHex = 0xFF6366F1,
+        material = ThemeMaterial.HOLOGRAPHIC_GLASS,
+        animationStyle = ThemeAnimationStyle.QUANTUM_DRIFT,
+        wallpaperPreset = WallpaperPreset.QUANTUM_NEBULA,
+        cornerRadiusDp = 18f
+    )
+
+    val EMERALD_HUD = UltronThemeSpec(
+        id = "EMERALD_HUD",
+        name = "Emerald HUD",
+        subtitle = "Dark green-black with crisp mint accent",
+        category = ThemeCategory.ENERGY,
+        primaryHex = 0xFF2EF2A4,
+        secondaryHex = 0xFF10B981,
+        accentHex = 0xFFB2FCE0,
+        backgroundHex = 0xFF040E0A,
+        secondaryBgHex = 0xFF081C14,
+        surfaceHex = 0xFF0B2219,
+        surfaceElevatedHex = 0xFF133326,
+        textPrimaryHex = 0xFFF0FFF8,
+        textSecondaryHex = 0xFFAAD9C6,
+        textMutedHex = 0xFF629983,
+        borderHex = 0x5C2EF2A4,
+        glowHex = 0xFF2EF2A4,
+        reactorCoreHex = 0xFF2EF2A4,
+        reactorRingHex = 0xFF10B981,
+        material = ThemeMaterial.CARBON_FIBRE,
+        animationStyle = ThemeAnimationStyle.PRECISION,
+        wallpaperPreset = WallpaperPreset.NEURAL_GRID,
+        cornerRadiusDp = 14f
+    )
+
+    val SOLAR_AMBER = UltronThemeSpec(
+        id = "SOLAR_AMBER",
+        name = "Solar Amber",
+        subtitle = "Warm charcoal with glowing amber #FFB300",
+        category = ThemeCategory.ENERGY,
+        primaryHex = 0xFFFFB300,
+        secondaryHex = 0xFFFF7A00,
+        accentHex = 0xFFFFE08A,
+        backgroundHex = 0xFF110E08,
+        secondaryBgHex = 0xFF1B150B,
+        surfaceHex = 0xFF1F190F,
+        surfaceElevatedHex = 0xFF2E2516,
+        textPrimaryHex = 0xFFFFFAF0,
+        textSecondaryHex = 0xFFD9C7A3,
+        textMutedHex = 0xFF998460,
+        borderHex = 0x5EFFB300,
+        glowHex = 0xFFFFB300,
+        reactorCoreHex = 0xFFFFCA28,
+        reactorRingHex = 0xFFFF7A00,
+        material = ThemeMaterial.BRUSHED_TITANIUM,
+        animationStyle = ThemeAnimationStyle.EXECUTIVE_CALM,
+        wallpaperPreset = WallpaperPreset.OBSIDIAN_METAL,
+        cornerRadiusDp = 14f
+    )
+
+    val STEALTH_MONO = UltronThemeSpec(
+        id = "STEALTH_MONO",
+        name = "Stealth Mono",
+        subtitle = "Pure black & crisp white — zero color distractions",
+        category = ThemeCategory.PROFESSIONAL,
+        primaryHex = 0xFFFFFFFF,
+        secondaryHex = 0xFFB0B0B0,
+        accentHex = 0xFFE5E5E5,
+        backgroundHex = 0xFF000000,
+        secondaryBgHex = 0xFF0A0A0A,
+        surfaceHex = 0xFF111111,
+        surfaceElevatedHex = 0xFF1C1C1C,
+        textPrimaryHex = 0xFFFFFFFF,
+        textSecondaryHex = 0xFFC4C4C4,
+        textMutedHex = 0xFF808080,
+        borderHex = 0x42FFFFFF,
+        glowHex = 0xFFFFFFFF,
+        reactorCoreHex = 0xFFFFFFFF,
+        reactorRingHex = 0xFF8A8A8A,
+        material = ThemeMaterial.MATTE_BLACK,
+        animationStyle = ThemeAnimationStyle.EXECUTIVE_CALM,
+        wallpaperPreset = WallpaperPreset.PURE_VOID,
+        cornerRadiusDp = 12f,
+        glowIntensity = 0.2f,
+        particleDensity = 0.0f
+    )
+
+    val NEON_GRID = UltronThemeSpec(
+        id = "NEON_GRID",
+        name = "Neon Grid",
+        subtitle = "Cyberpunk pink/cyan horizon with grid backdrop",
+        category = ThemeCategory.FUTURISTIC,
+        primaryHex = 0xFFFF2A85,
+        secondaryHex = 0xFF00F0FF,
+        accentHex = 0xFFFF9BD0,
+        backgroundHex = 0xFF090414,
+        secondaryBgHex = 0xFF160829,
+        surfaceHex = 0xFF180A2E,
+        surfaceElevatedHex = 0xFF251042,
+        textPrimaryHex = 0xFFFFF5FC,
+        textSecondaryHex = 0xFFD9B8E6,
+        textMutedHex = 0xFF966DA8,
+        borderHex = 0x70FF2A85,
+        glowHex = 0xFF00F0FF,
+        reactorCoreHex = 0xFF00F0FF,
+        reactorRingHex = 0xFFFF2A85,
+        material = ThemeMaterial.HOLOGRAPHIC_GLASS,
+        animationStyle = ThemeAnimationStyle.PLASMA_FLOW,
+        wallpaperPreset = WallpaperPreset.NEURAL_GRID,
+        cornerRadiusDp = 10f,
+        glowIntensity = 1.0f
+    )
+
+    val GLASS_FROST = UltronThemeSpec(
+        id = "GLASS_FROST",
+        name = "Glass Frost",
+        subtitle = "Translucent frosted glassmorphism cards & soft blur",
+        category = ThemeCategory.PROFESSIONAL,
+        primaryHex = 0xFF8EE3FF,
+        secondaryHex = 0xFFC4B5FD,
+        accentHex = 0xFFFFFFFF,
+        backgroundHex = 0xFF0C1622,
+        secondaryBgHex = 0xFF162538,
+        surfaceHex = 0xFF192B40,
+        surfaceElevatedHex = 0xFF243B55,
+        textPrimaryHex = 0xFFF7FBFF,
+        textSecondaryHex = 0xFFC7DAEC,
+        textMutedHex = 0xFF84A0BA,
+        borderHex = 0x6EFFFFFF,
+        glowHex = 0xFFB8ECFF,
+        reactorCoreHex = 0xFFFFFFFF,
+        reactorRingHex = 0xFF8EE3FF,
+        material = ThemeMaterial.FROSTED_GLASS,
+        animationStyle = ThemeAnimationStyle.HOLOGRAPHIC,
+        wallpaperPreset = WallpaperPreset.QUANTUM_NEBULA,
+        surfaceOpacity = 0.56f,
+        windowTransparency = 0.72f,
+        blurIntensity = 0.85f,
+        cornerRadiusDp = 22f
+    )
+
+    val PAPER_LIGHT = UltronThemeSpec(
+        id = "PAPER_LIGHT",
+        name = "Paper Light",
+        subtitle = "Clean crisp white daylight theme with high contrast",
+        category = ThemeCategory.PROFESSIONAL,
+        isLightTheme = true,
+        primaryHex = 0xFF0066CC,
+        secondaryHex = 0xFF0F766E,
+        accentHex = 0xFF0091EA,
+        backgroundHex = 0xFFF4F6F9,
+        secondaryBgHex = 0xFFE9EEF5,
+        surfaceHex = 0xFFFFFFFF,
+        surfaceElevatedHex = 0xFFFFFFFF,
+        textPrimaryHex = 0xFF111827,
+        textSecondaryHex = 0xFF374151,
+        textMutedHex = 0xFF6B7280,
+        borderHex = 0x260F172A,
+        glowHex = 0xFF0066CC,
+        reactorCoreHex = 0xFF0066CC,
+        reactorRingHex = 0xFF0F766E,
+        material = ThemeMaterial.CERAMIC_TECH,
+        animationStyle = ThemeAnimationStyle.EXECUTIVE_CALM,
+        wallpaperPreset = WallpaperPreset.PROCEDURAL_ARCTIC,
+        wallpaperOverlayAlpha = 0.12f,
+        surfaceOpacity = 1.0f,
+        windowTransparency = 0.98f,
+        taskbarOpacity = 0.98f,
+        cornerRadiusDp = 16f,
+        glowIntensity = 0.15f,
+        particleDensity = 0.0f
+    )
+
+    /** The 10 flagship themes requested for the Theme Studio showcase. */
+    val FLAGSHIP_TEN: List<UltronThemeSpec> = listOf(
+        ULTRON_OBSIDIAN,
+        ARC_REACTOR,
+        CRIMSON_PROTOCOL,
+        QUANTUM_NEBULA,
+        EMERALD_HUD,
+        SOLAR_AMBER,
+        STEALTH_MONO,
+        NEON_GRID,
+        GLASS_FROST,
+        PAPER_LIGHT
+    )
+
+    val ALL_BUILT_IN: List<UltronThemeSpec> = FLAGSHIP_TEN + listOf(
         // Futuristic (8)
         ULTRON_SIGNATURE,
         IRON_TECH,
@@ -1006,23 +1313,16 @@ object UltronThemeLibrary {
         customThemes.firstOrNull { it.id.equals(rawId, ignoreCase = true) }?.let { return it }
         ALL_BUILT_IN.firstOrNull { it.id == key }?.let { return it }
         return when (key) {
-            "CYAN" -> ULTRON_SIGNATURE
-            "CRIMSON" -> CRIMSON_REACTOR
-            "EMERALD" -> EMERALD_QUANTUM
-            "AMBER", "IRON_GOLD" -> IRON_TECH.copy(
-                id = "AMBER",
-                name = "Solar Amber Alloy",
-                primaryHex = 0xFFFFB74D,
-                secondaryHex = 0xFFFF6E40,
-                reactorCoreHex = 0xFFFFC145,
-                reactorRingHex = 0xFFFF5252
-            )
-            "JARVIS_BLUE" -> STARK_INSPIRED
-            "CYBERPUNK" -> VIOLET_SINGULARITY
-            "TITANIUM" -> TITANIUM_SILVER
-            "HOLO_SILVER" -> FROSTED_GLASS
-            "MINIMAL_HUD" -> EXECUTIVE_DARK
-            else -> ULTRON_SIGNATURE
+            "CYAN" -> ULTRON_OBSIDIAN
+            "CRIMSON" -> CRIMSON_PROTOCOL
+            "EMERALD" -> EMERALD_HUD
+            "AMBER", "IRON_GOLD" -> SOLAR_AMBER
+            "JARVIS_BLUE" -> ARC_REACTOR
+            "CYBERPUNK" -> NEON_GRID
+            "TITANIUM" -> STEALTH_MONO
+            "HOLO_SILVER" -> GLASS_FROST
+            "MINIMAL_HUD" -> PAPER_LIGHT
+            else -> ULTRON_OBSIDIAN
         }
     }
 }

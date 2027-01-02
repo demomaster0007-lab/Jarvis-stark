@@ -113,18 +113,11 @@ import com.example.ui.components.UltronAvatarCanvas
 import com.example.ui.components.UltronFullLogo
 import com.example.ui.components.UltronHexEmblemCanvas
 import com.example.ui.components.UltronLogoState
-import com.example.ui.theme.JarvisArcWhite
 import com.example.ui.theme.JarvisBorderSubtle
 import com.example.ui.theme.JarvisCyan
 import com.example.ui.theme.JarvisEmerald
-import com.example.ui.theme.JarvisGlass
-import com.example.ui.theme.JarvisGlassStrong
-import com.example.ui.theme.JarvisIce
-import com.example.ui.theme.JarvisTextMuted
-import com.example.ui.theme.JarvisTextPrimary
-import com.example.ui.theme.JarvisTextSecondary
-import com.example.ui.theme.JarvisVoid
 import com.example.ui.theme.LocalUltronMotionConfig
+import com.example.ui.theme.LocalUltronThemeTokens
 import com.example.ui.theme.UltronCrimson
 import com.example.viewmodel.JarvisViewModel
 import kotlinx.coroutines.delay
@@ -229,7 +222,7 @@ fun MainCoreScreen(
     val coreColor = when (coreState) {
         VoiceCoreState.LISTENING -> JarvisEmerald
         VoiceCoreState.THINKING -> UltronCrimson
-        VoiceCoreState.SPEAKING -> JarvisIce
+        VoiceCoreState.SPEAKING -> LocalUltronThemeTokens.current.secondary
         VoiceCoreState.ERROR -> UltronCrimson
         else -> primaryAccent
     }
@@ -398,7 +391,7 @@ fun MainCoreScreen(
                                     Text(
                                         text = heroSubtitle,
                                         style = if (compactHeight) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-                                        color = if (voiceError != null || aiError != null) UltronCrimson else JarvisArcWhite,
+                                        color = if (voiceError != null || aiError != null) LocalUltronThemeTokens.current.error else LocalUltronThemeTokens.current.textPrimary,
                                         textAlign = TextAlign.Center,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -427,7 +420,7 @@ fun MainCoreScreen(
                                         Text(
                                             text = "${activityMode.badge} • ${activityMode.hint}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
-                                            color = JarvisIce,
+                                            color = LocalUltronThemeTokens.current.secondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
@@ -552,7 +545,7 @@ fun MainCoreScreen(
                         Text(
                             text = heroSubtitle,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (voiceError != null || aiError != null) UltronCrimson else JarvisArcWhite,
+                            color = if (voiceError != null || aiError != null) LocalUltronThemeTokens.current.error else LocalUltronThemeTokens.current.textPrimary,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -656,12 +649,12 @@ fun MainCoreScreen(
                             Text(
                                 text = hint,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = JarvisIce,
+                                color = LocalUltronThemeTokens.current.secondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             IconButton(onClick = { viewModel.dismissProactiveHint() }) {
-                                Icon(Icons.Default.Close, contentDescription = "Dismiss hint", tint = JarvisIce, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Default.Close, contentDescription = "Dismiss hint", tint = LocalUltronThemeTokens.current.secondary, modifier = Modifier.size(14.dp))
                             }
                         }
                     }
@@ -683,7 +676,7 @@ fun MainCoreScreen(
 }
 
 @Composable
-private fun JarvisObsidianOrGlass(): Color = JarvisGlassStrong.copy(alpha = 0.92f)
+private fun JarvisObsidianOrGlass(): Color = LocalUltronThemeTokens.current.surfaceElevated.copy(alpha = 0.94f)
 
 @Composable
 private fun ReferenceTopHeaderBar(
@@ -697,6 +690,7 @@ private fun ReferenceTopHeaderBar(
     onOpenDesktop: () -> Unit,
     onNewChat: () -> Unit
 ) {
+    val tokens = LocalUltronThemeTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -730,7 +724,7 @@ private fun ReferenceTopHeaderBar(
             Text(
                 text = "JARVIS-Style Intelligent Operating System",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp),
-                color = JarvisArcWhite,
+                color = tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -750,31 +744,31 @@ private fun ReferenceTopHeaderBar(
             Icon(
                 imageVector = if (telemetry.isOnline) Icons.Default.Wifi else Icons.Default.WifiOff,
                 contentDescription = "Wi-Fi status",
-                tint = if (telemetry.isOnline) JarvisArcWhite else UltronCrimson,
+                tint = if (telemetry.isOnline) tokens.textPrimary else tokens.error,
                 modifier = Modifier.size(14.dp)
             )
             Icon(
                 imageVector = Icons.Default.Bluetooth,
                 contentDescription = "Bluetooth status",
-                tint = if (telemetry.bluetoothEnabled) primaryAccent else JarvisTextMuted,
+                tint = if (telemetry.bluetoothEnabled) primaryAccent else tokens.textMuted,
                 modifier = Modifier.size(14.dp)
             )
             Icon(
                 imageVector = Icons.Default.SignalCellularAlt,
                 contentDescription = "Signal status",
-                tint = if (telemetry.isOnline) primaryAccent else JarvisTextMuted,
+                tint = if (telemetry.isOnline) primaryAccent else tokens.textMuted,
                 modifier = Modifier.size(14.dp)
             )
             Icon(
                 imageVector = if (telemetry.isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
                 contentDescription = "Battery",
-                tint = if (telemetry.isCharging) JarvisEmerald else primaryAccent,
+                tint = if (telemetry.isCharging) tokens.success else primaryAccent,
                 modifier = Modifier.size(14.dp)
             )
             Text(
                 text = if (telemetry.batteryPercent >= 0) "${telemetry.batteryPercent}%" else "--",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = JarvisArcWhite
+                color = tokens.textPrimary
             )
             Column(
                 modifier = Modifier.padding(start = 4.dp),
@@ -783,13 +777,13 @@ private fun ReferenceTopHeaderBar(
                 Text(
                     text = dateString,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                    color = JarvisTextSecondary,
+                    color = tokens.textSecondary,
                     maxLines = 1
                 )
                 Text(
                     text = timeString,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = JarvisArcWhite,
+                    color = tokens.textPrimary,
                     maxLines = 1
                 )
             }
@@ -803,7 +797,7 @@ private fun ReferenceTopHeaderBar(
                 onClick = onOpenDeck,
                 modifier = Modifier.testTag("home_deck_button")
             ) {
-                Icon(Icons.Default.Dashboard, contentDescription = "Open Command Deck", tint = JarvisIce, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Dashboard, contentDescription = "Open Command Deck", tint = LocalUltronThemeTokens.current.secondary, modifier = Modifier.size(18.dp))
             }
             IconButton(
                 onClick = onOpenDesktop,
@@ -922,7 +916,7 @@ private fun RadarReticleCanvas(
                 style = Stroke(2.dp.toPx())
             )
         }
-        drawCircle(JarvisArcWhite, 2.dp.toPx(), c)
+        drawCircle(primaryAccent, 2.dp.toPx(), c)
     }
 }
 
@@ -977,7 +971,7 @@ private fun CheckStatRow(label: String, value: String, color: Color) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = JarvisArcWhite,
+            color = LocalUltronThemeTokens.current.textPrimary,
             modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1045,11 +1039,11 @@ private fun NeonQuickTile(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(icon, contentDescription = label, tint = JarvisArcWhite, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = label, tint = LocalUltronThemeTokens.current.textPrimary, modifier = Modifier.size(18.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                color = JarvisArcWhite,
+                color = LocalUltronThemeTokens.current.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1082,7 +1076,7 @@ private fun ActiveTasksHudPanel(
         Spacer(Modifier.height(3.dp))
         TaskDotRow("Monitoring Notifs ($notifCount)", if (notifCount > 0) JarvisEmerald else primaryAccent)
         TaskDotRow(if (isBusy) "Executing Task..." else "Ready for Commands", primaryAccent)
-        TaskDotRow(if (isWakeRunning) "Background Service Active" else "Wake Standby Off", if (isWakeRunning) JarvisEmerald else JarvisTextMuted)
+        TaskDotRow(if (isWakeRunning) "Background Service Active" else "Wake Standby Off", if (isWakeRunning) LocalUltronThemeTokens.current.success else LocalUltronThemeTokens.current.textMuted)
     }
 }
 
@@ -1097,7 +1091,7 @@ private fun TaskDotRow(label: String, dotColor: Color) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-            color = JarvisArcWhite,
+            color = LocalUltronThemeTokens.current.textPrimary,
             modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1146,7 +1140,7 @@ private fun VoiceListeningAndResponseCard(
                     Icon(
                         imageVector = if (isPrivacyMuted) Icons.Default.MicOff else Icons.Default.Mic,
                         contentDescription = if (isPrivacyMuted) "Unmute wake mic" else "Mute wake mic",
-                        tint = if (isPrivacyMuted) UltronCrimson else JarvisArcWhite,
+                        tint = if (isPrivacyMuted) LocalUltronThemeTokens.current.error else LocalUltronThemeTokens.current.textPrimary,
                         modifier = Modifier.size(28.dp)
                     )
                 }
@@ -1154,7 +1148,7 @@ private fun VoiceListeningAndResponseCard(
                     Text(
                         text = voiceTitle,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = if (isPrivacyMuted) UltronCrimson else JarvisArcWhite,
+                        color = if (isPrivacyMuted) LocalUltronThemeTokens.current.error else LocalUltronThemeTokens.current.textPrimary,
                         maxLines = 1
                     )
                     Text(
@@ -1186,13 +1180,13 @@ private fun VoiceListeningAndResponseCard(
             Text(
                 text = "Hey ULTRON...",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = JarvisArcWhite,
+                color = LocalUltronThemeTokens.current.textPrimary,
                 maxLines = 1
             )
             Text(
                 text = transcriptText,
                 style = MaterialTheme.typography.labelSmall,
-                color = JarvisIce,
+                color = LocalUltronThemeTokens.current.textSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1273,7 +1267,7 @@ private fun WorldInfoHudCard(
                             "Tap to fetch weather"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = JarvisArcWhite,
+                        color = LocalUltronThemeTokens.current.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1283,7 +1277,7 @@ private fun WorldInfoHudCard(
                     Text(
                         text = weatherReport?.locationName ?: "Detecting location...",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = JarvisIce,
+                        color = LocalUltronThemeTokens.current.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1293,7 +1287,7 @@ private fun WorldInfoHudCard(
                     Text(
                         text = localTime,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = JarvisArcWhite,
+                        color = LocalUltronThemeTokens.current.textPrimary,
                         maxLines = 1
                     )
                 }
@@ -1342,7 +1336,7 @@ private fun TopFeaturesHudCard(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = JarvisArcWhite,
+                    color = LocalUltronThemeTokens.current.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1361,6 +1355,7 @@ private fun CompactCommandInputRow(
     onMicClick: () -> Unit,
     onSend: () -> Unit
 ) {
+    val tokens = LocalUltronThemeTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1375,21 +1370,21 @@ private fun CompactCommandInputRow(
                 Text(
                     "Ask or command ULTRON...",
                     style = MaterialTheme.typography.labelMedium,
-                    color = JarvisTextMuted
+                    color = tokens.textMuted
                 )
             },
             singleLine = true,
             modifier = Modifier
                 .weight(1f)
                 .testTag("command_input_field"),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(tokens.cornerRadius.coerceAtMost(24.dp)),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = primaryAccent,
                 unfocusedBorderColor = primaryAccent.copy(alpha = 0.45f),
-                focusedContainerColor = JarvisGlassStrong.copy(alpha = 0.85f),
-                unfocusedContainerColor = JarvisGlass.copy(alpha = 0.72f),
-                focusedTextColor = JarvisArcWhite,
-                unfocusedTextColor = JarvisTextPrimary,
+                focusedContainerColor = tokens.surfaceElevated.copy(alpha = 0.92f),
+                unfocusedContainerColor = tokens.surface.copy(alpha = 0.85f),
+                focusedTextColor = tokens.textPrimary,
+                unfocusedTextColor = tokens.textPrimary,
                 cursorColor = primaryAccent
             ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -1403,11 +1398,11 @@ private fun CompactCommandInputRow(
                 .testTag("core_mic_button"),
             shape = CircleShape,
             color = when {
-                isListening -> JarvisEmerald.copy(alpha = 0.25f)
-                isSpeaking -> UltronCrimson.copy(alpha = 0.25f)
+                isListening -> tokens.success.copy(alpha = 0.25f)
+                isSpeaking -> tokens.error.copy(alpha = 0.25f)
                 else -> primaryAccent.copy(alpha = 0.16f)
             },
-            border = BorderStroke(1.5.dp, if (isListening) JarvisEmerald else if (isSpeaking) UltronCrimson else primaryAccent)
+            border = BorderStroke(1.5.dp, if (isListening) tokens.success else if (isSpeaking) tokens.error else primaryAccent)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -1417,7 +1412,7 @@ private fun CompactCommandInputRow(
                         else -> Icons.Default.Mic
                     },
                     contentDescription = if (isListening) "Stop listening" else "Speak to ULTRON",
-                    tint = if (isListening) JarvisEmerald else if (isSpeaking) UltronCrimson else JarvisArcWhite,
+                    tint = if (isListening) tokens.success else if (isSpeaking) tokens.error else primaryAccent,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1436,7 +1431,7 @@ private fun CompactCommandInputRow(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
                         contentDescription = "Send command",
-                        tint = JarvisVoid,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }

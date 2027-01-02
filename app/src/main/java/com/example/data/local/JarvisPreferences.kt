@@ -98,7 +98,25 @@ data class JarvisSettings(
     val externalDisplayConfigJson: String = "",
     val safRootsJson: String = "",
     val assistantSetupCompleted: Boolean = false,
-    val assistantAllowScreenContext: Boolean = false
+    val assistantAllowScreenContext: Boolean = false,
+    val busyAutoReplyEnabled: Boolean = false,
+    val busyAutoReplyMessage: String = "Ami ekhon busy achi, ektu por reply dichhi.",
+    // Flagship Theme System & System Pages
+    val themeMode: String = "SYSTEM",          // "SYSTEM" | "DARK" | "LIGHT"
+    val fontSizePreset: String = "MEDIUM",     // "SMALL" | "MEDIUM" | "LARGE"
+    val animationLevel: String = "NORMAL",     // "OFF" | "NORMAL" | "FULL"
+    val backgroundStyle: String = "GRADIENT",  // "SOLID" | "GRADIENT" | "GRID" | "PHOTO"
+    val glassBlurEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val onboardingCompleted: Boolean = false,
+    val appLockEnabled: Boolean = false,
+    val aiTemperature: Float = 0.7f,
+    val aiResponseLength: String = "MEDIUM",   // "SHORT" | "MEDIUM" | "LONG"
+    val fallbackAiProvider: String = "GROQ",   // "GROQ" | "OPENAI_COMPATIBLE" | "OLLAMA_LOCAL" | "NONE"
+    val notifBriefsEnabled: Boolean = true,
+    val notifRemindersEnabled: Boolean = true,
+    val notifSystemEnabled: Boolean = true,
+    val notifNewsEnabled: Boolean = true
 )
 
 class JarvisPreferences(private val context: Context) {
@@ -184,6 +202,23 @@ class JarvisPreferences(private val context: Context) {
         val SAF_ROOTS_JSON = stringPreferencesKey("saf_roots_json")
         val ASSISTANT_SETUP_COMPLETED = booleanPreferencesKey("assistant_setup_completed")
         val ASSISTANT_ALLOW_SCREEN_CONTEXT = booleanPreferencesKey("assistant_allow_screen_context")
+        val BUSY_AUTO_REPLY_ENABLED = booleanPreferencesKey("busy_auto_reply_enabled")
+        val BUSY_AUTO_REPLY_MESSAGE = stringPreferencesKey("busy_auto_reply_message")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val FONT_SIZE_PRESET = stringPreferencesKey("font_size_preset")
+        val ANIMATION_LEVEL = stringPreferencesKey("animation_level")
+        val BACKGROUND_STYLE = stringPreferencesKey("background_style")
+        val GLASS_BLUR_ENABLED = booleanPreferencesKey("glass_blur_enabled")
+        val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        val AI_TEMPERATURE = floatPreferencesKey("ai_temperature")
+        val AI_RESPONSE_LENGTH = stringPreferencesKey("ai_response_length")
+        val FALLBACK_AI_PROVIDER = stringPreferencesKey("fallback_ai_provider")
+        val NOTIF_BRIEFS_ENABLED = booleanPreferencesKey("notif_briefs_enabled")
+        val NOTIF_REMINDERS_ENABLED = booleanPreferencesKey("notif_reminders_enabled")
+        val NOTIF_SYSTEM_ENABLED = booleanPreferencesKey("notif_system_enabled")
+        val NOTIF_NEWS_ENABLED = booleanPreferencesKey("notif_news_enabled")
     }
 
     private fun decode(p: Preferences): JarvisSettings = JarvisSettings(
@@ -267,7 +302,24 @@ class JarvisPreferences(private val context: Context) {
         externalDisplayConfigJson = p[Keys.EXTERNAL_DISPLAY_CONFIG_JSON] ?: "",
         safRootsJson = p[Keys.SAF_ROOTS_JSON] ?: "",
         assistantSetupCompleted = p[Keys.ASSISTANT_SETUP_COMPLETED] ?: false,
-        assistantAllowScreenContext = p[Keys.ASSISTANT_ALLOW_SCREEN_CONTEXT] ?: false
+        assistantAllowScreenContext = p[Keys.ASSISTANT_ALLOW_SCREEN_CONTEXT] ?: false,
+        busyAutoReplyEnabled = p[Keys.BUSY_AUTO_REPLY_ENABLED] ?: false,
+        busyAutoReplyMessage = p[Keys.BUSY_AUTO_REPLY_MESSAGE] ?: "Ami ekhon busy achi, ektu por reply dichhi.",
+        themeMode = p[Keys.THEME_MODE] ?: "SYSTEM",
+        fontSizePreset = p[Keys.FONT_SIZE_PRESET] ?: "MEDIUM",
+        animationLevel = p[Keys.ANIMATION_LEVEL] ?: "NORMAL",
+        backgroundStyle = p[Keys.BACKGROUND_STYLE] ?: "GRADIENT",
+        glassBlurEnabled = p[Keys.GLASS_BLUR_ENABLED] ?: true,
+        hapticsEnabled = p[Keys.HAPTICS_ENABLED] ?: true,
+        onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
+        appLockEnabled = p[Keys.APP_LOCK_ENABLED] ?: false,
+        aiTemperature = p[Keys.AI_TEMPERATURE] ?: 0.7f,
+        aiResponseLength = p[Keys.AI_RESPONSE_LENGTH] ?: "MEDIUM",
+        fallbackAiProvider = p[Keys.FALLBACK_AI_PROVIDER] ?: "GROQ",
+        notifBriefsEnabled = p[Keys.NOTIF_BRIEFS_ENABLED] ?: true,
+        notifRemindersEnabled = p[Keys.NOTIF_REMINDERS_ENABLED] ?: true,
+        notifSystemEnabled = p[Keys.NOTIF_SYSTEM_ENABLED] ?: true,
+        notifNewsEnabled = p[Keys.NOTIF_NEWS_ENABLED] ?: true
     )
 
     val settingsFlow: Flow<JarvisSettings> = context.jarvisDataStore.data.map(::decode)
@@ -358,6 +410,23 @@ class JarvisPreferences(private val context: Context) {
             p[Keys.SAF_ROOTS_JSON] = next.safRootsJson
             p[Keys.ASSISTANT_SETUP_COMPLETED] = next.assistantSetupCompleted
             p[Keys.ASSISTANT_ALLOW_SCREEN_CONTEXT] = next.assistantAllowScreenContext
+            p[Keys.BUSY_AUTO_REPLY_ENABLED] = next.busyAutoReplyEnabled
+            p[Keys.BUSY_AUTO_REPLY_MESSAGE] = next.busyAutoReplyMessage
+            p[Keys.THEME_MODE] = next.themeMode
+            p[Keys.FONT_SIZE_PRESET] = next.fontSizePreset
+            p[Keys.ANIMATION_LEVEL] = next.animationLevel
+            p[Keys.BACKGROUND_STYLE] = next.backgroundStyle
+            p[Keys.GLASS_BLUR_ENABLED] = next.glassBlurEnabled
+            p[Keys.HAPTICS_ENABLED] = next.hapticsEnabled
+            p[Keys.ONBOARDING_COMPLETED] = next.onboardingCompleted
+            p[Keys.APP_LOCK_ENABLED] = next.appLockEnabled
+            p[Keys.AI_TEMPERATURE] = next.aiTemperature
+            p[Keys.AI_RESPONSE_LENGTH] = next.aiResponseLength
+            p[Keys.FALLBACK_AI_PROVIDER] = next.fallbackAiProvider
+            p[Keys.NOTIF_BRIEFS_ENABLED] = next.notifBriefsEnabled
+            p[Keys.NOTIF_REMINDERS_ENABLED] = next.notifRemindersEnabled
+            p[Keys.NOTIF_SYSTEM_ENABLED] = next.notifSystemEnabled
+            p[Keys.NOTIF_NEWS_ENABLED] = next.notifNewsEnabled
         }
     }
 

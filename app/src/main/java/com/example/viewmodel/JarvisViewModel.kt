@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppUsageEntity
 import com.example.data.local.AutomationEntity
 import com.example.data.local.ConversationEntity
+import com.example.data.local.ExpenseEntity
 import com.example.data.local.JarvisDatabase
 import com.example.data.local.JarvisPreferences
 import com.example.data.local.JarvisSettings
@@ -42,6 +43,30 @@ import com.example.engine.AutonomousCommandParser
 import com.example.engine.LocalNativeCommand
 import com.example.engine.SpeechProsody
 import com.example.engine.UltronAssistantRoleHelper
+import com.example.engine.UltronAutoReplyEngine
+import com.example.engine.UltronCalcEngine
+import com.example.engine.UltronDocExportEngine
+import com.example.engine.UltronDocSummaryEngine
+import com.example.engine.UltronExpenseEngine
+import com.example.data.local.UsageEventEntity
+import com.example.engine.DeepResearchCardCodec
+import com.example.engine.DeepResearchReport
+import com.example.engine.FactCheckCardCodec
+import com.example.engine.LiveTranslateState
+import com.example.engine.OfflineLocalQuery
+import com.example.engine.RoutineSuggestion
+import com.example.engine.SmartReplyPrompt
+import com.example.engine.UltronDailyJournalEngine
+import com.example.engine.UltronDeepResearchEngine
+import com.example.engine.UltronFactCheckEngine
+import com.example.engine.UltronLiveTranslateEngine
+import com.example.engine.UltronOfflineEngine
+import com.example.engine.UltronProactiveBriefEngine
+import com.example.engine.UltronRecurringReminderEngine
+import com.example.engine.UltronRoutineLearnEngine
+import com.example.engine.UltronSmartReplyEngine
+import com.example.engine.UltronTopicTrackerEngine
+import com.example.engine.WebSearchCardCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -178,7 +203,9 @@ sealed interface PendingSensitiveAction {
     data class SendSms(val recipient: String, val body: String) : PendingSensitiveAction
     data class DialCall(val target: String) : PendingSensitiveAction
     data class OpenWhatsAppDraft(val target: String, val message: String) : PendingSensitiveAction
+    data class SendWhatsApp(val target: String, val message: String) : PendingSensitiveAction
     data class DraftEmail(val recipient: String, val subject: String, val body: String) : PendingSensitiveAction
+    data class SendGmail(val recipient: String, val subject: String, val body: String) : PendingSensitiveAction
     data class DeleteFile(val item: ManagedFileItem) : PendingSensitiveAction
 }
 
@@ -281,6 +308,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     val taskLogs: StateFlow<List<TaskLogEntity>> = db.taskLogDao().observeRecent()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _routineSuggestion = MutableStateFlow<RoutineSuggestion?>(null)
+    val routineSuggestion: StateFlow<RoutineSuggestion?> = _routineSuggestion.asStateFlow()
+
+    private val _smartReplyPrompt = MutableStateFlow<SmartReplyPrompt?>(null)
+    val smartReplyPrompt: StateFlow<SmartReplyPrompt?> = _smartReplyPrompt.asStateFlow()
+
+    private val _liveTranslateState = MutableStateFlow(LiveTranslateState())
+    val liveTranslateState: StateFlow<LiveTranslateState> = _liveTranslateState.asStateFlow()
 
     val fileHistory: StateFlow<List<FileHistoryEntity>> = db.fileHistoryDao().observeRecent()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -709,6 +745,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private suspend fun evaluateProactiveHint() {
         val s = prefs.current()
+        UltronProactiveBriefEngine.syncSchedule(appContext, s.proactiveEnabled)
+        UltronRoutineLearnEngine.scheduleWeekly(appContext)
+        _routineSuggestion.value = UltronRoutineLearnEngine.loadPendingSuggestion(appContext)
         if (!s.proactiveEnabled) {
             _proactiveHint.value = null
             return
@@ -733,6 +772,115 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             JarvisNotificationListenerService.spokenAlerts.collect { spoken ->
                 speakIfAllowed(spoken)
             }
+        }
+        viewModelScope.launch {
+            JarvisNotificationListenerService.smartReplyPrompts.collect { prompt ->
+                _smartReplyPrompt.value = prompt
+            }
+        }
+    }
+
+    fun acceptRoutineSuggestion() {
+        val suggestion = _routineSuggestion.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val rule = UltronRoutineLearnEngine.toAutomationRule(suggestion)
+            db.automationDao().insert(rule)
+            UltronRoutineLearnEngine.savePendingSuggestion(appContext, null)
+            _routineSuggestion.value = null
+            showBanner("Automation created: ${rule.name}")
+        }
+    }
+
+    fun dismissRoutineSuggestion() {
+        UltronRoutineLearnEngine.savePendingSuggestion(appContext, null)
+        _routineSuggestion.value = null
+    }
+
+    fun runRoutineAnalysisNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val events = db.usageEventDao().getRecentSnapshot(500)
+            val suggestion = UltronRoutineLearnEngine.analyzeWeeklyPatterns(events)
+            UltronRoutineLearnEngine.savePendingSuggestion(appContext, suggestion)
+            _routineSuggestion.value = suggestion
+            showBanner(if (suggestion != null) "Routine pattern detected." else "Not enough weekly history yet.")
+        }
+    }
+
+    fun openSmartReplyDraft(replyText: String) {
+        val prompt = _smartReplyPrompt.value ?: return
+        viewModelScope.launch {
+            UltronSmartReplyEngine.openReplyDraft(appContext, prompt.packageName, prompt.sender, replyText)
+                .onSuccess { msg ->
+                    _smartReplyPrompt.value = null
+                    showBanner(msg)
+                }
+                .onFailure { err ->
+                    showBanner(UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Draft open failed"))
+                }
+        }
+    }
+
+    fun dismissSmartReplyPrompt() {
+        _smartReplyPrompt.value = null
+    }
+
+    fun cycleLiveTranslatePair() {
+        _liveTranslateState.value = UltronLiveTranslateEngine.cycleLanguagePair(_liveTranslateState.value)
+    }
+
+    fun swapLiveTranslateDirection() {
+        _liveTranslateState.value = UltronLiveTranslateEngine.swapDirection(_liveTranslateState.value)
+    }
+
+    fun stopLiveTranslate() {
+        _liveTranslateState.value = _liveTranslateState.value.copy(isActive = false)
+        showBanner("Live Translate stopped.")
+    }
+
+    fun submitLiveTranslateTurn(rawText: String) {
+        val clean = rawText.trim()
+        if (clean.isBlank()) return
+        val state = _liveTranslateState.value
+        val src = if (state.nextSpeakerIsA) state.langA else state.langB
+        val dst = if (state.nextSpeakerIsA) state.langB else state.langA
+        viewModelScope.launch {
+            val s = prefs.current()
+            val translated = aiEngine.translateShortTurn(clean, src, dst, s.preferredModel)
+            _liveTranslateState.value = UltronLiveTranslateEngine.appendTurn(_liveTranslateState.value, clean, translated)
+            val convId = _activeConversationId.value
+            if (convId != null) {
+                val srcName = UltronLiveTranslateEngine.languageDisplayName(src)
+                val dstName = UltronLiveTranslateEngine.languageDisplayName(dst)
+                db.messageDao().insert(
+                    MessageEntity(
+                        conversationId = convId,
+                        role = "model",
+                        content = "[$srcName -> $dstName]\n$clean\n=> $translated",
+                        actionBadge = "LIVE_TRANSLATE"
+                    )
+                )
+            }
+            voiceEngine.speak(
+                text = translated,
+                languageTag = UltronLiveTranslateEngine.ttsLocaleTag(dst),
+                preferredVoiceName = s.selectedVoiceName,
+                speed = s.speechSpeed,
+                pitch = s.speechPitch,
+                volume = s.voiceVolume
+            )
+        }
+    }
+
+    fun exportDeepResearchPdf(report: DeepResearchReport) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val spec = UltronDocExportEngine.parsePayload("PDF::${report.topic.take(40)}").getOrThrow()
+            UltronDocExportEngine.exportAndShare(appContext, spec, report.toPlainText(), openShareSheet = true)
+                .onSuccess { res ->
+                    showBanner("Saved PDF (${res.byteSize} bytes) to ${res.savedLocation}")
+                }
+                .onFailure { err ->
+                    showBanner(UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "PDF export failed"))
+                }
         }
     }
 
@@ -1190,6 +1338,17 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 db.conversationDao().touch(convId)
             }
             db.messageDao().insert(MessageEntity(conversationId = convId, role = "user", content = text))
+            runCatching {
+                val cal = java.util.Calendar.getInstance()
+                db.usageEventDao().insert(
+                    UsageEventEntity(
+                        kind = "COMMAND",
+                        detail = text.take(100),
+                        hourOfDay = cal.get(java.util.Calendar.HOUR_OF_DAY),
+                        dayOfWeek = cal.get(java.util.Calendar.DAY_OF_WEEK)
+                    )
+                )
+            }
 
             val currentSettings = prefs.current()
             val brainCtx = buildBrainContextSnapshot()
@@ -1392,6 +1551,37 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 return@launch
             }
 
+            if (!UltronOfflineEngine.isInternetAvailable(appContext)) {
+                val offlineHandled = tryHandleOfflineLocalQuery(effectiveText)
+                val (offlineReply, offlineBadge) = offlineHandled ?: (UltronOfflineEngine.OFFLINE_REPLY_TEXT to "OFFLINE_MODE")
+                db.messageDao().insert(
+                    MessageEntity(
+                        conversationId = convId,
+                        role = if (offlineHandled != null) "model" else "system",
+                        content = offlineReply,
+                        actionBadge = offlineBadge
+                    )
+                )
+                _geminiHealthStatus.value = "Offline Mode"
+                _reasoningState.value = _reasoningState.value.copy(
+                    stage = if (offlineHandled != null) ReasoningStage.COMPLETED else ReasoningStage.FAILED,
+                    isCancellable = false,
+                    progressSummary = offlineBadge,
+                    verificationSummary = offlineReply.take(120),
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                actionAuditLogStore.record(
+                    if (offlineHandled != null) ReasoningStage.COMPLETED else ReasoningStage.FAILED,
+                    team.primary,
+                    "$offlineBadge: $effectiveText",
+                    verified = offlineHandled != null
+                )
+                if (forceSpeak || currentSettings.autoSpeakReplies) {
+                    speakIfAllowed(offlineReply)
+                }
+                return@launch
+            }
+
             if (!isFirebaseReady(appContext)) {
                 val offlineMsg = "fail: Firebase AI offline — pick one of the quick commands below or enable internet."
                 _quickFallbackOptions.value = UltronPhoneControlEngine.buildNearestMatchOptions(effectiveText)
@@ -1523,6 +1713,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                         actionBadge = agentTag
                     )
                 )
+                UltronOfflineEngine.cacheReply(appContext, effectiveText, savedMsg)
                 val ttftSec = "%.2f".format(firstMs.coerceAtLeast(1L) / 1000.0)
                 _geminiHealthStatus.value = "Online • ${response.modelUsed} • ${selectedAgent.code} • TTFT ${ttftSec}s"
                 _reasoningState.value = _reasoningState.value.copy(
@@ -1569,7 +1760,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "AI response timed out", e)
-                _aiError.value = "Connection to Gemini timed out. Please try again."
+                val friendlyBn = DiagnosticsEngine.formatFriendlyBanglaError("timeout")
+                _aiError.value = friendlyBn
                 _geminiHealthStatus.value = "Timeout"
                 _reasoningState.value = _reasoningState.value.copy(
                     stage = ReasoningStage.FAILED,
@@ -1579,6 +1771,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 )
                 actionAuditLogStore.record(ReasoningStage.FAILED, selectedAgent, "Gemini stream timeout", verified = false)
                 recordDiagnostic("NETWORK", "ERROR", "Gemini Stream Timeout", e.localizedMessage ?: "Timeout")
+                db.messageDao().insert(
+                    MessageEntity(
+                        conversationId = convId,
+                        role = "system",
+                        content = friendlyBn
+                    )
+                )
             } catch (e: CancellationException) {
                 _reasoningState.value = _reasoningState.value.copy(
                     stage = ReasoningStage.CANCELLED,
@@ -1591,7 +1790,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             } catch (e: Exception) {
                 Log.e(TAG, "Gemini chat error", e)
                 val msg = e.localizedMessage ?: "AI request failed."
-                _aiError.value = msg
+                val friendlyBn = DiagnosticsEngine.formatFriendlyBanglaError(msg)
+                _aiError.value = friendlyBn
                 _geminiHealthStatus.value = "Error • Check App Check / network"
                 _reasoningState.value = _reasoningState.value.copy(
                     stage = ReasoningStage.FAILED,
@@ -1605,7 +1805,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     MessageEntity(
                         conversationId = convId,
                         role = "system",
-                        content = "AI Core Error: $msg"
+                        content = friendlyBn
                     )
                 )
             } finally {
@@ -2163,6 +2363,70 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         return replyAndBadge
     }
 
+    private suspend fun tryHandleOfflineLocalQuery(rawText: String): Pair<String, String>? {
+        val query = UltronOfflineEngine.parseOfflineQuery(rawText) ?: return null
+        return when (query) {
+            is OfflineLocalQuery.CurrentTime -> {
+                UltronOfflineEngine.formatCurrentTimeAndDate() to "OFFLINE TIME"
+            }
+            is OfflineLocalQuery.BatteryStatus -> {
+                val (pct, charging) = AutomationConditionEvaluator.readBatteryState(appContext)
+                val status = if (charging) "charging" else "not charging"
+                "Battery: $pct% ($status)" to "OFFLINE BATTERY"
+            }
+            is OfflineLocalQuery.SaveNote -> {
+                db.noteDao().insert(NoteEntity(kind = "NOTE", title = query.text))
+                "Saved note offline: ${query.text}" to "OFFLINE NOTE"
+            }
+            is OfflineLocalQuery.ListNotes -> {
+                val notes = withContext(Dispatchers.IO) { db.noteDao().getAllSnapshot().take(5) }
+                if (notes.isEmpty()) "No saved notes yet." to "OFFLINE NOTE"
+                else {
+                    val body = notes.mapIndexed { idx, n -> "${idx + 1}. ${n.title}" }.joinToString("\n")
+                    "Recent notes:\n$body" to "OFFLINE NOTE"
+                }
+            }
+            is OfflineLocalQuery.SaveMemory -> {
+                db.memoryDao().insert(MemoryEntity(category = "USER", keyLabel = query.fact.take(36), value = query.fact))
+                "Saved to memory offline: ${query.fact}" to "OFFLINE MEMORY"
+            }
+            is OfflineLocalQuery.ListMemory -> {
+                val mems = withContext(Dispatchers.IO) { db.memoryDao().getAllSnapshot().take(5) }
+                if (mems.isEmpty()) "No saved memories yet." to "OFFLINE MEMORY"
+                else {
+                    val body = mems.mapIndexed { idx, m -> "${idx + 1}. ${m.keyLabel}: ${m.value}" }.joinToString("\n")
+                    "Saved memories:\n$body" to "OFFLINE MEMORY"
+                }
+            }
+            is OfflineLocalQuery.ShowCachedReplies -> {
+                UltronOfflineEngine.formatCachedReplies(UltronOfflineEngine.getCachedReplies(appContext)) to "OFFLINE CACHE"
+            }
+        }
+    }
+
+    private suspend fun buildCurrentChatExportText(convId: Long?): String {
+        val msgs = if (convId != null) {
+            withContext(Dispatchers.IO) { db.messageDao().getForConversation(convId) }
+        } else {
+            emptyList()
+        }
+        if (msgs.isEmpty()) {
+            return "No chat messages in the active conversation yet."
+        }
+        return msgs.joinToString("\n\n") { m ->
+            val speaker = when (m.role) {
+                "user" -> "YOU"
+                "model" -> "ULTRON"
+                else -> "SYSTEM"
+            }
+            val body = WebSearchCardCodec.decode(m.content)?.let { card ->
+                val links = card.results.joinToString("\n") { "- ${it.title}: ${it.url}" }
+                "Web Search: ${card.query}\n${card.summary}\n$links"
+            } ?: JarvisAiEngine.stripActionTags(m.content)
+            "[$speaker]\n$body"
+        }
+    }
+
     private suspend fun executeAppSearchWorkflow(
         appTarget: String,
         query: String,
@@ -2377,6 +2641,570 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 _executionContext.value = _executionContext.value.copy(lastSearchQuery = action.payload)
                 runUniversalSearch(action.payload, speakSummary = false)
                 "AI search"
+            }
+            "WEB_SEARCH" -> {
+                val query = action.payload.trim()
+                _executionContext.value = _executionContext.value.copy(lastSearchQuery = query)
+                val convId = _activeConversationId.value
+                val searchRes = webIntel.searchDuckDuckGoHtml(query, maxResults = 5)
+                searchRes.fold(
+                    onSuccess = { items ->
+                        val summary = aiEngine.summarizeWebSearchResults(
+                            query = query,
+                            results = items,
+                            preferredModel = prefs.current().preferredModel
+                        )
+                        val encodedCard = WebSearchCardCodec.encode(query, summary, items)
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(
+                                    conversationId = convId,
+                                    role = "model",
+                                    content = encodedCard,
+                                    actionBadge = "WEB_SEARCH"
+                                )
+                            )
+                        }
+                        if (prefs.current().autoSpeakReplies) {
+                            val s = prefs.current()
+                            voiceEngine.speak(summary, UltronPhoneControlEngine.detectTtsLocaleTag(summary), s.selectedVoiceName, s.speechSpeed, s.speechPitch, s.voiceVolume)
+                        }
+                        "Web search (${items.size}): $query"
+                    },
+                    onFailure = { err ->
+                        val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "DuckDuckGo search failed")
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(
+                                    conversationId = convId,
+                                    role = "system",
+                                    content = msg,
+                                    actionBadge = "WEB_SEARCH_FAIL"
+                                )
+                            )
+                        }
+                        msg
+                    }
+                )
+            }
+            "CALC", "CALC_RUN" -> {
+                val convId = _activeConversationId.value
+                val calcRes = UltronCalcEngine.evaluate(action.payload)
+                calcRes.fold(
+                    onSuccess = { res ->
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(
+                                    conversationId = convId,
+                                    role = "model",
+                                    content = res.formatted,
+                                    actionBadge = "CALC_RUN"
+                                )
+                            )
+                        }
+                        "Calc (${res.mode}): ${res.formatted.lineSequence().firstOrNull().orEmpty()}"
+                    },
+                    onFailure = { err ->
+                        val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Invalid expression")
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(
+                                    conversationId = convId,
+                                    role = "system",
+                                    content = msg,
+                                    actionBadge = "CALC_FAIL"
+                                )
+                            )
+                        }
+                        msg
+                    }
+                )
+            }
+            "GMAIL_SEND" -> {
+                val parts = action.payload.split("::", limit = 3)
+                val to = parts.getOrNull(0)?.trim().orEmpty()
+                val subject = parts.getOrNull(1)?.trim().orEmpty()
+                val body = parts.getOrNull(2)?.trim().orEmpty()
+                if (to.isBlank()) {
+                    UltronPhoneControlEngine.formatFailure("Missing recipient email for GMAIL_SEND")
+                } else {
+                    _pendingAction.value = PendingSensitiveAction.SendGmail(to, subject, body)
+                    "Gmail send confirmation"
+                }
+            }
+            "CALENDAR_CREATE" -> {
+                val convId = _activeConversationId.value
+                val parts = action.payload.split("::", limit = 3)
+                val title = parts.getOrNull(0)?.trim().orEmpty()
+                val dateTimeText = parts.getOrNull(1)?.trim().orEmpty()
+                val durationMin = parts.getOrNull(2)?.trim()
+                    ?.replace(Regex("[^0-9]"), "")
+                    ?.toIntOrNull()
+                    ?.coerceIn(5, 1440) ?: 60
+                val res = apiHub.createGoogleCalendarEvent(title, dateTimeText, durationMin)
+                res.fold(
+                    onSuccess = { msg ->
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(conversationId = convId, role = "model", content = msg, actionBadge = "CALENDAR_CREATE")
+                            )
+                        }
+                        "Calendar event created"
+                    },
+                    onFailure = { err ->
+                        val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Calendar create failed")
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "CALENDAR_FAIL")
+                            )
+                        }
+                        msg
+                    }
+                )
+            }
+            "DRIVE_UPLOAD" -> {
+                val convId = _activeConversationId.value
+                val query = action.payload.trim()
+                val file = resolveLocalFileByNameOrPath(query)
+                if (file == null) {
+                    val msg = UltronPhoneControlEngine.formatFailure("File not found for Drive upload: '$query'")
+                    if (convId != null) {
+                        db.messageDao().insert(
+                            MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "DRIVE_FAIL")
+                        )
+                    }
+                    msg
+                } else {
+                    apiHub.uploadFileToGoogleDrive(file).fold(
+                        onSuccess = { msg ->
+                            if (convId != null) {
+                                db.messageDao().insert(
+                                    MessageEntity(conversationId = convId, role = "model", content = msg, actionBadge = "DRIVE_UPLOAD")
+                                )
+                            }
+                            "Uploaded ${file.name} to Drive"
+                        },
+                        onFailure = { err ->
+                            val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Drive upload failed")
+                            if (convId != null) {
+                                db.messageDao().insert(
+                                    MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "DRIVE_FAIL")
+                                )
+                            }
+                            msg
+                        }
+                    )
+                }
+            }
+            "EXPENSE_ADD" -> {
+                val convId = _activeConversationId.value
+                UltronExpenseEngine.parseExpensePayload(action.payload).fold(
+                    onSuccess = { parsedExp ->
+                        val monthKey = UltronExpenseEngine.currentMonthKey()
+                        val id = db.expenseDao().insert(
+                            ExpenseEntity(
+                                amount = parsedExp.amount,
+                                category = parsedExp.category,
+                                note = parsedExp.note,
+                                monthKey = monthKey
+                            )
+                        )
+                        val noteSuffix = if (parsedExp.note.isNotBlank()) " — ${parsedExp.note}" else ""
+                        val msg = "Expense saved (#$id): ${UltronCalcEngine.formatNumber(parsedExp.amount)} [${parsedExp.category}]$noteSuffix ($monthKey)"
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(conversationId = convId, role = "model", content = msg, actionBadge = "EXPENSE_ADD")
+                            )
+                        }
+                        "Expense saved"
+                    },
+                    onFailure = { err ->
+                        val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Invalid expense format")
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "EXPENSE_FAIL")
+                            )
+                        }
+                        msg
+                    }
+                )
+            }
+            "EXPENSE_REPORT" -> {
+                val convId = _activeConversationId.value
+                val monthKey = UltronExpenseEngine.resolveMonthKey(action.payload)
+                val entries = db.expenseDao().getByMonth(monthKey)
+                val report = UltronExpenseEngine.buildMonthlyReport(monthKey, entries)
+                if (convId != null) {
+                    db.messageDao().insert(
+                        MessageEntity(conversationId = convId, role = "model", content = report.formatted, actionBadge = "EXPENSE_REPORT")
+                    )
+                }
+                "Expense report ($monthKey)"
+            }
+            "WHATSAPP_SEND" -> {
+                val parts = action.payload.split("::", limit = 2)
+                val target = parts.getOrNull(0)?.trim().orEmpty()
+                val message = parts.getOrNull(1)?.trim().orEmpty()
+                if (target.isBlank() || message.isBlank()) {
+                    UltronPhoneControlEngine.formatFailure("WHATSAPP_SEND needs contact::message")
+                } else {
+                    _pendingAction.value = PendingSensitiveAction.SendWhatsApp(target, message)
+                    "WhatsApp send confirmation"
+                }
+            }
+            "DOC_SUMMARY" -> {
+                val convId = _activeConversationId.value
+                val query = action.payload.trim()
+                val file = resolveLocalFileByNameOrPath(query)
+                if (file == null) {
+                    val msg = UltronPhoneControlEngine.formatFailure("Document not found: '$query'")
+                    if (convId != null) {
+                        db.messageDao().insert(
+                            MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "DOC_FAIL")
+                        )
+                    }
+                    msg
+                } else {
+                    UltronDocSummaryEngine.extractTextFromFile(file).fold(
+                        onSuccess = { extracted ->
+                            val summary = aiEngine.summarizeDocumentText(
+                                fileName = file.name,
+                                extractedText = extracted,
+                                preferredModel = prefs.current().preferredModel
+                            )
+                            if (convId != null) {
+                                db.messageDao().insert(
+                                    MessageEntity(conversationId = convId, role = "model", content = summary.formatted, actionBadge = "DOC_SUMMARY")
+                                )
+                            }
+                            "Summary: ${file.name}"
+                        },
+                        onFailure = { err ->
+                            val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Failed to read document")
+                            if (convId != null) {
+                                db.messageDao().insert(
+                                    MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "DOC_FAIL")
+                                )
+                            }
+                            msg
+                        }
+                    )
+                }
+            }
+            "RECURRING_REMINDER" -> {
+                val convId = _activeConversationId.value
+                UltronRecurringReminderEngine.parsePayload(action.payload).fold(
+                    onSuccess = { spec ->
+                        UltronRecurringReminderEngine.schedule(appContext, spec).fold(
+                            onSuccess = { item ->
+                                val msg = "Recurring reminder scheduled: ${item.title} at ${item.timeFormatted} (${item.frequency})."
+                                if (convId != null) {
+                                    db.messageDao().insert(
+                                        MessageEntity(conversationId = convId, role = "model", content = msg, actionBadge = "RECURRING_REMINDER")
+                                    )
+                                }
+                                "Reminder ${item.timeFormatted} ${item.frequency}"
+                            },
+                            onFailure = { err ->
+                                val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "WorkManager schedule failed")
+                                if (convId != null) {
+                                    db.messageDao().insert(
+                                        MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "REMINDER_FAIL")
+                                    )
+                                }
+                                msg
+                            }
+                        )
+                    },
+                    onFailure = { err ->
+                        val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Invalid recurring reminder format")
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "REMINDER_FAIL")
+                            )
+                        }
+                        msg
+                    }
+                )
+            }
+            "REMINDER_LIST" -> {
+                val convId = _activeConversationId.value
+                val text = UltronRecurringReminderEngine.formatList(UltronRecurringReminderEngine.listItems(appContext))
+                if (convId != null) {
+                    db.messageDao().insert(
+                        MessageEntity(conversationId = convId, role = "model", content = text, actionBadge = "REMINDER_LIST")
+                    )
+                }
+                "Recurring reminders listed"
+            }
+            "REMINDER_CANCEL" -> {
+                val convId = _activeConversationId.value
+                UltronRecurringReminderEngine.cancelByTitle(appContext, action.payload).fold(
+                    onSuccess = { removed ->
+                        val msg = "Canceled recurring reminder: ${removed.title} (${removed.timeFormatted} • ${removed.frequency})."
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(conversationId = convId, role = "model", content = msg, actionBadge = "REMINDER_CANCEL")
+                            )
+                        }
+                        "Canceled ${removed.title}"
+                    },
+                    onFailure = { err ->
+                        val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Reminder cancel failed")
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "REMINDER_FAIL")
+                            )
+                        }
+                        msg
+                    }
+                )
+            }
+            "AUTO_REPLY" -> {
+                val convId = _activeConversationId.value
+                UltronAutoReplyEngine.parsePayload(action.payload).fold(
+                    onSuccess = { cmd ->
+                        UltronAutoReplyEngine.clearRepliedSenders(appContext)
+                        updateSettings { current ->
+                            current.copy(
+                                busyAutoReplyEnabled = cmd.enabled,
+                                busyAutoReplyMessage = cmd.message ?: current.busyAutoReplyMessage
+                            )
+                        }
+                        val activeMsg = cmd.message ?: prefs.current().busyAutoReplyMessage
+                        val stateLabel = if (cmd.enabled) "ON" else "OFF"
+                        val msg = if (cmd.enabled) {
+                            "Busy mode AUTO_REPLY ON. Reply: \"$activeMsg\" (once per sender; skips OTP/spam)."
+                        } else {
+                            "Busy mode AUTO_REPLY OFF."
+                        }
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(conversationId = convId, role = "model", content = msg, actionBadge = "AUTO_REPLY $stateLabel")
+                            )
+                        }
+                        "Auto-reply $stateLabel"
+                    },
+                    onFailure = { err ->
+                        val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Invalid AUTO_REPLY format")
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "AUTO_REPLY_FAIL")
+                            )
+                        }
+                        msg
+                    }
+                )
+            }
+            "DOC_EXPORT" -> {
+                val convId = _activeConversationId.value
+                UltronDocExportEngine.parsePayload(action.payload).fold(
+                    onSuccess = { spec ->
+                        val exportBody = buildCurrentChatExportText(convId)
+                        UltronDocExportEngine.exportAndShare(
+                            context = appContext,
+                            spec = spec,
+                            bodyText = exportBody,
+                            openShareSheet = true
+                        ).fold(
+                            onSuccess = { res ->
+                                val msg = if (res.verifiedExists) {
+                                    "Saved ${res.format} (${res.byteSize} bytes) to ${res.savedLocation} (verified exists). Share sheet opened."
+                                } else {
+                                    UltronPhoneControlEngine.formatFailure("Export file verification failed for ${res.fileName}")
+                                }
+                                if (convId != null) {
+                                    db.messageDao().insert(
+                                        MessageEntity(
+                                            conversationId = convId,
+                                            role = if (res.verifiedExists) "model" else "system",
+                                            content = msg,
+                                            actionBadge = if (res.verifiedExists) "DOC_EXPORT ${res.format}" else "EXPORT_FAIL"
+                                        )
+                                    )
+                                }
+                                if (res.verifiedExists) "Exported ${res.fileName}" else msg
+                            },
+                            onFailure = { err ->
+                                val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Document export failed")
+                                if (convId != null) {
+                                    db.messageDao().insert(
+                                        MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "EXPORT_FAIL")
+                                    )
+                                }
+                                msg
+                            }
+                        )
+                    },
+                    onFailure = { err ->
+                        val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Invalid DOC_EXPORT format")
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "EXPORT_FAIL")
+                            )
+                        }
+                        msg
+                    }
+                )
+            }
+            "DEEP_RESEARCH" -> {
+                val convId = _activeConversationId.value
+                val topic = action.payload.trim()
+                val preferredModel = prefs.current().preferredModel
+                UltronDeepResearchEngine.runResearch(
+                    topic = topic,
+                    webIntel = webIntel,
+                    subQuestionsGenerator = { t -> aiEngine.generateDeepResearchSubQuestions(t, preferredModel) },
+                    synthesizer = { t, qs, ev, srcs -> aiEngine.synthesizeDeepResearchReport(t, qs, ev, srcs, preferredModel) }
+                ).fold(
+                    onSuccess = { report ->
+                        runCatching {
+                            db.researchEntryDao().insert(
+                                ResearchEntryEntity(
+                                    topic = report.topic,
+                                    summary = report.summary,
+                                    verifiedFacts = report.keyPoints.joinToString("\n"),
+                                    inferences = report.subQuestions.joinToString("\n"),
+                                    citations = report.sources.joinToString("\n") { "${it.title}: ${it.url}" }
+                                )
+                            )
+                        }
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(
+                                    conversationId = convId,
+                                    role = "model",
+                                    content = DeepResearchCardCodec.encode(report),
+                                    actionBadge = "DEEP_RESEARCH"
+                                )
+                            )
+                        }
+                        "Deep research ready: ${report.topic}"
+                    },
+                    onFailure = { err ->
+                        val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Deep research failed")
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "RESEARCH_FAIL")
+                            )
+                        }
+                        msg
+                    }
+                )
+            }
+            "JOURNAL" -> {
+                val convId = _activeConversationId.value
+                val startOfDay = UltronDailyJournalEngine.startOfDayMillis()
+                val notesAll = withContext(Dispatchers.IO) { db.noteDao().getAllSnapshot() }
+                val cmdsToday = withContext(Dispatchers.IO) {
+                    db.usageEventDao().getRecentSnapshot(200)
+                        .filter { it.kind == "COMMAND" && it.timestamp >= startOfDay }
+                        .map { it.detail }
+                }
+                val notesToday = notesAll.filter { it.kind == "NOTE" && it.createdAt >= startOfDay }.map { it.title }
+                val remindersToday = notesAll.filter { it.kind == "REMINDER" && it.createdAt >= startOfDay }.map { it.title }
+                val calEv = UltronProactiveBriefEngine.readNextCalendarEvent(appContext)
+                val calSummary = if (calEv != null) calEv.title else "No calendar permission/upcoming event"
+                val snap = UltronDailyJournalEngine.buildSnapshot(cmdsToday, notesToday, remindersToday, calSummary)
+                val paragraph = aiEngine.writeDailyJournalParagraph(snap, prefs.current().preferredModel)
+                db.memoryDao().insert(
+                    MemoryEntity(
+                        category = "JOURNAL",
+                        keyLabel = "Journal ${snap.dateKey}",
+                        value = paragraph
+                    )
+                )
+                if (convId != null) {
+                    db.messageDao().insert(
+                        MessageEntity(
+                            conversationId = convId,
+                            role = "model",
+                            content = "Daily Journal (${snap.dateKey}):\n\n$paragraph",
+                            actionBadge = "DAILY_JOURNAL"
+                        )
+                    )
+                }
+                "Journal saved (${snap.dateKey})"
+            }
+            "TRACK_TOPIC" -> {
+                val convId = _activeConversationId.value
+                val topic = action.payload.trim()
+                if (topic.isBlank()) {
+                    UltronPhoneControlEngine.formatFailure("Topic required for TRACK_TOPIC")
+                } else {
+                    val headlines = UltronTopicTrackerEngine.fetchTopicHeadlines(topic, maxItems = 3).getOrDefault(emptyList())
+                    val firstLink = headlines.firstOrNull()?.link.orEmpty()
+                    UltronTopicTrackerEngine.upsertTopic(appContext, topic, firstLink)
+                    val body = if (headlines.isNotEmpty()) {
+                        "Tracking \"$topic\" on Google News RSS.\nLatest:\n" +
+                            headlines.mapIndexed { i, h -> "${i + 1}. ${h.title}\n${h.link}" }.joinToString("\n")
+                    } else {
+                        "Tracking \"$topic\" on Google News RSS. Will notify when new stories arrive."
+                    }
+                    if (convId != null) {
+                        db.messageDao().insert(
+                            MessageEntity(conversationId = convId, role = "model", content = body, actionBadge = "TOPIC_TRACKER")
+                        )
+                    }
+                    "Tracking: $topic"
+                }
+            }
+            "FACT_CHECK" -> {
+                val convId = _activeConversationId.value
+                val claim = action.payload.trim()
+                val preferredModel = prefs.current().preferredModel
+                UltronFactCheckEngine.verifyClaim(
+                    claim = claim,
+                    webIntel = webIntel,
+                    judge = { c, srcs -> aiEngine.verifyFactCheckClaim(c, srcs, preferredModel) }
+                ).fold(
+                    onSuccess = { res ->
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(
+                                    conversationId = convId,
+                                    role = "model",
+                                    content = FactCheckCardCodec.encode(res),
+                                    actionBadge = "FACT_CHECK ${res.verdict}"
+                                )
+                            )
+                        }
+                        "Fact check: ${res.verdict}"
+                    },
+                    onFailure = { err ->
+                        val msg = UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Fact check failed")
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(conversationId = convId, role = "system", content = msg, actionBadge = "FACT_CHECK_FAIL")
+                            )
+                        }
+                        msg
+                    }
+                )
+            }
+            "LIVE_TRANSLATE" -> {
+                val convId = _activeConversationId.value
+                UltronLiveTranslateEngine.parseCommand(action.payload).fold(
+                    onSuccess = { enable ->
+                        val hasMic = deviceController.telemetry.value.hasMicPermission
+                        _liveTranslateState.value = _liveTranslateState.value.copy(isActive = enable)
+                        val msg = if (enable) {
+                            if (hasMic) "Live Translate started (Bangla <-> English). Speak or send a line to translate."
+                            else "Live Translate active — missing permission: Microphone (RECORD_AUDIO). Type text to translate or grant mic."
+                        } else {
+                            "Live Translate stopped."
+                        }
+                        if (convId != null) {
+                            db.messageDao().insert(
+                                MessageEntity(conversationId = convId, role = "model", content = msg, actionBadge = if (enable) "LIVE_TRANSLATE ON" else "LIVE_TRANSLATE OFF")
+                            )
+                        }
+                        if (enable) "Live Translate ON" else "Live Translate OFF"
+                    },
+                    onFailure = { err ->
+                        UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Use START or STOP")
+                    }
+                )
             }
             "SEARCH_YT" -> {
                 _executionContext.value = _executionContext.value.copy(lastSearchQuery = action.payload, lastOpenedAppName = "ULTRON Video Theater")
@@ -2638,10 +3466,23 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     val res = UltronPhoneControlEngine.openWhatsAppDraftVerified(appContext, pending.target, pending.message)
                     res.message to res.badge
                 }
+                is PendingSensitiveAction.SendWhatsApp -> {
+                    val res = UltronPhoneControlEngine.sendWhatsAppDirectVerified(appContext, pending.target, pending.message)
+                    if (res.missingPermission != null && res.banglaPermissionReason != null) {
+                        _pendingPermissionPrompt.value = res.missingPermission to res.banglaPermissionReason
+                    }
+                    res.message to res.badge
+                }
                 is PendingSensitiveAction.DraftEmail -> {
                     val ok = appLauncher.openEmailDraft(pending.recipient, pending.subject, pending.body)
                     if (ok) "Opened email draft to ${pending.recipient} (tap Send yourself)" to "EMAIL DRAFT"
                     else UltronPhoneControlEngine.formatFailure("No email app handled mailto:") to "FAIL"
+                }
+                is PendingSensitiveAction.SendGmail -> {
+                    apiHub.sendGmailMessage(pending.recipient, pending.subject, pending.body).fold(
+                        onSuccess = { msg -> msg to "GMAIL SENT" },
+                        onFailure = { err -> UltronPhoneControlEngine.formatFailure(err.localizedMessage ?: "Gmail send failed") to "FAIL" }
+                    )
                 }
                 is PendingSensitiveAction.DeleteFile -> {
                     deleteManagedFile(pending.item)
@@ -2854,6 +3695,18 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 lastLaunchedAt = System.currentTimeMillis()
             )
         )
+        runCatching {
+            val cal = java.util.Calendar.getInstance()
+            db.usageEventDao().insert(
+                UsageEventEntity(
+                    kind = "APP_OPEN",
+                    packageName = packageName,
+                    appLabel = label,
+                    hourOfDay = cal.get(java.util.Calendar.HOUR_OF_DAY),
+                    dayOfWeek = cal.get(java.util.Calendar.DAY_OF_WEEK)
+                )
+            )
+        }
     }
 
     // ---- Memory / Notes / Reminders ----
@@ -5807,6 +6660,31 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             emptyList()
         }
+    }
+
+    private suspend fun resolveLocalFileByNameOrPath(rawQuery: String): java.io.File? = withContext(Dispatchers.IO) {
+        val clean = rawQuery.trim()
+        if (clean.isBlank()) return@withContext null
+        // 1. Direct absolute path
+        val direct = java.io.File(clean)
+        if (direct.exists() && direct.isFile) return@withContext direct
+        // 2. Managed Vault files
+        val vaultMatch = findAllMatchingManagedFiles(clean).firstOrNull()?.let { item ->
+            val rawRef = item.uriString
+            when {
+                rawRef.startsWith("file://") -> java.io.File(android.net.Uri.parse(rawRef).path.orEmpty())
+                rawRef.startsWith("/") -> java.io.File(rawRef)
+                else -> java.io.File(fileEngine.vaultDir, item.name)
+            }
+        }?.takeIf { it.exists() && it.isFile }
+        if (vaultMatch != null) return@withContext vaultMatch
+        // 3. MediaStore / /storage/emulated/0 fallback
+        val media = UltronPhoneControlEngine.findNewestLocalMediaFile(appContext, clean)
+        if (media != null && media.pathOrUri.startsWith("/")) {
+            val f = java.io.File(media.pathOrUri)
+            if (f.exists() && f.isFile) return@withContext f
+        }
+        null
     }
 
     private fun requestFindAndDeleteFile(rawQuery: String): String {

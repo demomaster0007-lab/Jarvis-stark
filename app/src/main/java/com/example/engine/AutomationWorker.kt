@@ -31,6 +31,13 @@ class JarvisReminderWorker(
         val title = inputData.getString(KEY_TITLE) ?: "Ultron Reminder"
         val body = inputData.getString(KEY_BODY) ?: "Your scheduled briefing or task is ready."
         val commandText = inputData.getString(KEY_SCHEDULED_COMMAND).orEmpty()
+        val weekdaysOnly = inputData.getBoolean(KEY_WEEKDAYS_ONLY, false)
+        if (weekdaysOnly) {
+            val dow = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK)
+            if (!UltronRecurringReminderEngine.shouldFireOnDayOfWeek("WEEKDAYS", dow)) {
+                return Result.success()
+            }
+        }
         val notificationId = inputData.getInt(KEY_ID, (System.currentTimeMillis() % 100000).toInt())
 
         ensureChannel(applicationContext)
@@ -66,6 +73,7 @@ class JarvisReminderWorker(
         const val KEY_BODY = "body"
         const val KEY_ID = "id"
         const val KEY_SCHEDULED_COMMAND = "scheduled_command"
+        const val KEY_WEEKDAYS_ONLY = "weekdays_only"
         const val EXTRA_RUN_COMMAND = "extra_ultron_scheduled_command"
 
         fun ensureChannel(context: Context) {
